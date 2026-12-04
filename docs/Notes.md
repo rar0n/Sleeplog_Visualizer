@@ -54,3 +54,29 @@ python main.py
 - Table columns are now: Date asleep, Time asleep, Date awake, Time awake, Duration, Notes. Clicking a date cell opens a calendar date-picker.
 - "Add Row" now adds a fully blank row -- nothing is auto-filled. The row is provisional until all four date/time fields are filled in, at which point it's inserted into the log in sorted order.
 - Import is more robust: any trailing text after the `yyyy.MM.dd HH:mm` token on a line is now ignored instead of causing a parse error.
+
+## Save / Load, Sleepmeter FE import, Settings overhaul
+
+### Tabs
+Chart | Data | Save / Load | Settings. Load, Save and Import & Append moved from the Data tab to the new **Save / Load** tab, which also has a Messages box that logs what each load/import did (and any warnings).
+
+### Sleepmeter FE import
+- **Import Sleepmeter FE...** reads the app's .csv export, using the same parsing as `sleeplogconverter.py`: record splitting on lines that start with a quoted date, holes turned into extra wake/re-sleep pairs, newest-first order reversed, timezone offsets ignored.
+- Options (remembered in settings): cycle starts at **Sleep time** (default) or **Bedtime** (holes still counted from sleep time), and whether to import **notes** into the Notes column (first pair of each sleep; multi-line notes keep their line breaks).
+- Each Sleepmeter record becomes one sleep cycle (blank-line group).
+- The converter's ordering checks (bedtime after sleep, duplicates, overlaps, overlapping holes) run on every import and show up under Messages.
+
+### Overlapping data
+When data is merged into a non-empty log (Load → Merge, Import & Append, or Sleepmeter import) and some of it overlaps existing entries in time, you choose:
+- **Overwrite existing**: remove the overlapping existing sleep/wake pairs and use the imported ones.
+- **Skip overlapping**: keep existing pairs and leave out the overlapping imported ones.
+- **Cancel**.
+Overlap is decided per sleep/wake pair by time span. Non-overlapping data is always added, and the result is sorted by time. Import & Append no longer requires the new data to come after the end of the log.
+
+Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
+
+### Settings
+- Settings file is now `sleeplog_settings.json` in the program's folder (an old `settings.json` there is read once if the new file doesn't exist).
+- Settings tab is a scrollable page of sections (**Global Settings**, **Time Zones**, **Chart**), each with titled groups. Apply stays pinned below the page.
+- Spin boxes, combo boxes and sliders only react to the scroll wheel once clicked/focused; while just hovered, the wheel scrolls the page.
+- **Theme** (Global Settings → Appearance): Dark or Light. Applies to the whole UI (Fusion style) and the chart colors. Themes are defined in `themes.py`; per-theme color overrides are already part of the settings format (`theme_color_overrides`), ready for future color settings.

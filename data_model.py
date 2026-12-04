@@ -29,6 +29,39 @@ LOG_LINE_RE = re.compile(r"^(\d{4}\.\d{2}\.\d{2} \d{2}:\d{2})(?:\s+.*)?$")
 DATE_FMT = "%Y.%m.%d %H:%M"
 
 
+MERGE_OVERWRITE = "overwrite"
+MERGE_SKIP = "skip"
+
+
+@dataclass
+class _Pair:
+    """One sleep/wake pair while merging. `wake` is None for a dangling
+    trailing sleep entry. `src` is 0 for the existing log, 1 for incoming."""
+    sleep: datetime
+    wake: datetime | None
+    note: str
+    break_after: bool
+    src: int
+
+    @property
+    def end(self) -> datetime:
+        return self.wake if self.wake is not None else self.sleep
+
+    def overlaps(self, other: "_Pair") -> bool:
+        # Overlapping time spans; identical spans (incl. zero-length) also count.
+        if self.sleep == other.sleep:
+            return True
+        return self.sleep < other.end and other.sleep < self.end
+
+
+@dataclass
+class MergeResult:
+    added_pairs: int = 0
+    skipped_pairs: int = 0       # incoming pairs dropped (skip mode)
+    replaced_pairs: int = 0      # existing pairs removed (overwrite mode)
+    dropped_dangling: int = 0    # unpaired entries that couldn't stay at the end
+
+
 class SleepLogError(Exception):
     """Raised for unrecoverable parse errors (bad line format)."""
 
@@ -213,6 +246,105 @@ class SleepLog:
             pair_offset = offset // 2
             self.notes.update({pair_offset + k: v for k, v in other.notes.items()})
         return result
+
+    # ---------- merging (overlap-aware) ----------
+
+    def _to_pairs(self, src: int) -> list[_Pair]:
+        ts = self.timestamps
+        pairs = []
+        for i in range(0, len(ts), 2):
+            wake = ts[i + 1] if i + 1 < len(ts) else None
+            last_idx = i + 1 if wake is not None else i
+            pairs.append(_Pair(ts[i], wake, self.notes.get(i // 2, ""),
+                               last_idx in self.group_breaks, src))
+        return pairs
+
+    def _set_from_pairs(self, pairs: list[_Pair]) -> None:
+        self.timestamps, self.group_breaks, self.notes = [], set(), {}
+        for n, p in enumerate(pairs):
+            self.timestamps.append(p.sleep)
+            if p.wake is not None:
+                self.timestamps.append(p.wake)
+            if p.note:
+                self.notes[n] = p.note
+            nxt = pairs[n + 1] if n + 1 < len(pairs) else None
+            # Keep each source's cycle grouping, and always start a new group
+            # where data from the two sources meets.
+            if nxt is not None and (p.break_after or nxt.src != p.src):
+                self.group_breaks.add(len(self.timestamps) - 1)
+
+    @staticmethod
+    def _overlap_indices(a: list[_Pair], b: list[_Pair]) -> tuple[set[int], set[int]]:
+        """Indices of pairs in `a` that overlap something in `b`, and vice versa.
+        Uses bisect on b's sleep times plus b's longest span, so it stays fast
+        for logs with thousands of pairs."""
+        import bisect
+
+        hit_a, hit_b = set(), set()
+        if not a or not b:
+            return hit_a, hit_b
+        order = sorted(range(len(b)), key=lambda k: b[k].sleep)
+        sleeps = [b[k].sleep for k in order]
+        max_span = max(b[k].end - b[k].sleep for k in order)
+        for i, p in enumerate(a):
+            hi = bisect.bisect_right(sleeps, p.end)
+            lo = bisect.bisect_left(sleeps, p.sleep - max_span)
+            for pos in range(lo, hi):
+                k = order[pos]
+                if p.overlaps(b[k]):
+                    hit_a.add(i)
+                    hit_b.add(k)
+        return hit_a, hit_b
+
+    def find_overlaps(self, other: "SleepLog") -> tuple[int, int, tuple[datetime, datetime] | None]:
+        """How much of `other` overlaps this log in time?
+        Returns (incoming pairs overlapping, existing pairs overlapped,
+        (first, last) datetime of the overlapped existing data, or None)."""
+        mine, theirs = self._to_pairs(0), other._to_pairs(1)
+        hit_in, hit_mine = self._overlap_indices(theirs, mine)
+        if not hit_in:
+            return 0, 0, None
+        lo = min(mine[k].sleep for k in hit_mine)
+        hi = max(mine[k].end for k in hit_mine)
+        return len(hit_in), len(hit_mine), (lo, hi)
+
+    def merge(self, other: "SleepLog", mode: str = MERGE_SKIP) -> MergeResult:
+        """Merge `other` into this log, keeping everything sorted by sleep time.
+
+        Overlap is decided per sleep/wake pair by time span. With
+        MERGE_OVERWRITE, existing pairs that overlap any incoming pair are
+        removed and all incoming pairs are added. With MERGE_SKIP, incoming
+        pairs that overlap existing data are dropped. Notes and cycle
+        grouping (blank lines) travel with their pairs.
+        """
+        res = MergeResult()
+        mine, theirs = self._to_pairs(0), other._to_pairs(1)
+
+        hit_mine, hit_in = self._overlap_indices(mine, theirs)
+
+        if mode == MERGE_OVERWRITE:
+            kept = [q for k, q in enumerate(mine) if k not in hit_mine]
+            res.replaced_pairs = len(mine) - len(kept)
+            incoming = theirs
+        else:
+            kept = mine
+            incoming = [p for i, p in enumerate(theirs) if i not in hit_in]
+            res.skipped_pairs = len(theirs) - len(incoming)
+        res.added_pairs = len(incoming)
+
+        # Stable sort: ties keep existing data first.
+        merged = sorted(kept + incoming, key=lambda p: (p.sleep, p.src))
+
+        # A dangling (unpaired) entry can only live at the very end of the
+        # flat timestamp list; any that would end up elsewhere are dropped.
+        final = []
+        for n, p in enumerate(merged):
+            if p.wake is None and n != len(merged) - 1:
+                res.dropped_dangling += 1
+                continue
+            final.append(p)
+        self._set_from_pairs(final)
+        return res
 
     # ---------- editing ----------
 
