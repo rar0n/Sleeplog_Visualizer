@@ -70,15 +70,20 @@ def to_display_log(log: SleepLog, recording_tz: TimezoneSettings, display_tz: Ti
     return _DisplayLog(converted)
 
 
-ASLEEP_COLOR = "#1a1a1a"
-AWAKE_COLOR = "#b0b0b0"
-UNLOGGED_COLOR = "#640000"
-DST_LABEL_COLOR = "#ff7878"
-GRID_MINOR = "#464646"
-GRID_MAJOR = "#969696"
-BG_COLOR = "#181818"
-TEXT_COLOR = "#969696"
-CROSSHAIR_COLOR = "#ffcc55"
+# Default chart colors (the "Dark" theme). The active theme's chart colors
+# are pushed in via ActogramCanvas.set_colors(); see themes.py.
+DEFAULT_CHART_COLORS = {
+    "background": "#181818",
+    "asleep": "#1a1a1a",
+    "awake": "#b0b0b0",
+    "unlogged": "#640000",
+    "dst_label": "#ff7878",
+    "grid_minor": "#464646",
+    "grid_major": "#969696",
+    "text": "#969696",
+    "crosshair": "#ffcc55",
+    "selection": "#3060ff",
+}
 
 # Fixed pixel margins around the plot area, so the plotted area (and thus
 # row-height-in-pixels) is predictable regardless of canvas size.
@@ -199,7 +204,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
     """Qt widget wrapping the matplotlib figure. Embed this directly in a layout."""
 
     def __init__(self, parent=None):
-        self.fig = Figure(figsize=(8, 10), facecolor=BG_COLOR)
+        self.colors = dict(DEFAULT_CHART_COLORS)
+        self.fig = Figure(figsize=(8, 10), facecolor=self.colors["background"])
         super().__init__(self.fig)
         self.setParent(parent)
         self.ax = self.fig.add_subplot(111)
@@ -223,6 +229,14 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.mpl_connect("motion_notify_event", self._on_motion)
         self.mpl_connect("figure_leave_event", lambda _e: self._hide_crosshair())
         self.mpl_connect("button_press_event", self._on_click)
+
+    def set_colors(self, colors: dict[str, str]):
+        """Set chart colors (keys as in DEFAULT_CHART_COLORS). Takes effect
+        on the next render()."""
+        self.colors = {**DEFAULT_CHART_COLORS, **colors}
+        self.fig.set_facecolor(self.colors["background"])
+        if self._span_selector is not None:
+            self._span_selector.set_props(facecolor=self.colors["selection"])
 
     # ---------- callbacks ----------
 
@@ -248,7 +262,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._on_span_select,
             "vertical",
             useblit=True,
-            props=dict(alpha=0.3, facecolor="#3060ff"),
+            props=dict(alpha=0.3, facecolor=self.colors["selection"]),
         )
 
     def _on_span_select(self, ymin, ymax):
@@ -345,8 +359,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
         """`display_log` is anything with a `.timestamps` list already
         converted to display civil time (see to_display_log())."""
         ax = self.ax
+        c = self.colors
         ax.clear()
-        ax.set_facecolor(BG_COLOR)
+        ax.set_facecolor(c["background"])
         self._bg = None  # invalidate crosshair background until we redraw it below
 
         all_rows = build_rows(display_log, config)
@@ -362,7 +377,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         gap_frac = min(0.4, 1.5 / max(row_height_px, 1))
         bar_half_height = (1.0 - gap_frac) / 2.0
 
-        color_map = {"asleep": ASLEEP_COLOR, "awake": AWAKE_COLOR, "unlogged": UNLOGGED_COLOR}
+        color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
         self._last_rows = []
 
         for row_i, (row_start, segments) in enumerate(rows):
@@ -382,27 +397,27 @@ class ActogramCanvas(FigureCanvasQTAgg):
                                 facecolors=color, edgecolors="none")
 
             label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
-            ax.text(-1, y, label, ha="right", va="center", color=TEXT_COLOR, fontsize=8)
+            ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=8)
 
             for seg_start, seg_end in segments:
                 if display_tz.dst_transition_between(seg_start, seg_end):
                     hx = (seg_end - row_start).total_seconds() / 3600.0
-                    ax.text(hx, y, "DST", ha="center", va="center", color=DST_LABEL_COLOR, fontsize=7)
+                    ax.text(hx, y, "DST", ha="center", va="center", color=c["dst_label"], fontsize=7)
 
         ax.set_xlim(0, total_hours)
         ax.set_xticks(range(0, total_hours + 1, 6))
-        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=TEXT_COLOR)
+        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=c["text"])
         for day_edge in range(0, total_hours + 1, 24):
-            ax.axvline(day_edge, color=GRID_MAJOR, linewidth=1.0)
+            ax.axvline(day_edge, color=c["grid_major"], linewidth=1.0)
         for minor in range(0, total_hours + 1, 6):
-            ax.axvline(minor, color=GRID_MINOR, linewidth=0.5, zorder=0)
+            ax.axvline(minor, color=c["grid_minor"], linewidth=0.5, zorder=0)
 
         ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
         ax.set_yticks([])
-        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=TEXT_COLOR, fontsize=10)
+        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=c["text"], fontsize=10)
 
         for spine in ax.spines.values():
-            spine.set_color(GRID_MAJOR)
+            spine.set_color(c["grid_major"])
 
         # Fixed pixel margins (not tight_layout -- that's an expensive full
         # layout solve we don't want running on every scroll/resize tick).
@@ -417,8 +432,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # (Re)create the crosshair artists after clear(); animated=True keeps
         # them out of this normal draw so the background snapshot below is
         # clean, then we blit them in on top for cheap hover updates.
-        self._crosshair_line = ax.axvline(0, color=CROSSHAIR_COLOR, linewidth=1, animated=True, visible=False)
-        self._crosshair_text = ax.text(0, -0.8, "", color=CROSSHAIR_COLOR, fontsize=8,
+        self._crosshair_line = ax.axvline(0, color=c["crosshair"], linewidth=1, animated=True, visible=False)
+        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair"], fontsize=8,
                                         ha="center", va="bottom", animated=True, visible=False, clip_on=False)
 
         self.draw()
