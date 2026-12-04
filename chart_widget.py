@@ -1,0 +1,425 @@
+"""
+The actogram chart itself.
+
+Layout, matching the original Processing app:
+  - `days_per_line` days are drawn side-by-side on one row (double/triple/...
+    charting). Row N+1 starts one calendar day after row N started.
+  - X axis: hours 0..24*days_per_line, top axis labelled every 6h with day
+    boundary ticks drawn heavier.
+  - Each row: black/dark bars = asleep, grey/light bars = awake, red-ish =
+    unlogged gap at the very start/end of the whole log.
+  - A "DST" label is drawn at a transition, both on the heading (once) and
+    inline within the row where the transition falls.
+
+Row sizing:
+  - Row height is a fixed PIXEL amount (from Settings), not a fraction of
+    the canvas -- so resizing the window changes how many rows are visible,
+    not how tall each row looks.
+  - Zooming out (more days/line) shrinks the row height by a small pixel
+    amount per extra day, down to a floor, so more rows fit as the chart
+    gets wider per-row.
+  - Row-to-row spacing is always ~1px regardless of zoom (computed as a
+    fraction of the current row height, not a fixed data-unit gap).
+
+Interaction:
+  - Click: reports the sleep/wake segment under the cursor via a callback.
+  - Hover: a full-height crosshair + date/time readout, using matplotlib's
+    blitting so it's cheap on every mouse-move even with a large log (we
+    only redraw two small overlay artists, not the whole chart).
+
+Built on matplotlib's `broken_barh`, which takes exactly this kind of
+(start, width) segment data per row -- no manual pixel math needed.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+from matplotlib.figure import Figure
+from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.widgets import SpanSelector
+from PySide6.QtCore import Qt as _Qt
+
+from data_model import SleepLog
+from timezone_settings import TimezoneSettings
+
+
+class _DisplayLog:
+    """Lightweight stand-in for SleepLog: same .timestamps list, already
+    converted to the display timezone's civil-time convention. build_rows()
+    and segment_state() only touch .timestamps, so this drops in unchanged."""
+
+    __slots__ = ("timestamps",)
+
+    def __init__(self, timestamps: list[datetime]):
+        self.timestamps = timestamps
+
+
+def to_display_log(log: SleepLog, recording_tz: TimezoneSettings, display_tz: TimezoneSettings) -> "_DisplayLog":
+    """
+    Convert every timestamp: naive recorded local time -> absolute UTC
+    instant (via recording_tz) -> naive display civil time (via display_tz).
+
+    This is the fix for the DST bug: rather than treating the raw log
+    timestamps as if they were already in the target display convention,
+    we route them through an actual absolute-time conversion, so a DST
+    transition inside the data doesn't silently distort positions/durations.
+    """
+    converted = [display_tz.from_utc(recording_tz.to_utc(ts)) for ts in log.timestamps]
+    return _DisplayLog(converted)
+
+
+ASLEEP_COLOR = "#1a1a1a"
+AWAKE_COLOR = "#b0b0b0"
+UNLOGGED_COLOR = "#640000"
+DST_LABEL_COLOR = "#ff7878"
+GRID_MINOR = "#464646"
+GRID_MAJOR = "#969696"
+BG_COLOR = "#181818"
+TEXT_COLOR = "#969696"
+CROSSHAIR_COLOR = "#ffcc55"
+
+# Fixed pixel margins around the plot area, so the plotted area (and thus
+# row-height-in-pixels) is predictable regardless of canvas size.
+LEFT_MARGIN_PX = 90
+RIGHT_MARGIN_PX = 16
+TOP_MARGIN_PX = 30
+BOTTOM_MARGIN_PX = 36
+
+MIN_ROW_HEIGHT_PX = 6
+SHRINK_PX_PER_DAY = 1  # per additional day-per-line above 1, per your request
+
+
+def effective_row_height_px(base_row_height_px: int, days_per_line: int) -> int:
+    return max(MIN_ROW_HEIGHT_PX, base_row_height_px - (days_per_line - 1) * SHRINK_PX_PER_DAY)
+
+
+def compute_visible_rows(canvas_height_px: int, row_height_px: int) -> int:
+    avail = max(canvas_height_px - TOP_MARGIN_PX - BOTTOM_MARGIN_PX, row_height_px)
+    return max(1, int(avail // row_height_px))
+
+
+@dataclass
+class ChartConfig:
+    days_per_line: int = 2
+    max_days_per_line: int = 12
+    first_row_start: datetime | None = None  # if None, uses log start (beginning of that day)
+
+
+def _beginning_of_day(dt: datetime) -> datetime:
+    return dt.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[datetime, datetime]]]]:
+    """
+    Split the log's sleep/wake pairs into chart rows.
+
+    Returns a list of (row_start_datetime, segments) where segments is a
+    list of (seg_start, seg_end) datetimes clipped to within
+    [row_start, row_start + days_per_line days), alternating asleep/awake
+    starting with whichever state is in effect at row_start.
+    """
+    if not log.timestamps:
+        return []
+
+    dpl = config.days_per_line
+    row_span = timedelta(days=dpl)
+
+    first_start = config.first_row_start or _beginning_of_day(log.timestamps[0])
+    last_time = log.timestamps[-1]
+
+    rows: list[tuple[datetime, list[tuple[datetime, datetime]]]] = []
+    row_start = first_start
+
+    def state_at(t: datetime) -> int:
+        """Return index i such that ts[i] <= t < ts[i+1], or -1/len if outside range."""
+        ts = log.timestamps
+        if t < ts[0]:
+            return -1
+        lo, hi = 0, len(ts) - 1
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if ts[mid] <= t:
+                lo = mid
+            else:
+                hi = mid - 1
+        if ts[lo] <= t:
+            return lo
+        return -1
+
+    while row_start <= last_time:
+        row_end = row_start + row_span
+        segments: list[tuple[datetime, datetime]] = []
+
+        i = state_at(row_start)
+        cursor = row_start
+        while cursor < row_end:
+            if i < 0:
+                nxt = min(log.timestamps[0], row_end)
+                segments.append((cursor, nxt))
+                cursor = nxt
+                i = 0 if nxt == log.timestamps[0] else -1
+                if cursor >= row_end:
+                    break
+                continue
+            if i >= len(log.timestamps) - 1:
+                segments.append((cursor, row_end))
+                cursor = row_end
+                break
+            seg_end = min(log.timestamps[i + 1], row_end)
+            segments.append((cursor, seg_end))
+            cursor = seg_end
+            if cursor >= row_end:
+                break
+            i += 1
+
+        rows.append((row_start, segments))
+        row_start = row_start + timedelta(days=1)
+
+    return rows
+
+
+def segment_state(log, seg_start: datetime) -> str:
+    """'asleep' / 'awake' / 'unlogged' for a segment, by locating seg_start in the log."""
+    ts = log.timestamps
+    if not ts or seg_start < ts[0] or seg_start >= ts[-1]:
+        return "unlogged"
+    lo, hi = 0, len(ts) - 1
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if ts[mid] <= seg_start:
+            lo = mid
+        else:
+            hi = mid - 1
+    return "asleep" if lo % 2 == 0 else "awake"
+
+
+class ActogramCanvas(FigureCanvasQTAgg):
+    """Qt widget wrapping the matplotlib figure. Embed this directly in a layout."""
+
+    def __init__(self, parent=None):
+        self.fig = Figure(figsize=(8, 10), facecolor=BG_COLOR)
+        super().__init__(self.fig)
+        self.setParent(parent)
+        self.ax = self.fig.add_subplot(111)
+        self._span_selector: SpanSelector | None = None
+        self._on_range_selected_cb = None
+        self._wheel_callback = None
+        self._resize_callback = None
+        self._click_callback = None
+        self.setFocusPolicy(_Qt.StrongFocus)
+        self.setMouseTracking(True)
+
+        # Rows currently on screen, as (row_start, [(seg_start, seg_end, state), ...]).
+        self._last_rows: list[tuple[datetime, list[tuple[datetime, datetime, str]]]] = []
+        self._last_total_hours = 24
+
+        # Blitted crosshair artists (created fresh after each full render).
+        self._crosshair_line = None
+        self._crosshair_text = None
+        self._bg = None
+
+        self.mpl_connect("motion_notify_event", self._on_motion)
+        self.mpl_connect("figure_leave_event", lambda _e: self._hide_crosshair())
+        self.mpl_connect("button_press_event", self._on_click)
+
+    # ---------- callbacks ----------
+
+    def set_wheel_callback(self, callback):
+        """callback(steps: float, ctrl_held: bool) -- steps > 0 means wheel scrolled
+        'up' (away from the user), steps < 0 means scrolled 'down'."""
+        self._wheel_callback = callback
+
+    def set_resize_callback(self, callback):
+        """callback() called after the widget is resized -- typically re-renders
+        with a recalculated number of visible rows so row height stays constant."""
+        self._resize_callback = callback
+
+    def set_click_callback(self, callback):
+        """callback(info_text: str) called when the user clicks inside the chart."""
+        self._click_callback = callback
+
+    def enable_range_selection(self, callback):
+        """callback(row_index_start, row_index_end) called on drag-select over rows."""
+        self._on_range_selected_cb = callback
+        self._span_selector = SpanSelector(
+            self.ax,
+            self._on_span_select,
+            "vertical",
+            useblit=True,
+            props=dict(alpha=0.3, facecolor="#3060ff"),
+        )
+
+    def _on_span_select(self, ymin, ymax):
+        if self._on_range_selected_cb:
+            self._on_range_selected_cb(ymin, ymax)
+
+    # ---------- Qt events ----------
+
+    def wheelEvent(self, event):
+        if self._wheel_callback is not None:
+            steps = event.angleDelta().y() / 120.0
+            ctrl_held = bool(event.modifiers() & _Qt.ControlModifier)
+            self._wheel_callback(steps, ctrl_held)
+            event.accept()
+        else:
+            super().wheelEvent(event)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self._resize_callback is not None:
+            self._resize_callback()
+
+    def leaveEvent(self, event):
+        self._hide_crosshair()
+        super().leaveEvent(event)
+
+    # ---------- hover crosshair (blitted -- cheap even with a big log) ----------
+
+    def _find_row_and_segment(self, xdata: float, ydata: float):
+        row_i = int(round(ydata))
+        if not (0 <= row_i < len(self._last_rows)):
+            return None
+        row_start, segments = self._last_rows[row_i]
+        x = min(max(xdata, 0.0), self._last_total_hours)
+        target = row_start + timedelta(hours=x)
+        for seg_start, seg_end, state in segments:
+            if seg_start <= target <= seg_end:
+                return row_start, target, seg_start, seg_end, state
+        return row_start, target, None, None, None
+
+    def _on_motion(self, event):
+        if event.inaxes != self.ax or self._bg is None or self._crosshair_line is None:
+            self._hide_crosshair()
+            return
+        found = self._find_row_and_segment(event.xdata, event.ydata)
+        if found is None:
+            self._hide_crosshair()
+            return
+        row_start, target, *_ = found
+
+        self.restore_region(self._bg)
+        self._crosshair_line.set_xdata([event.xdata, event.xdata])
+        self._crosshair_line.set_visible(True)
+        self._crosshair_text.set_position((event.xdata, -0.8))
+        self._crosshair_text.set_text(target.strftime("%Y-%m-%d %H:%M"))
+        self._crosshair_text.set_visible(True)
+        self.ax.draw_artist(self._crosshair_line)
+        self.ax.draw_artist(self._crosshair_text)
+        self.blit(self.ax.bbox)
+
+    def _hide_crosshair(self):
+        if self._bg is None or self._crosshair_line is None:
+            return
+        if not self._crosshair_line.get_visible():
+            return
+        self.restore_region(self._bg)
+        self._crosshair_line.set_visible(False)
+        self._crosshair_text.set_visible(False)
+        self.blit(self.ax.bbox)
+
+    def _on_click(self, event):
+        if event.inaxes != self.ax or self._click_callback is None:
+            return
+        found = self._find_row_and_segment(event.xdata, event.ydata)
+        if found is None:
+            return
+        row_start, target, seg_start, seg_end, state = found
+        if seg_start is None:
+            self._click_callback("No data at this point.")
+            return
+        dur = seg_end - seg_start
+        total_min = int(dur.total_seconds() // 60)
+        h, m = divmod(total_min, 60)
+        label = {"asleep": "Asleep", "awake": "Awake", "unlogged": "Unlogged"}.get(state, state)
+        self._click_callback(
+            f"{label}: {seg_start.strftime('%Y-%m-%d %H:%M')} \u2192 "
+            f"{seg_end.strftime('%Y-%m-%d %H:%M')}  (duration {h}:{m:02d})"
+        )
+
+    # ---------- rendering ----------
+
+    def render(self, display_log, display_tz: TimezoneSettings,
+               config: ChartConfig, row_offset: int, row_count: int, row_height_px: int):
+        """`display_log` is anything with a `.timestamps` list already
+        converted to display civil time (see to_display_log())."""
+        ax = self.ax
+        ax.clear()
+        ax.set_facecolor(BG_COLOR)
+        self._bg = None  # invalidate crosshair background until we redraw it below
+
+        all_rows = build_rows(display_log, config)
+        rows = all_rows[row_offset: row_offset + row_count]
+
+        dpl = config.days_per_line
+        total_hours = dpl * 24
+        self._last_total_hours = total_hours
+
+        # ~1px gap between rows, expressed as a fraction of the data-unit
+        # row height (1.0), so the gap stays visually ~1px at any zoom level
+        # instead of scaling proportionally with the row.
+        gap_frac = min(0.4, 1.5 / max(row_height_px, 1))
+        bar_half_height = (1.0 - gap_frac) / 2.0
+
+        color_map = {"asleep": ASLEEP_COLOR, "awake": AWAKE_COLOR, "unlogged": UNLOGGED_COLOR}
+        self._last_rows = []
+
+        for row_i, (row_start, segments) in enumerate(rows):
+            y = row_i
+            bars_by_color: dict[str, list[tuple[float, float]]] = {}
+            segs_with_state = []
+            for seg_start, seg_end in segments:
+                hours_start = (seg_start - row_start).total_seconds() / 3600.0
+                hours_width = (seg_end - seg_start).total_seconds() / 3600.0
+                state = segment_state(display_log, seg_start)
+                bars_by_color.setdefault(color_map[state], []).append((hours_start, hours_width))
+                segs_with_state.append((seg_start, seg_end, state))
+            self._last_rows.append((row_start, segs_with_state))
+
+            for color, bars in bars_by_color.items():
+                ax.broken_barh(bars, (y - bar_half_height, 2 * bar_half_height),
+                                facecolors=color, edgecolors="none")
+
+            label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
+            ax.text(-1, y, label, ha="right", va="center", color=TEXT_COLOR, fontsize=8)
+
+            for seg_start, seg_end in segments:
+                if display_tz.dst_transition_between(seg_start, seg_end):
+                    hx = (seg_end - row_start).total_seconds() / 3600.0
+                    ax.text(hx, y, "DST", ha="center", va="center", color=DST_LABEL_COLOR, fontsize=7)
+
+        ax.set_xlim(0, total_hours)
+        ax.set_xticks(range(0, total_hours + 1, 6))
+        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=TEXT_COLOR)
+        for day_edge in range(0, total_hours + 1, 24):
+            ax.axvline(day_edge, color=GRID_MAJOR, linewidth=1.0)
+        for minor in range(0, total_hours + 1, 6):
+            ax.axvline(minor, color=GRID_MINOR, linewidth=0.5, zorder=0)
+
+        ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
+        ax.set_yticks([])
+        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=TEXT_COLOR, fontsize=10)
+
+        for spine in ax.spines.values():
+            spine.set_color(GRID_MAJOR)
+
+        # Fixed pixel margins (not tight_layout -- that's an expensive full
+        # layout solve we don't want running on every scroll/resize tick).
+        w_px, h_px = max(self.width(), 1), max(self.height(), 1)
+        self.fig.subplots_adjust(
+            left=LEFT_MARGIN_PX / w_px,
+            right=1 - RIGHT_MARGIN_PX / w_px,
+            top=1 - TOP_MARGIN_PX / h_px,
+            bottom=BOTTOM_MARGIN_PX / h_px,
+        )
+
+        # (Re)create the crosshair artists after clear(); animated=True keeps
+        # them out of this normal draw so the background snapshot below is
+        # clean, then we blit them in on top for cheap hover updates.
+        self._crosshair_line = ax.axvline(0, color=CROSSHAIR_COLOR, linewidth=1, animated=True, visible=False)
+        self._crosshair_text = ax.text(0, -0.8, "", color=CROSSHAIR_COLOR, fontsize=8,
+                                        ha="center", va="bottom", animated=True, visible=False, clip_on=False)
+
+        self.draw()
+        self._bg = self.copy_from_bbox(ax.bbox)
