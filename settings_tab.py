@@ -11,7 +11,8 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
 Every change applies at once (MainWindow.apply_* methods) and only lives in
 memory until Save Settings. Load Settings re-reads the saved file, so it
 also undoes unsaved changes; Reload Defaults resets the active theme's look
-(see settings_manager) without saving. The button row and its status line
+(see settings_manager) without saving. Closing the program with unsaved
+changes asks Save / Discard / Cancel. The button row and its status line
 sit below the scroll area, always visible.
 
 To add a setting: a widget in a block here, a field in AppSettings (a
@@ -256,6 +257,9 @@ class SettingsTab(QWidget):
             bar.addWidget(b)
         bar.addStretch(1)
         outer.addLayout(bar)
+        # True while there are changes not written by Save Settings (asked
+        # about on close, see MainWindow.closeEvent).
+        self.dirty = False
         self.status_label = QLabel("")
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setContentsMargins(12, 2, 12, 8)
@@ -264,6 +268,7 @@ class SettingsTab(QWidget):
     # ---------- live changes ----------
 
     def _changed(self):
+        self.dirty = True
         self.status_label.setText("Changed (not saved yet).")
 
     def _on_theme(self, name: str):
@@ -313,8 +318,10 @@ class SettingsTab(QWidget):
             self.window.settings.save()
         except OSError as e:
             self.status_label.setText(f"Could not save: {e}")
-            return
+            return False
+        self.dirty = False
         self.status_label.setText(f"Settings saved to {SETTINGS_PATH.name}.")
+        return True
 
     def load_settings(self):
         current = self.window.settings
@@ -326,6 +333,7 @@ class SettingsTab(QWidget):
         self.window.settings = loaded
         self.sync_from_settings()
         self.window.apply_all()
+        self.dirty = False
         source = SETTINGS_PATH.name if SETTINGS_PATH.exists() else "the defaults (no saved file yet)"
         self.status_label.setText(f"Settings loaded from {source}.")
 
@@ -334,4 +342,5 @@ class SettingsTab(QWidget):
         s.themes[s.theme] = s.shipped_look()
         self.sync_from_settings()
         self.window.apply_all()
+        self.dirty = True
         self.status_label.setText(f"{s.theme} theme defaults reloaded (not saved yet).")

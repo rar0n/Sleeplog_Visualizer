@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtWidgets import QApplication, QMainWindow, QTabWidget
+from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget
 
 from chart_tab import ChartTab
 from constants import WINDOW_TITLE
@@ -84,7 +84,21 @@ class MainWindow(QMainWindow):
         self.chart_tab.refresh()
 
     def closeEvent(self, event):
-        # Only the working state (days per line, current file, import
-        # options); unsaved Settings-tab changes are not saved.
+        if self.settings_tab.dirty:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle("Unsaved settings")
+            box.setText("The settings have changes that are not saved.")
+            box.setInformativeText("Save them before closing?")
+            box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
+            box.setDefaultButton(QMessageBox.Save)
+            answer = box.exec()
+            if answer == QMessageBox.Cancel or (answer == QMessageBox.Save and not self.settings_tab.save_settings()):
+                # Cancelled, or the save failed (its status line says why).
+                self.tabs.setCurrentWidget(self.settings_tab)
+                event.ignore()
+                return
+        # Working state (days per line, current file, import options) is
+        # always kept; unsaved settings only if saved above.
         self.settings.save_quiet()
         super().closeEvent(event)

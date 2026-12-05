@@ -92,7 +92,7 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 - Changes apply at once. Save Settings writes `sleeplog_settings.json`; Load Settings reads it back (undoing unsaved changes); Reload Defaults resets the active theme's look from `default_settings.json`. A status line under the buttons says what happened.
 - Theme is a radio button per theme. Chart row height is per theme; time zones are shared.
 - Number settings are a spin box with a slider. The wheel only changes a spin box, combo box or slider after you click it; otherwise it scrolls the page (whole app).
-- Closing the program only saves working state (current file, days per line, Sleepmeter import options), never unsaved settings.
+- Closing the program with unsaved settings asks Save / Discard / Cancel. Working state (current file, days per line, Sleepmeter import options) is always kept.
 
 ### Save / Load tab
 - Sleeplog file and Sleepmeter FE blocks side by side, Messages below.

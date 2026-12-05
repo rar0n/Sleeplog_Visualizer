@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.05.2  Save / Discard / Cancel on close with unsaved settings.
 - 2026.12.05.1  Settings tab as a grid page (sections, titled blocks side by side),
                 live-applied settings, Save / Load Settings / Reload Defaults,
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
