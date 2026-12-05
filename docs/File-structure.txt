@@ -1,0 +1,32 @@
+State of Sleeplog Visualizer file structure (2026.12.05)
+
+File                   - Lines - Comment
+--------------------------------------------------------------------------------------
+main.py                -    33 - entry point: QApplication, Fusion, app-wide filters, palette, window
+main_window.py         -    90 - MainWindow: app state (settings, time zones, log), the four tabs, apply_* methods
+constants.py           -    23 - app name/version/window title, Settings page title sizes and gaps
+chart_tab.py           -   122 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection
+chart_widget.py        -   440 - the actogram chart (matplotlib canvas), row building, display-time conversion
+data_tab.py            -    64 - Data tab: editable table with Add Row / Delete Selected Row
+table_model.py         -   279 - Qt table model and delegates (date picker, multi-line notes) for the Data tab
+save_load_tab.py       -   362 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
+data_model.py          -   385 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
+sleepmeter_import.py   -   217 - Sleepmeter FE (Android) .csv export parser
+settings_tab.py        -   337 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
+settings_page.py       -   160 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes
+settings_manager.py    -   232 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
+custom_widgets.py      -   937 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
+themes.py              -   144 - built-in Dark/Light themes, color overrides, palette application
+timezone_settings.py   -   159 - TimezoneSettings: IANA zone or manual UTC offset + DST rule
+default_settings.json  -   n/a - shipped defaults (tracked); same format as the user's file
+sleeplog_settings.json -   n/a - your saved settings (next to main.py, gitignored)
+run_sleeplog.sh        -   n/a - launcher, uses ./venv if present
+requirements.txt       -   n/a - Python packages
+
+docs/
+  New-project-GUI-conventions.md  - GUI conventions (from DirComp)
+  New-project-workflow-and-git.md - how we work, git
+  Qt-perf-and-pitfalls-notes.md   - Qt performance and crash traps
+  Notes.md                        - change notes per round
+  Roadmap.txt                     - decided plans and their status
+  File-structure.txt              - this file

@@ -80,3 +80,19 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 - Settings tab is a scrollable page of sections (**Global Settings**, **Time Zones**, **Chart**), each with titled groups. Apply stays pinned below the page.
 - Spin boxes, combo boxes and sliders only react to the scroll wheel once clicked/focused; while just hovered, the wheel scrolls the page.
 - **Theme** (Global Settings → Appearance): Dark or Light. Applies to the whole UI (Fusion style) and the chart colors. Themes are defined in `themes.py`; per-theme color overrides are already part of the settings format (`theme_color_overrides`), ready for future color settings.
+
+## Settings grid layout, live settings, Save extension (2026.12.05.1)
+
+### Save
+- Save adds the extension when you leave it out: the file type chosen in the dialog decides (`.json` by default, "All files" also gets `.json`). If the name with the extension already exists, it asks before replacing it. Before, a name without extension was written as plain text with no extension, and notes were dropped without the warning.
+- The dialog pre-selects JSON, or plain text when the current file is a `.txt`.
+
+### Settings tab
+- One scrolling page of sections (Global Settings, Time Zones, Chart), each with titled blocks that sit side by side when there is room and stack when there isn't (DirComp's FlowLayout and width grid).
+- Changes apply at once. Save Settings writes `sleeplog_settings.json`; Load Settings reads it back (undoing unsaved changes); Reload Defaults resets the active theme's look from `default_settings.json`. A status line under the buttons says what happened.
+- Theme is a radio button per theme. Chart row height is per theme; time zones are shared.
+- Number settings are a spin box with a slider. The wheel only changes a spin box, combo box or slider after you click it; otherwise it scrolls the page (whole app).
+- Closing the program only saves working state (current file, days per line, Sleepmeter import options), never unsaved settings.
+
+### Save / Load tab
+- Sleeplog file and Sleepmeter FE blocks side by side, Messages below.

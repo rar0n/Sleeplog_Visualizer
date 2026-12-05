@@ -1,0 +1,337 @@
+"""
+SettingsTab: the Settings page. One scrolling page of sections (Level 1),
+each a frame of titled blocks (Level 2) that sit side by side when there is
+room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
+Level 2 blocks use the width grid (settings_page.L2Grid).
+
+  Global Settings: Theme (first, always top-left).
+  Time Zones:      Recording | Display (fixed order).
+  Chart:           Rows.
+
+Every change applies at once (MainWindow.apply_* methods) and only lives in
+memory until Save Settings. Load Settings re-reads the saved file, so it
+also undoes unsaved changes; Reload Defaults resets the active theme's look
+(see settings_manager) without saving. The button row and its status line
+sit below the scroll area, always visible.
+
+To add a setting: a widget in a block here, a field in AppSettings (a
+per-theme one in settings_manager.BUILTIN_LOOK), its handler (set the field,
+apply, self._changed()), and a line in sync_from_settings().
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QButtonGroup, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
+)
+
+from chart_widget import MIN_ROW_HEIGHT_PX
+from custom_widgets import SliderSpinBox, SpinSlider, spin_slider_inline
+from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
+from settings_page import L2Grid, frame_with_flow, italic_note, section
+from themes import theme_names
+from timezone_settings import DSTRule, TimezoneSettings, TZMode
+
+if TYPE_CHECKING:
+    from main_window import MainWindow
+
+
+def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
+    """A QGridLayout boxed in a QHBoxLayout with a trailing stretch, so the
+    columns keep their natural width instead of spreading out."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    grid = QGridLayout()
+    grid.setHorizontalSpacing(12)
+    row.addLayout(grid)
+    row.addStretch(1)
+    return row, grid
+
+
+class TimezoneBlock(QGroupBox):
+    """The controls of one time zone (Recording or Display). Emits
+    `changed` on every user edit; get_settings()/set_settings() read and
+    write a TimezoneSettings."""
+
+    changed = Signal()
+
+    def __init__(self, tz: TimezoneSettings, note: str, what: str):
+        super().__init__("")
+        layout = QVBoxLayout(self)
+        boxed, grid = _boxed_grid()
+
+        self.iana_radio = QRadioButton("Zone (automatic DST)")
+        self.iana_radio.setToolTip(
+            f"Use a named time zone for the {what}. Its daylight saving time changes "
+            "are applied automatically.")
+        self.manual_radio = QRadioButton("UTC offset (manual)")
+        self.manual_radio.setToolTip(
+            f"Use a fixed offset from UTC for the {what}, with an optional DST rule.")
+        self.mode_group = QButtonGroup(self)
+        self.mode_group.addButton(self.iana_radio)
+        self.mode_group.addButton(self.manual_radio)
+
+        self.iana_combo = QComboBox()
+        self.iana_combo.addItems(TimezoneSettings.common_zone_names())
+        self.iana_combo.setToolTip("The named time zone (IANA name, e.g. Europe/Oslo).")
+
+        self.offset_spin = SliderSpinBox()
+        self.offset_spin.setRange(-12, 14)
+        self.offset_spin.setSuffix(" h")
+        self.offset_spin.setToolTip("Hours ahead of UTC (negative: behind), without DST.")
+        self.offset_slider = SpinSlider(self.offset_spin)
+
+        self.dst_label = QLabel("DST rule (manual)")
+        self.dst_combo = QComboBox()
+        self.dst_combo.addItem("None (fixed, no DST)", DSTRule.NONE.value)
+        self.dst_combo.addItem("EU (last Sun Mar → last Sun Oct)", DSTRule.EU.value)
+        self.dst_combo.setToolTip("Daylight saving time added on top of the manual UTC offset.")
+        self.dst_label.setToolTip(self.dst_combo.toolTip())
+
+        grid.addWidget(self.iana_radio, 0, 0)
+        grid.addWidget(self.iana_combo, 0, 1, Qt.AlignLeft)
+        grid.addWidget(self.manual_radio, 1, 0)
+        grid.addWidget(spin_slider_inline(None, self.offset_spin, self.offset_slider), 1, 1, Qt.AlignLeft)
+        # Indented under "UTC offset (manual)", which it depends on.
+        dst_cell = QWidget()
+        dst_row = QHBoxLayout(dst_cell)
+        dst_row.setContentsMargins(20, 0, 0, 0)
+        dst_row.addWidget(self.dst_label)
+        grid.addWidget(dst_cell, 2, 0)
+        grid.addWidget(self.dst_combo, 2, 1, Qt.AlignLeft)
+        layout.addLayout(boxed)
+        layout.addWidget(italic_note(note))
+
+        self.set_settings(tz)
+        self.iana_radio.toggled.connect(self._on_edit)
+        self.iana_combo.currentIndexChanged.connect(self._on_edit)
+        self.offset_spin.valueChanged.connect(self._on_edit)
+        self.dst_combo.currentIndexChanged.connect(self._on_edit)
+
+    def _on_edit(self, *_):
+        self._sync_enabled()
+        self.changed.emit()
+
+    def set_settings(self, tz: TimezoneSettings):
+        """Show `tz` without emitting `changed`."""
+        widgets = (self.iana_radio, self.manual_radio, self.iana_combo, self.offset_spin, self.dst_combo)
+        for w in widgets:
+            w.blockSignals(True)
+        try:
+            (self.iana_radio if tz.mode == TZMode.IANA else self.manual_radio).setChecked(True)
+            idx = self.iana_combo.findText(tz.iana_name)
+            if idx >= 0:
+                self.iana_combo.setCurrentIndex(idx)
+            self.offset_spin.setValue(tz.manual_utc_offset_hours)
+            dst_idx = self.dst_combo.findData(tz.manual_dst_rule.value)
+            if dst_idx >= 0:
+                self.dst_combo.setCurrentIndex(dst_idx)
+        finally:
+            for w in widgets:
+                w.blockSignals(False)
+        self._sync_enabled()
+
+    def _sync_enabled(self):
+        iana_mode = self.iana_radio.isChecked()
+        self.iana_combo.setEnabled(iana_mode)
+        self.offset_spin.setEnabled(not iana_mode)
+        self.dst_label.setEnabled(not iana_mode)
+        self.dst_combo.setEnabled(not iana_mode)
+
+    def get_settings(self) -> TimezoneSettings:
+        return TimezoneSettings(
+            mode=TZMode.IANA if self.iana_radio.isChecked() else TZMode.MANUAL,
+            iana_name=self.iana_combo.currentText(),
+            manual_utc_offset_hours=self.offset_spin.value(),
+            manual_dst_rule=DSTRule(self.dst_combo.currentData()),
+        )
+
+
+class SettingsTab(QWidget):
+    def __init__(self, window: "MainWindow"):
+        super().__init__()
+        self.window = window
+        s = window.settings
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        self.scroll = QScrollArea()
+        self.scroll.setWidgetResizable(True)
+        self.scroll.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setContentsMargins(12, 8, 12, 12)
+        grid = L2Grid()
+
+        # ---- Global Settings: Theme first ----
+        theme_group = QGroupBox("")
+        theme_layout = QVBoxLayout(theme_group)
+        theme_row = QHBoxLayout()
+        self.theme_radios: dict[str, QRadioButton] = {}
+        self.theme_button_group = QButtonGroup(self)
+        # One radio button per theme in themes.BUILTIN_THEMES.
+        for name in theme_names():
+            radio = QRadioButton(name)
+            radio.setToolTip(f"Use the {name} theme for the whole program and the chart.")
+            radio.setChecked(name == s.theme)
+            radio.toggled.connect(lambda checked, n=name: checked and self._on_theme(n))
+            self.theme_button_group.addButton(radio)
+            theme_row.addWidget(radio)
+            self.theme_radios[name] = radio
+        theme_row.addStretch(1)
+        theme_layout.addLayout(theme_row)
+        theme_layout.addWidget(italic_note(
+            "Each theme keeps its own look (chart row height, and colors later). "
+            "Time zones are shared."))
+        global_frame, _ = frame_with_flow(grid.block("Theme", theme_group, "third"))
+        layout.addWidget(section("Global Settings", global_frame, space_above=False))
+
+        # ---- Time Zones ----
+        self.recording_block = TimezoneBlock(
+            window.recording_tz,
+            "The zone you were in when the log entries were written. Used to read the log "
+            "and to get durations right across DST changes.",
+            "log entries")
+        self.display_block = TimezoneBlock(
+            window.display_tz,
+            "What the chart and table show. A fixed offset keeps the chart from jumping "
+            "an hour at DST changes.",
+            "chart and table")
+        tz_frame, _ = frame_with_flow(
+            grid.block("Recording", self.recording_block, "half"),
+            grid.block("Display", self.display_block, "half"),
+            reorder=False)
+        layout.addWidget(section("Time Zones", tz_frame))
+        self.recording_block.changed.connect(self._on_time_zones)
+        self.display_block.changed.connect(self._on_time_zones)
+
+        # ---- Chart ----
+        rows_group = QGroupBox("")
+        rows_layout = QVBoxLayout(rows_group)
+        self.row_height_spin = SliderSpinBox()
+        self.row_height_spin.setRange(MIN_ROW_HEIGHT_PX, 100)
+        self.row_height_spin.setSuffix(" px")
+        self.row_height_spin.setValue(s.row_height_px)
+        self.row_height_spin.setToolTip(
+            "Height of one chart row at 1 day per line. Resizing the window changes how many "
+            "rows fit, not how tall they are. Per theme.")
+        self.row_height_slider = SpinSlider(self.row_height_spin)
+        row_label = QLabel("Row height (1 day/line)")
+        row_label.setToolTip(self.row_height_spin.toolTip())
+        row_line = QHBoxLayout()
+        row_line.addWidget(spin_slider_inline(row_label, self.row_height_spin, self.row_height_slider))
+        row_line.addStretch(1)
+        rows_layout.addLayout(row_line)
+        rows_layout.addWidget(italic_note(
+            f"Rows get 1 px thinner for each extra day per line, down to {MIN_ROW_HEIGHT_PX} px."))
+        self.row_height_spin.valueChanged.connect(self._on_row_height)
+        chart_frame, _ = frame_with_flow(grid.block("Rows", rows_group, "half"))
+        layout.addWidget(section("Chart", chart_frame))
+
+        layout.addStretch(1)
+        grid.apply(page)
+        self.scroll.setWidget(page)
+        outer.addWidget(self.scroll, stretch=1)
+
+        # ---- Save / Load / Reload Defaults, always visible ----
+        bar = QHBoxLayout()
+        bar.setContentsMargins(12, 6, 12, 0)
+        bar.addStretch(1)
+        save_btn = QPushButton("Save Settings")
+        save_btn.setToolTip(f"Save every setting to {SETTINGS_PATH.name} in the program folder.")
+        save_btn.clicked.connect(self.save_settings)
+        load_btn = QPushButton("Load Settings")
+        load_btn.setToolTip(
+            f"Read the settings back from {SETTINGS_PATH.name}. Undoes changes made since the last save.")
+        load_btn.clicked.connect(self.load_settings)
+        reset_btn = QPushButton("Reload Defaults")
+        reset_btn.setToolTip(
+            "Put the active theme's look (row height, colors) back to the shipped defaults. "
+            "Time zones and other themes are left alone. Not saved until Save Settings.")
+        reset_btn.clicked.connect(self.reload_defaults)
+        for b in (save_btn, load_btn, reset_btn):
+            bar.addWidget(b)
+        bar.addStretch(1)
+        outer.addLayout(bar)
+        self.status_label = QLabel("")
+        self.status_label.setAlignment(Qt.AlignCenter)
+        self.status_label.setContentsMargins(12, 2, 12, 8)
+        outer.addWidget(self.status_label)
+
+    # ---------- live changes ----------
+
+    def _changed(self):
+        self.status_label.setText("Changed (not saved yet).")
+
+    def _on_theme(self, name: str):
+        self.window.settings.theme = name
+        # The new theme's look: show its values, then apply.
+        self._sync_look_widgets()
+        self.window.apply_theme()
+        self.window.chart_tab.refresh()
+        self._changed()
+
+    def _on_row_height(self, value: int):
+        self.window.settings.row_height_px = value
+        self.window.chart_tab.refresh()
+        self._changed()
+
+    def _on_time_zones(self):
+        s = self.window.settings
+        s.set_recording_tz(self.recording_block.get_settings())
+        s.set_display_tz(self.display_block.get_settings())
+        self.window.apply_time_zones()
+        self._changed()
+
+    # ---------- widgets <- settings ----------
+
+    def _sync_look_widgets(self):
+        spin = self.row_height_spin
+        spin.blockSignals(True)
+        spin.setValue(self.window.settings.row_height_px)  # the slider follows (SliderSpinBox)
+        spin.blockSignals(False)
+
+    def sync_from_settings(self):
+        """Show every value of window.settings, without triggering handlers."""
+        s = self.window.settings
+        radio = self.theme_radios.get(s.theme)
+        if radio is not None:
+            radio.blockSignals(True)
+            radio.setChecked(True)
+            radio.blockSignals(False)
+        self.recording_block.set_settings(s.recording_tz())
+        self.display_block.set_settings(s.display_tz())
+        self._sync_look_widgets()
+
+    # ---------- buttons ----------
+
+    def save_settings(self):
+        try:
+            self.window.settings.save()
+        except OSError as e:
+            self.status_label.setText(f"Could not save: {e}")
+            return
+        self.status_label.setText(f"Settings saved to {SETTINGS_PATH.name}.")
+
+    def load_settings(self):
+        current = self.window.settings
+        loaded = AppSettings.load()
+        # Working state (current file, days per line, import options) stays
+        # as it is in the running program.
+        for key in QUIET_KEYS:
+            setattr(loaded, key, getattr(current, key))
+        self.window.settings = loaded
+        self.sync_from_settings()
+        self.window.apply_all()
+        source = SETTINGS_PATH.name if SETTINGS_PATH.exists() else "the defaults (no saved file yet)"
+        self.status_label.setText(f"Settings loaded from {source}.")
+
+    def reload_defaults(self):
+        s = self.window.settings
+        s.themes[s.theme] = s.shipped_look()
+        self.sync_from_settings()
+        self.window.apply_all()
+        self.status_label.setText(f"{s.theme} theme defaults reloaded (not saved yet).")

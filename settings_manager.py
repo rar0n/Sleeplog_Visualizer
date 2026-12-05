@@ -1,8 +1,35 @@
 """
-Persisted app settings: theme, recording timezone, display timezone, chart
-layout, import options, last-used file path. Saved as JSON in the program's
-own folder (sleeplog_settings.json, next to main.py). An older settings.json
-in the same folder is picked up once if the new file doesn't exist yet.
+Persisted app settings (AppSettings), kept as plain Python state that the
+GUI reads and writes; the Settings tab applies every change immediately.
+
+Files, both next to main.py (portable, no OS config folder):
+  - sleeplog_settings.json: the user's file (gitignored). Written by
+    Save Settings, plus small "quiet" saves of working state (see below).
+    An older settings.json in the same folder is read once if the new file
+    doesn't exist yet.
+  - default_settings.json: the shipped defaults (tracked in git). Same
+    format as the user's file. Read on every start (the user's file is
+    overlaid on it, so an older user file still gets every newer key), on
+    first run (no user file yet), and by Reload Defaults.
+
+What is shared and what is per theme:
+  - Shared by all themes: the theme choice, both time zones (functional
+    settings), and the working state below.
+  - Per theme (`themes[<name>]`): the "look" -- chart row height and the
+    color overrides ("chart.asleep": "#rrggbb", ...; see
+    themes.resolve_theme). Reload Defaults resets only the active theme's
+    look. Every new per-theme key goes into BUILTIN_LOOK.
+
+Working state, saved quietly (no Save Settings needed) and never together
+with unsaved Settings-tab edits (save_quiet only rewrites these keys in the
+file): last_log_path, days_per_line (Chart tab / Ctrl+wheel), and the
+Sleepmeter FE import options (Save / Load tab).
+
+Not saved at all: the chart's scroll position and range selection.
+
+Making default_settings.json from a user file: set things up in the app,
+Save Settings, then copy sleeplog_settings.json to default_settings.json
+with last_log_path set to null.
 
 Two separate timezone concepts, because they answer different questions:
   - recording_tz: "what timezone were you actually in when you wrote each
@@ -10,37 +37,53 @@ Two separate timezone concepts, because they answer different questions:
     elapsed time (duration) across a DST transition.
   - display_tz:   "what should the chart heading and clock times show?"
     Defaults to a fixed UTC+1 (no DST) so the chart heading never jumps,
-    per your request -- but can be set to track a real zone's DST too,
-    if that's ever preferred.
+    but can be set to track a real zone's DST too.
 """
 
 from __future__ import annotations
 
+import copy
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from timezone_settings import TimezoneSettings, TZMode, DSTRule
 
 APP_DIR = Path(__file__).resolve().parent
 SETTINGS_PATH = APP_DIR / "sleeplog_settings.json"
+DEFAULTS_PATH = APP_DIR / "default_settings.json"
 LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
+
+# Per-theme "look" settings and their built-in values. Every per-theme key
+# lives here, so a theme missing from a file still gets a full set.
+BUILTIN_LOOK = {
+    "row_height_px": 24,
+    "colors": {},
+}
+
+QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes")
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 @dataclass
 class AppSettings:
     # Global
     theme: str = "Dark"
-    # Per-theme color overrides: {theme_name: {"chart.asleep": "#rrggbb", ...}}.
-    # Reserved for upcoming color settings; see themes.resolve_theme().
-    theme_color_overrides: dict = field(default_factory=dict)
+    # Per-theme look: {theme_name: {"row_height_px": 24, "colors": {...}}}
+    themes: dict = field(default_factory=dict)
 
-    # Sleepmeter FE import
+    # Sleepmeter FE import (working state)
     sm_use_bedtime: bool = False   # cycle start = bedtime instead of sleep time
     sm_include_notes: bool = True  # copy Sleepmeter notes into the Notes column
 
     days_per_line: int = 2
-    row_height_px: int = 24
     last_log_path: str | None = None
 
     # Recording timezone (interprets the raw log; default: real Oslo w/ auto DST)
@@ -54,6 +97,31 @@ class AppSettings:
     disp_iana_name: str = "Europe/Oslo"
     disp_manual_utc_offset_hours: int = 1
     disp_manual_dst_rule: str = DSTRule.NONE.value
+
+    # ---------- per-theme look ----------
+
+    def look(self, theme: str | None = None) -> dict:
+        """The (mutable) look of `theme` (default: the active one), filled in
+        from BUILTIN_LOOK for any missing key."""
+        name = theme or self.theme
+        look = self.themes.setdefault(name, {})
+        for key, value in BUILTIN_LOOK.items():
+            look.setdefault(key, copy.deepcopy(value))
+        return look
+
+    @property
+    def row_height_px(self) -> int:
+        return int(self.look()["row_height_px"])
+
+    @row_height_px.setter
+    def row_height_px(self, value: int):
+        self.look()["row_height_px"] = int(value)
+
+    def color_overrides(self) -> dict:
+        """{theme_name: {"chart.asleep": "#rrggbb", ...}} for themes.resolve_theme."""
+        return {name: look.get("colors") or {} for name, look in self.themes.items()}
+
+    # ---------- time zones ----------
 
     def recording_tz(self) -> TimezoneSettings:
         return TimezoneSettings(
@@ -83,18 +151,82 @@ class AppSettings:
         self.disp_manual_utc_offset_hours = tz.manual_utc_offset_hours
         self.disp_manual_dst_rule = tz.manual_dst_rule.value
 
-    @classmethod
-    def load(cls, path: Path = SETTINGS_PATH) -> "AppSettings":
-        if not path.exists():
-            if path == SETTINGS_PATH and LEGACY_SETTINGS_PATH.exists():
-                path = LEGACY_SETTINGS_PATH
-            else:
-                return cls()
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
-        except (json.JSONDecodeError, TypeError):
-            return cls()
+    # ---------- reading ----------
 
-    def save(self, path: Path = SETTINGS_PATH):
-        path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+    def _overlay(self, data: dict):
+        """Apply a settings dict (user or defaults file, any age) on top of
+        the current values."""
+        data = dict(data)
+        # Older files: one global row height and a separate color-override
+        # dict, before looks were per theme.
+        old_row_height = data.pop("row_height_px", None)
+        old_colors = data.pop("theme_color_overrides", None) or {}
+        names = {f.name for f in fields(self)}
+        for key, value in data.items():
+            if key == "themes" and isinstance(value, dict):
+                for theme, look in value.items():
+                    if isinstance(look, dict):
+                        self.look(theme).update(copy.deepcopy(look))
+            elif key in names:
+                setattr(self, key, value)
+        if "themes" not in data:
+            from themes import theme_names
+            for theme in theme_names():
+                if old_row_height is not None:
+                    self.look(theme)["row_height_px"] = int(old_row_height)
+                if old_colors.get(theme):
+                    self.look(theme)["colors"] = dict(old_colors[theme])
+
+    @classmethod
+    def defaults(cls) -> "AppSettings":
+        """Built-in values with default_settings.json on top."""
+        settings = cls()
+        shipped = _read_json(DEFAULTS_PATH)
+        if shipped:
+            settings._overlay(shipped)
+        return settings
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "AppSettings":
+        """Startup: defaults, with the user's file (if any) on top."""
+        path = path or SETTINGS_PATH
+        settings = cls.defaults()
+        if not path.exists() and path == SETTINGS_PATH and LEGACY_SETTINGS_PATH.exists():
+            path = LEGACY_SETTINGS_PATH
+        data = _read_json(path) if path.exists() else None
+        if data:
+            try:
+                settings._overlay(data)
+            except (TypeError, ValueError):
+                return cls.defaults()
+        return settings
+
+    def shipped_look(self, theme: str | None = None) -> dict:
+        """The look of `theme` as default_settings.json (or the built-in
+        values) has it -- what Reload Defaults puts back."""
+        return copy.deepcopy(AppSettings.defaults().look(theme or self.theme))
+
+    # ---------- writing ----------
+
+    def to_dict(self) -> dict:
+        for theme in list(self.themes):
+            self.look(theme)  # fill in missing keys
+        return asdict(self)
+
+    def save(self, path: Path | None = None):
+        """Save Settings: write everything."""
+        path = path or SETTINGS_PATH
+        path.write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")
+
+    def save_quiet(self, keys: tuple[str, ...] = QUIET_KEYS, path: Path | None = None):
+        """Write only `keys` (working state) into the user's file, leaving
+        every other value in it as it is -- so unsaved Settings-tab edits are
+        never committed by an automatic save. Errors are ignored."""
+        path = path or SETTINGS_PATH
+        data = _read_json(path) or {}
+        for key in keys:
+            data[key] = getattr(self, key)
+        try:
+            path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except OSError:
+            pass

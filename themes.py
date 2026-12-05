@@ -6,11 +6,13 @@ A theme is a named set of colors in two groups:
   - "ui":    colors for Qt's palette (window background, text, buttons, ...)
   - "chart": colors for the actogram chart (bars, grid, text, ...)
 
-Built-in themes live in BUILTIN_THEMES. Per-theme color overrides are
-stored in settings as {theme_name: {"chart.asleep": "#123456", ...}} and are
-layered on top of the built-in values by `resolve_theme()`. Nothing edits
-those overrides yet; the structure is here so color settings can be added
-later per theme without changing the settings file format.
+Built-in themes live in BUILTIN_THEMES; the theme list (and the Settings
+tab's Theme radio buttons) come from its keys, so adding a theme is adding
+one entry. Per-theme color overrides are stored in each theme's look in the
+settings (settings_manager: themes[<name>]["colors"] = {"chart.asleep":
+"#123456", ...}) and layered on top of the built-in values by
+`resolve_theme()`. Nothing edits those overrides yet; the structure is here
+so color settings can be added per theme later.
 """
 
 from __future__ import annotations
@@ -128,10 +130,9 @@ _ROLE_MAP = {
 
 
 def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]]):
-    """Apply the theme's UI colors to the whole application. Uses the Fusion
-    style, which honours QPalette fully on every platform (the native Linux
-    styles often ignore parts of it)."""
-    app.setStyle("Fusion")
+    """Apply the theme's UI colors to the whole application. Expects the
+    Fusion style (set once in main.py), which honours QPalette fully on every
+    platform; native styles, the Windows ones especially, ignore parts of it."""
     ui = theme["ui"]
     pal = QPalette()
     for key, role in _ROLE_MAP.items():

@@ -1,0 +1,25 @@
+{
+  "theme": "Dark",
+  "themes": {
+    "Dark": {
+      "row_height_px": 24,
+      "colors": {}
+    },
+    "Light": {
+      "row_height_px": 24,
+      "colors": {}
+    }
+  },
+  "sm_use_bedtime": false,
+  "sm_include_notes": true,
+  "days_per_line": 2,
+  "last_log_path": null,
+  "rec_tz_mode": "iana",
+  "rec_iana_name": "Europe/Oslo",
+  "rec_manual_utc_offset_hours": 1,
+  "rec_manual_dst_rule": "eu",
+  "disp_tz_mode": "manual",
+  "disp_iana_name": "Europe/Oslo",
+  "disp_manual_utc_offset_hours": 1,
+  "disp_manual_dst_rule": "none"
+}

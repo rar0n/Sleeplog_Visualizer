@@ -1,0 +1,362 @@
+"""
+SaveLoadTab: Load / Save / Import & Append for Sleeplog files (.json with
+notes, or the original plain-text Sleeplog format, .txt), Sleepmeter FE
+(.csv) import, and a Messages box logging what each action did. The two
+file blocks sit side by side when there is room (settings_page.flow).
+
+Whenever incoming data is merged into a non-empty log and some of it
+overlaps existing entries in time, the user chooses per import whether to
+overwrite the existing entries or skip the overlapping incoming ones.
+"""
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QButtonGroup, QCheckBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout, QWidget,
+)
+
+from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
+from settings_page import flow, group_block, italic_note
+from sleepmeter_import import import_sleepmeter, SleepmeterImportError
+
+if TYPE_CHECKING:
+    from main_window import MainWindow
+
+
+LOG_FILE_FILTER = "Sleep log files (*.json *.txt);;JSON files (*.json);;Text files (*.txt);;All files (*)"
+# Save dialog: file type -> extension added when the name has none of ours.
+SAVE_FILTERS = {
+    "JSON, keeps notes (*.json)": ".json",
+    "Sleeplog plain text, no notes (*.txt)": ".txt",
+    "All files (*)": ".json",
+}
+LOG_EXTENSIONS = (".json", ".txt")
+
+
+def with_log_extension(path: str, chosen_filter: str) -> str:
+    """`path` with the extension of the chosen file type added when it ends
+    in neither .json nor .txt (any case). A name like "sleep.2024" gets one
+    too: only .json and .txt decide the format."""
+    if Path(path).suffix.lower() in LOG_EXTENSIONS:
+        return path
+    return path + SAVE_FILTERS.get(chosen_filter, ".json")
+
+
+class SaveLoadTab(QWidget):
+    """Load / Save / Import & Append for Sleeplog files, plus Sleepmeter FE import.
+
+    Whenever incoming data is merged into a non-empty log and some of it
+    overlaps existing entries in time, the user chooses per import whether
+    to overwrite the existing entries or skip the overlapping incoming ones.
+    """
+
+    def __init__(self, window: "MainWindow"):
+        super().__init__()
+        self.window = window
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 12)
+
+        # --- Sleeplog file ---
+        file_group = QGroupBox("")
+        fg = QVBoxLayout(file_group)
+        btn_row = QHBoxLayout()
+        load_btn = QPushButton("Load...")
+        save_btn = QPushButton("Save...")
+        import_btn = QPushButton("Import && Append...")
+        load_btn.setToolTip("Open a log (.json or .txt). If data is already loaded, you can replace it "
+                            "or merge into it.")
+        save_btn.setToolTip("Save the current log. JSON keeps notes; .txt is the plain Sleeplog "
+                            "format, without notes. The extension is added if you leave it out.")
+        import_btn.setToolTip("Merge another Sleeplog file into the current log.")
+        load_btn.clicked.connect(self.on_load)
+        save_btn.clicked.connect(self.on_save)
+        import_btn.clicked.connect(self.on_import)
+        for b in (load_btn, save_btn, import_btn):
+            btn_row.addWidget(b)
+        btn_row.addStretch()
+        fg.addLayout(btn_row)
+        fg.addWidget(italic_note("JSON keeps notes. Plain text (.txt) is the original Sleeplog format."))
+
+        # --- Sleepmeter FE ---
+        sm_group = QGroupBox("")
+        sg = QVBoxLayout(sm_group)
+        boxed = QHBoxLayout()
+        grid = QGridLayout()
+        boxed.addLayout(grid)
+        boxed.addStretch(1)
+        start_label = QLabel("Sleep start")
+        start_label.setToolTip("Which Sleepmeter time starts each sleep in the log.")
+        self.sm_sleeptime_radio = QRadioButton("Sleep time")
+        self.sm_sleeptime_radio.setToolTip("Start each sleep at the time you fell asleep.")
+        self.sm_bedtime_radio = QRadioButton("Bedtime")
+        self.sm_bedtime_radio.setToolTip(
+            "Start each sleep at bedtime. Holes (night wakings) are still measured from sleep time.")
+        sm_start_group = QButtonGroup(self)
+        sm_start_group.addButton(self.sm_sleeptime_radio)
+        sm_start_group.addButton(self.sm_bedtime_radio)
+        (self.sm_bedtime_radio if window.settings.sm_use_bedtime else self.sm_sleeptime_radio).setChecked(True)
+        grid.addWidget(start_label, 0, 0)
+        grid.addWidget(self.sm_sleeptime_radio, 0, 1)
+        grid.addWidget(self.sm_bedtime_radio, 0, 2)
+        self.sm_notes_check = QCheckBox("Notes (import into the Notes column)")
+        self.sm_notes_check.setToolTip(
+            "Copy each Sleepmeter record's notes to the first sleep/wake pair of that sleep. "
+            "Multi-line notes keep their line breaks.")
+        self.sm_notes_check.setChecked(window.settings.sm_include_notes)
+        grid.addWidget(self.sm_notes_check, 1, 0, 1, 3)
+        sg.addLayout(boxed)
+        sm_btn_row = QHBoxLayout()
+        sm_btn = QPushButton("Import Sleepmeter FE...")
+        sm_btn.setToolTip("Read a Sleepmeter FE .csv export and merge it into the current log.")
+        sm_btn.clicked.connect(self.on_import_sleepmeter)
+        sm_btn_row.addWidget(sm_btn)
+        sm_btn_row.addStretch()
+        sg.addLayout(sm_btn_row)
+        # Remembered at once (working state, see settings_manager).
+        self.sm_bedtime_radio.toggled.connect(self._remember_sm_options)
+        self.sm_notes_check.toggled.connect(self._remember_sm_options)
+
+        blocks = flow(
+            group_block("Sleeplog file", file_group, space_above=False),
+            group_block("Sleepmeter FE (Android) export", sm_group, space_above=False),
+            reorder=False)
+        layout.addLayout(blocks)
+
+        self.current_file_label = QLabel()
+        self.current_file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.current_file_label.setWordWrap(True)
+        self.current_file_label.setContentsMargins(0, 8, 0, 0)
+        layout.addWidget(self.current_file_label)
+
+        # --- Messages ---
+        msg_group = QGroupBox("")
+        mg = QVBoxLayout(msg_group)
+        self.messages = QPlainTextEdit()
+        self.messages.setReadOnly(True)
+        mg.addWidget(self.messages)
+        layout.addWidget(group_block("Messages", msg_group), stretch=1)
+
+        self.update_current_file()
+
+    def _remember_sm_options(self, *_):
+        s = self.window.settings
+        s.sm_use_bedtime = self.sm_bedtime_radio.isChecked()
+        s.sm_include_notes = self.sm_notes_check.isChecked()
+        s.save_quiet(("sm_use_bedtime", "sm_include_notes"))
+
+    # ---------- helpers ----------
+
+    def log_message(self, text: str):
+        stamp = datetime.now().strftime("%H:%M:%S")
+        self.messages.appendPlainText(f"[{stamp}] {text}")
+
+    def update_current_file(self):
+        log = self.window.log
+        src = str(log.source_path) if log.source_path else "(none)"
+        self.current_file_label.setText(f"Current file: {src}  \u2014  {log.entry_count} entries")
+
+    def _start_dir(self) -> str:
+        p = self.window.log.source_path or self.window.settings.last_log_path
+        return str(Path(p).parent) if p else ""
+
+    def _ask_overlap_mode(self, incoming: SleepLog, what: str) -> str | None:
+        """Ask overwrite/skip if `incoming` overlaps the current log.
+        Returns MERGE_OVERWRITE, MERGE_SKIP, or None for cancel."""
+        n_in, n_mine, span = self.window.log.find_overlaps(incoming)
+        if not n_in:
+            return MERGE_SKIP  # nothing overlaps; mode doesn't matter
+        lo, hi = span
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Overlapping data")
+        box.setText(
+            f"{n_in} sleep period(s) in {what} overlap {n_mine} existing period(s) "
+            f"between {lo.strftime('%Y.%m.%d')} and {hi.strftime('%Y.%m.%d')}.")
+        box.setInformativeText(
+            "Overwrite: remove the overlapping existing entries and use the imported ones.\n"
+            "Skip: keep the existing entries and leave out the overlapping imported ones.\n"
+            "Non-overlapping data is added either way.")
+        overwrite = box.addButton("Overwrite existing", QMessageBox.AcceptRole)
+        skip = box.addButton("Skip overlapping", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(skip)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is overwrite:
+            return MERGE_OVERWRITE
+        if clicked is skip:
+            return MERGE_SKIP
+        return None
+
+    def _merge_into_current(self, incoming: SleepLog, what: str) -> bool:
+        mode = self._ask_overlap_mode(incoming, what)
+        if mode is None:
+            self.log_message(f"Cancelled merging {what}.")
+            return False
+        res = self.window.log.merge(incoming, mode)
+        parts = [f"added {res.added_pairs} sleep period(s)"]
+        if res.replaced_pairs:
+            parts.append(f"overwrote {res.replaced_pairs} existing")
+        if res.skipped_pairs:
+            parts.append(f"skipped {res.skipped_pairs} overlapping")
+        if res.dropped_dangling:
+            parts.append(f"dropped {res.dropped_dangling} unpaired entr(y/ies) that no longer were last")
+        self.log_message(f"Merged {what}: " + ", ".join(parts) + ".")
+        return True
+
+    def _set_new_log(self, log: SleepLog):
+        self.window.log = log
+        self._after_change()
+
+    def _after_change(self):
+        self.window.data_tab.reload()
+        self.window.on_log_changed()
+        self.update_current_file()
+
+    def _report_parse_warnings(self, result, path):
+        if result.non_ascending_lines:
+            msg = f"Non-ascending timestamps in {Path(path).name} at source line(s): {result.non_ascending_lines}"
+            self.log_message(msg)
+            QMessageBox.warning(self, "Date order warning", msg)
+
+    def _read_sleeplog(self, path: str):
+        try:
+            return SleepLog.load(path)
+        except (SleepLogError, ValueError, OSError) as e:
+            QMessageBox.critical(self, "Read error", f"{Path(path).name}: {e}")
+            self.log_message(f"Could not read {path}: {e}")
+            return None, None
+
+    # ---------- actions ----------
+
+    def on_load(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Load sleep log", self._start_dir(), LOG_FILE_FILTER)
+        if not path:
+            return
+        log, result = self._read_sleeplog(path)
+        if log is None:
+            return
+
+        if self.window.log.entry_count:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Question)
+            box.setWindowTitle("Load sleep log")
+            box.setText("The table already has data. Replace it with the loaded file, "
+                        "or merge the file into it?")
+            replace = box.addButton("Replace", QMessageBox.AcceptRole)
+            merge = box.addButton("Merge", QMessageBox.AcceptRole)
+            box.addButton(QMessageBox.Cancel)
+            box.setDefaultButton(replace)
+            box.exec()
+            if box.clickedButton() is merge:
+                self._report_parse_warnings(result, path)
+                if self._merge_into_current(log, Path(path).name):
+                    self._after_change()
+                return
+            if box.clickedButton() is not replace:
+                return
+
+        self._report_parse_warnings(result, path)
+        self.window.settings.last_log_path = path
+        self.window.settings.save_quiet(("last_log_path",))
+        self._set_new_log(log)
+        self.log_message(f"Loaded {log.entry_count} entries from {path}")
+
+    def on_save(self):
+        source = self.window.log.source_path
+        default = str(source) if source else self._start_dir()
+        filters = list(SAVE_FILTERS)
+        # Pre-select the current file's type; JSON otherwise (keeps notes).
+        selected = filters[1] if source and Path(source).suffix.lower() == ".txt" else filters[0]
+        path, chosen = QFileDialog.getSaveFileName(
+            self, "Save sleep log", default, ";;".join(filters), selected)
+        if not path:
+            return
+        typed = path
+        path = with_log_extension(path, chosen)
+        if path != typed and Path(path).exists():
+            # The dialog only asked about the name as typed.
+            resp = QMessageBox.question(
+                self, "Replace file?",
+                f"{Path(path).name} already exists. Replace it?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
+            if resp != QMessageBox.Yes:
+                return
+        if path.lower().endswith(".txt") and self.window.log.notes:
+            resp = QMessageBox.question(
+                self, "Notes will be lost",
+                "The plaintext format can't store notes. Save as .json instead to keep them, "
+                "or continue and lose the notes?",
+                QMessageBox.Save | QMessageBox.Cancel)
+            if resp != QMessageBox.Save:
+                return
+        if not self.window.log.is_ascending():
+            resp = QMessageBox.question(self, "Non-ascending data",
+                                         "Some entries are not in ascending order. Save anyway?")
+            if resp != QMessageBox.Yes:
+                return
+        try:
+            self.window.log.save(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Save error", str(e))
+            return
+        self.window.settings.last_log_path = path
+        self.window.settings.save_quiet(("last_log_path",))
+        self.update_current_file()
+        self.log_message(f"Saved {self.window.log.entry_count} entries to {path}")
+
+    def on_import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import & append sleep log", self._start_dir(), LOG_FILE_FILTER)
+        if not path:
+            return
+        log, result = self._read_sleeplog(path)
+        if log is None:
+            return
+        self._report_parse_warnings(result, path)
+        log.source_path = None
+        if not self.window.log.entry_count:
+            src = self.window.log.source_path
+            log.source_path = src
+            self._set_new_log(log)
+            self.log_message(f"Imported {log.entry_count} entries from {path}")
+            return
+        if self._merge_into_current(log, Path(path).name):
+            self._after_change()
+
+    def on_import_sleepmeter(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import Sleepmeter FE export", self._start_dir(),
+            "Sleepmeter FE export (*.csv);;All files (*)")
+        if not path:
+            return
+        s = self.window.settings
+        try:
+            res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes)
+        except (SleepmeterImportError, OSError) as e:
+            QMessageBox.critical(self, "Sleepmeter FE import", str(e))
+            self.log_message(f"Sleepmeter FE import failed: {e}")
+            return
+
+        name = Path(path).name
+        self.log_message(f"Read {res.cycle_count} of {res.record_count} sleep record(s) from {name}"
+                         f" (start = {'bedtime' if s.sm_use_bedtime else 'sleep time'}).")
+        for w in res.warnings:
+            self.log_message(f"  Warning: {w}")
+
+        if not res.cycle_count:
+            return
+        if not self.window.log.entry_count:
+            res.log.source_path = self.window.log.source_path
+            self._set_new_log(res.log)
+            self.log_message(f"Imported {res.log.entry_count} entries into the empty log. "
+                             f"Use Save to write them to a file.")
+        elif self._merge_into_current(res.log, name):
+            self._after_change()
+        if res.warnings:
+            QMessageBox.warning(self, "Sleepmeter FE import",
+                                f"Imported with {len(res.warnings)} warning(s). See Messages for details.")

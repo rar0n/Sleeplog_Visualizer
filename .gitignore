@@ -1,4 +1,10 @@
 venv/
+.venv/
 __pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+# per-user files the program writes:
 sleeplog_settings.json
-
+settings.json
