@@ -186,3 +186,10 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Histograms**: **Bin width** (5–120 min, 30 by default); **Sleep + Wake**: *Overlapped, shorter in front* (both heights show even when opaque) or *Side by side*; **Front bar opacity** (100% by default).
 - **Scatter points**: **Point size** and **Point opacity**.
 - **Mouse** (shared): Right-drag tolerance.
+
+## Plot selections: rectangles, axis drags, linked selections (2026.12.07.13)
+- The line under a plot no longer carries the "(click inside to zoom, right-click for more)" hint.
+- **Drag below the x axis**: always an x range (as before).
+- **Drag left of the y axis**: sets the plot's y view to that range (turns Auto range off).
+- **Drag inside a scatter plot with Auto range off**: a 2D rectangle; only points inside both ranges count. A click inside it zooms both axes to it. Histograms keep x ranges snapped to whole bins, since a y range of a bar count doesn't pick anything.
+- **Link x axes** now links selections too: an x selection is given to every plot with the same kind of x axis (each histogram snaps it to its own bins). A rectangle passes on only its x range.

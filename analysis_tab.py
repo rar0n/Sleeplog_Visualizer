@@ -23,9 +23,12 @@ Plots (plot_layers + draw_plot):
 side, per the theme's Histograms setting.
 
 Mouse, in a plot:
-  - Left-drag along x selects a range (on histograms it snaps outward to
-    whole bins); the stats line describes what's inside. A click inside the
-    selection zooms to it; a click outside clears it.
+  - Left-drag selects: in the plot an x range (on histograms snapped
+    outward to whole bins), or on scatter plots with Auto range off a
+    rectangle (x and y range); below the x axis always an x range; left of
+    the y axis it sets the y view to the dragged range (Auto range off).
+    The stats line describes what's selected. A click inside the selection
+    zooms to it (x, and y for a rectangle); a click outside clears it.
   - Wheel zooms around the pointer: over the plot along x; left of the y
     axis, or with Ctrl, along y (which turns Auto range off).
   - Right-drag pans (x, and y when Auto range is off). A right-click that
@@ -34,8 +37,9 @@ Mouse, in a plot:
     the chart or the Sleep table; Reset view; Clear plot selection.
   - Auto range on: y follows what's visible. Off: y stays put, and Set
     range fits it once. Reset view shows everything again.
-  - Link x axes: zooming or panning x in one plot does the same in every
-    plot with the same kind of x axis (dates, time of day, length).
+  - Link x axes: zooming, panning and x selections in one plot do the
+    same in every plot with the same kind of x axis (dates, time of day,
+    length).
 The view is kept when a plot redraws with new data; changing the plot type
 resets it. A plot's range selection is dropped when it redraws.
 
@@ -55,8 +59,9 @@ from typing import TYPE_CHECKING
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
-from matplotlib.patches import Patch
+from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor
@@ -422,9 +427,11 @@ class PlotCell(QWidget):
         self.xlim: tuple[float, float] | None = None  # zoomed x view; None = everything
         self.ylim: tuple[float, float] | None = None  # fixed y view while Auto range is off
         self.span: tuple[float, float] | None = None  # selected x range, data units
-        self._drag_x0: float | None = None
-        self._span_before: tuple[float, float] | None = None
+        self.yspan: tuple[float, float] | None = None  # y range of a rectangle selection
+        self._drag: dict | None = None
         self._span_patch = None
+        self._band: tuple[float, float] | None = None
+        self._band_patch = None
         self._pan: dict | None = None
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
@@ -456,8 +463,9 @@ class PlotCell(QWidget):
         self.layers = (plot_layers(self.plot, self.kind_combo.currentText(), result, start, end)
                        if result is not None else None)
         self._options = options
-        self.span = None  # other data: the old range may mean nothing now
-        self._span_patch = None
+        self.span = self.yspan = None  # other data: the old range may mean nothing now
+        self._span_patch = self._band_patch = None
+        self._band = self._drag = None
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
                                                 range_text, options)
         self.info_label.setText(self._base_info)
@@ -579,16 +587,49 @@ class PlotCell(QWidget):
 
     # ---------- mouse buttons ----------
 
+    def _region(self, event) -> str | None:
+        """Where a press lands: "plot" (inside the axes), "below" (under the
+        x axis), "left" (left of the y axis), or None."""
+        if event.x is None:
+            return None
+        box = self.ax.bbox
+        inside_x = box.x0 <= event.x <= box.x1
+        inside_y = box.y0 <= event.y <= box.y1
+        if inside_x and inside_y:
+            return "plot"
+        if inside_x and event.y < box.y0:
+            return "below"
+        if inside_y and event.x < box.x0:
+            return "left"
+        return None
+
+    def _data_xy(self, event) -> tuple[float, float]:
+        """Pointer position in data units, also outside the axes."""
+        x, y = self.ax.transData.inverted().transform((event.x, event.y))
+        return float(x), float(y)
+
     def _on_press(self, event):
-        if self.layers is None or event.inaxes != self.ax:
+        if self.layers is None:
             return
-        if event.button == 3:
+        region = self._region(event)
+        if region is None:
+            return
+        if event.button == 3 and region == "plot":
             self._pan = dict(px=event.x, py=event.y, xlim=self.ax.get_xlim(),
                              ylim=self.ax.get_ylim(), moving=False)
         elif event.button == 1:
-            self._span_before = self.span
-            self._drag_x0 = event.xdata
-            self._set_span((event.xdata, event.xdata))
+            x, y = self._data_xy(event)
+            if region == "left":
+                mode = "yzoom"
+            elif region == "plot" and self._hist is None and not self.auto_check.isChecked():
+                mode = "rect"  # scatter plots with a fixed y range: a 2D selection
+            else:
+                mode = "x"
+            self._drag = dict(mode=mode, x0=x, y0=y, before=(self.span, self.yspan))
+            if mode == "yzoom":
+                self._show_band((y, y))
+            else:
+                self._set_span((x, x), (y, y) if mode == "rect" else None, link=False)
 
     def _on_motion(self, event):
         if self._pan is not None and event.x is not None:
@@ -607,9 +648,16 @@ class PlotCell(QWidget):
                 self.ax.set_ylim(*self.ylim)
             self.set_x_view((x0 + shift_x, x1 + shift_x))
             return
-        if self._drag_x0 is None or event.inaxes != self.ax or event.xdata is None:
+        d = self._drag
+        if d is None or event.x is None:
             return
-        self._set_span((min(self._drag_x0, event.xdata), max(self._drag_x0, event.xdata)))
+        x, y = self._data_xy(event)
+        if d["mode"] == "yzoom":
+            self._show_band((min(d["y0"], y), max(d["y0"], y)))
+            return
+        xs = (min(d["x0"], x), max(d["x0"], x))
+        ys = (min(d["y0"], y), max(d["y0"], y)) if d["mode"] == "rect" else None
+        self._set_span(xs, ys, link=False)
 
     def _on_release(self, event):
         if event.button == 3 and self._pan is not None:
@@ -618,18 +666,52 @@ class PlotCell(QWidget):
             if not moved:
                 self._context_menu()
             return
-        if event.button != 1 or self._drag_x0 is None:
+        d = self._drag
+        if event.button != 1 or d is None:
             return
-        x = self._drag_x0
-        self._drag_x0 = None
+        self._drag = None
+        if d["mode"] == "yzoom":
+            band = self._band
+            self._show_band(None)
+            if band is not None and band[1] > band[0]:
+                self.set_y_view(band)
+            return
         if self.span is not None and self.span[1] <= self.span[0]:
             # A click: inside the previous selection zooms to it, else clears.
-            before = self._span_before
-            self._set_span(None)
-            if before is not None and before[0] <= x <= before[1]:
-                self.set_x_view(before)
+            (span, yspan) = d["before"]
+            self._set_span(None, None)
+            x, y = d["x0"], d["y0"]
+            if span is not None and span[0] <= x <= span[1] and (
+                    yspan is None or yspan[0] <= y <= yspan[1]):
+                if yspan is not None:
+                    self.set_y_view(yspan)
+                self.set_x_view(span)
+            return
+        self.tab.link_span(self)
 
-    # ---------- range selection along x ----------
+    def set_y_view(self, ylim):
+        """A hand-picked y range (turns Auto range off)."""
+        self.ylim = tuple(ylim)
+        self.ax.set_ylim(*self.ylim)
+        if self.auto_check.isChecked():
+            self.auto_check.blockSignals(True)
+            self.auto_check.setChecked(False)
+            self.auto_check.blockSignals(False)
+        self._sync_buttons()
+        self.canvas.draw_idle()
+
+    def _show_band(self, band):
+        """The y range being dragged left of the y axis."""
+        self._band = band
+        if self._band_patch is not None:
+            self._band_patch.remove()
+            self._band_patch = None
+        if band is not None and self._options is not None:
+            self._band_patch = self.ax.axhspan(*band, color=self._options.colors["text"],
+                                               alpha=0.18, zorder=0.5)
+        self.canvas.draw_idle()
+
+    # ---------- range selection ----------
 
     def _x_value(self, x: float):
         """A data x as the layers' x type (naive datetime on the timeline)."""
@@ -646,35 +728,54 @@ class PlotCell(QWidget):
         i1 = min(int(np.searchsorted(edges, span[1], side="left")), len(edges) - 1)
         return float(edges[i0]), float(edges[max(i1, i0 + 1)])
 
-    def _set_span(self, span):
+    def _set_span(self, span, yspan=None, link: bool = True):
+        """Select x range `span` (and y range `yspan`: a rectangle), or clear
+        with None. `link` passes the x range on to linked plots."""
         self.span = self._snap(span)
+        self.yspan = yspan if self.span is not None else None
         if self._span_patch is not None:
             self._span_patch.remove()
             self._span_patch = None
         if self.span is not None and self._options is not None:
-            self._span_patch = self.ax.axvspan(*self.span, color=self._options.colors["text"],
-                                               alpha=0.18, zorder=0.5)
+            color = self._options.colors["text"]
+            if self.yspan is not None:
+                (x0, x1), (y0, y1) = self.span, self.yspan
+                self._span_patch = self.ax.add_patch(Rectangle(
+                    (x0, y0), x1 - x0, y1 - y0, facecolor=to_rgba(color, 0.18), zorder=0.5,
+                    edgecolor=to_rgba(color, 0.6), linewidth=1))
+            else:
+                self._span_patch = self.ax.axvspan(*self.span, color=color, alpha=0.18,
+                                                   zorder=0.5)
         self.info_label.setText(self._span_info() or self._base_info)
         self.canvas.draw_idle()
+        if link:
+            self.tab.link_span(self)
 
     def _in_span(self, layer: Layer) -> list[int]:
-        """Indices of the layer's points whose x is inside the span (on
-        histograms: inside its whole bins)."""
+        """Indices of the layer's points inside the selection (on
+        histograms: inside its whole bins; with a rectangle: also inside
+        its y range)."""
         lo, hi = (self._x_value(x) for x in self.span)
         if self._hist is not None:
             return [i for i, x in enumerate(layer.xs) if lo <= x < hi]
-        return [i for i, x in enumerate(layer.xs) if lo <= x <= hi]
+        idx = [i for i, x in enumerate(layer.xs) if lo <= x <= hi]
+        if self.yspan is not None:
+            y0, y1 = self.yspan
+            idx = [i for i in idx if y0 <= layer.ys[i] <= y1]
+        return idx
 
     def _span_info(self) -> str:
         if self.span is None or self.layers is None or self.span[1] <= self.span[0]:
             return ""
         x0, x1 = self.span
         if self.plot in TIMELINE_PLOTS:
-            rng = f"{self._x_value(x0):%Y.%m.%d} – {self._x_value(x1):%Y.%m.%d}"
+            rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
         elif self.plot == HIST_DURATION:
-            rng = f"{A.fmt_hm(x0)} – {A.fmt_hm(x1)} h"
+            rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
         else:
-            rng = f"{A.fmt_hm(x0)} – {A.fmt_hm(x1)}"
+            rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)}"
+        if self.yspan is not None:
+            rng += f", {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])} h long"
         parts = []
         for layer in self.layers:
             idx = self._in_span(layer)
@@ -684,8 +785,7 @@ class PlotCell(QWidget):
             sp = A.Spread.of(hours)
             parts.append(f"{len(idx)} {_layer_name(layer, self.plot)}"
                          + (f", mean length {A.fmt_hm(sp.mean)}" if sp.n else ""))
-        return (f"Selected {rng}: " + "; ".join(parts)
-                + "  (click inside to zoom, right-click for more)")
+        return f"Selected {rng}: " + "; ".join(parts)
 
     def span_blocks(self) -> tuple[int, int] | None:
         """On the timeline: the selected range as chart blocks (first, last),
@@ -701,6 +801,14 @@ class PlotCell(QWidget):
         if not (0 <= first <= last < len(times) - 1):
             return None
         return first, last
+
+    def _zoom_to_selection(self):
+        span, yspan = self.span, self.yspan
+        if span is None:
+            return
+        if yspan is not None:
+            self.set_y_view(yspan)
+        self.set_x_view(span)
 
     def _context_menu(self):
         menu = QMenu(self)
@@ -719,7 +827,7 @@ class PlotCell(QWidget):
         menu.addSeparator()
         zoom = QAction("Zoom to selection", menu)
         zoom.setEnabled(self.span is not None)
-        zoom.triggered.connect(lambda: self.set_x_view(self.span))
+        zoom.triggered.connect(self._zoom_to_selection)
         menu.addAction(zoom)
         reset = QAction("Reset view", menu)
         reset.setEnabled(self.reset_button.isEnabled())
@@ -727,7 +835,7 @@ class PlotCell(QWidget):
         menu.addAction(reset)
         clear = QAction("Clear plot selection", menu)
         clear.setEnabled(self.span is not None)
-        clear.triggered.connect(lambda: self._set_span(None))
+        clear.triggered.connect(lambda: self._set_span(None, None))
         menu.addAction(clear)
         menu.exec(QCursor.pos())
 
@@ -816,6 +924,15 @@ class AnalysisTab(QWidget):
         s.analysis_cells = cells
         s.save_quiet()
         self.refresh()
+
+    def link_span(self, source: PlotCell):
+        """Link x axes: give every plot with the same kind of x axis the
+        source plot's x selection (each snaps it to its own bins)."""
+        if not self.window.settings.link_x_axes:
+            return
+        for cell in self.cells:
+            if cell is not source and cell.x_kind == source.x_kind and cell.layers is not None:
+                cell._set_span(source.span, None, link=False)
 
     def link_x(self, source: PlotCell):
         """Link x axes: give every plot with the same kind of x axis the

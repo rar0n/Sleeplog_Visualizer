@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.13 Analysis plot selections: rectangle on scatter plots (Auto range off), drag
+                below x axis = x range, drag left of y axis = y view, linked selections.
 - 2026.12.07.12 Analysis plots: wheel zoom by area, click-in-selection zoom, right-drag pan,
                 Reset view, Auto range / Set range, linked x axes; histograms as bars with
                 bin width and overlap style; per-type moving average line style/width/color;
