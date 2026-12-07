@@ -178,6 +178,17 @@ class MainWindow(QMainWindow):
         self.chart_tab.refresh_stats()
         self.analysis_tab.on_selection_changed()
 
+    def set_link_x_axes(self, on: bool):
+        """Linked x axes in the Analysis plots: the Settings checkbox and its
+        copy on the Analysis tab both land here and are kept in step."""
+        on = bool(on)
+        self.settings.link_x_axes = on
+        for box in (self.settings_tab.link_x_check, self.analysis_tab.link_x_check):
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
+        self.settings_tab._changed()
+
     def show_selection_in(self, selection: tuple[int, int] | None, where: str, go: bool = False):
         """Right-click menus: mark `selection` in the chart or the Sleep table
         ("chart" / "table") and scroll it into view; it becomes the current

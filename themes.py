@@ -89,6 +89,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "grid": "#464646",
             "sleep": "#5b7fd6",
             "wake": "#d6a75b",
+            "ma_sleep": "#c9d6f5",
+            "ma_wake": "#f5e2bd",
         },
     },
     "Light": {
@@ -136,6 +138,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "grid": "#d8d8d8",
             "sleep": "#3a5fb8",
             "wake": "#c08020",
+            "ma_sleep": "#132a66",
+            "ma_wake": "#6a4208",
         },
     },
 }
@@ -212,6 +216,10 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Plot grid", "plot.grid", None, "Grid lines and frame of analysis plots."),
         ColorRow("Sleep", None, "plot.sleep", "Bars and points for sleep."),
         ColorRow("Wake", None, "plot.wake", "Bars and points for wake."),
+        ColorRow("Moving average (sleep)", "plot.ma_sleep", None,
+                 "The moving average line through the sleep points of Length over dates."),
+        ColorRow("Moving average (wake)", "plot.ma_wake", None,
+                 "The moving average line through the wake points of Length over dates."),
     ],
 }
 

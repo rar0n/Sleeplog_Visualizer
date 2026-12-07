@@ -1,6 +1,10 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.12 Analysis plots: wheel zoom by area, click-in-selection zoom, right-drag pan,
+                Reset view, Auto range / Set range, linked x axes; histograms as bars with
+                bin width and overlap style; per-type moving average line style/width/color;
+                scatter point size/opacity. Chart trend lines (phase 5) get their own set.
 - 2026.12.07.11 Selections cross between chart and Sleep table only via right-click menus;
                 range selection in Analysis plots (timeline plot can be shown in chart /
                 table); Sleep + Wake overlay; moving average settings.

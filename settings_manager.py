@@ -15,7 +15,7 @@ Files, both next to main.py (portable, no OS config folder):
 What is shared and what is per theme:
   - Shared by all themes: the theme choice, both time zones and the
     analysis options (Ignore naps, nap limit, plot grid size, moving
-    average), the crosshair
+    average, linked x axes, right-drag tolerance), the crosshair
     label's local-time option (functional settings), the
     window size, and the working state below.
   - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
@@ -72,6 +72,13 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   selection_opacity_pct: opacity of the chart's selection fill
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
 #   dst_tint_opacity_pct: opacity of the chart's summer-time (DST) tint
+#   ma_sleep/wake_style, _width: the Analysis moving average lines ("solid",
+#                         "dashed", "dotted", "dashdot"; width in points)
+#   hist_bin_minutes:     histogram bin width
+#   hist_overlap:         Sleep + Wake histograms: "front" (overlapped, the
+#                         shorter bar of each bin in front) or "side" (side by side)
+#   hist_front_opacity_pct: opacity of the front bar when overlapped
+#   scatter_size, scatter_opacity_pct: scatter plot points (size in points^2)
 #   trend_line_width_px:  trend lines over the chart (feature coming; no
 #                         Settings control until then)
 #   colors:               color overrides {"group.key": "#rrggbb"} on top of
@@ -82,6 +89,15 @@ BUILTIN_LOOK = {
     "selection_opacity_pct": 30,
     "crosshair_label_opacity_pct": 80,
     "dst_tint_opacity_pct": 12,
+    "ma_sleep_style": "solid",
+    "ma_wake_style": "dashed",
+    "ma_sleep_width": 1.5,
+    "ma_wake_width": 1.5,
+    "hist_bin_minutes": 30,
+    "hist_overlap": "front",
+    "hist_front_opacity_pct": 100,
+    "scatter_size": 12,
+    "scatter_opacity_pct": 70,
     "trend_line_width_px": 1.5,
     "colors": {},
 }
@@ -125,6 +141,12 @@ class AppSettings:
     # Analysis plots' moving average line (Length over dates), global.
     moving_average_enabled: bool = True
     moving_average_days: int = 7
+    # Analysis plots: a right-button drag pans; a right-click that moves no
+    # more than this many pixels opens the menu instead.
+    right_drag_tolerance_px: int = 2
+    # Analysis plots: zooming/panning x in one plot does the same in the
+    # others that share its kind of x axis. Copy of the checkbox on the tab.
+    link_x_axes: bool = False
     # Analysis tab plot grid (global): rows x columns, 1..8 each.
     analysis_grid_rows: int = 1
     analysis_grid_cols: int = 1

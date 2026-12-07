@@ -169,3 +169,20 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ### Settings → Analysis → Moving average (shared)
 - **Moving average line** (on by default) and **Moving average: days** (7 by default), used by the Length over dates plots.
+
+## Plot zoom, line styles, histogram overlap (2026.12.07.12)
+
+### In an analysis plot
+- **Wheel** zooms around the pointer: over the plot along **x**; to the **left of the y axis**, or with **Ctrl**, along **y** (this turns Auto range off, so it doesn't snap back).
+- **Left-drag** selects an x range; on histograms it snaps outward to whole bins. A **click inside** the selection zooms to it; a click outside clears it.
+- **Right-drag** pans (x, and y too when Auto range is off). A right-click that moves no more than the **Right-drag tolerance** (Settings → Analysis → Mouse, 2 px by default) opens the menu when the button is released: Show selection in chart / Sleep table (Length over dates only), Zoom to selection, Reset view, Clear plot selection.
+- **Reset view** (top right of each plot) shows everything again and turns Auto range back on.
+- **Auto range** (under the plot, on by default): y fits what's visible. Off: y stays; **Set range** fits it once.
+- **Link x axes** (Analysis tab top bar, same as Settings → Analysis → Plot grid): zooming/panning x in one plot does the same in all plots with the same kind of x axis (dates, time of day, length).
+- The view is kept when a plot redraws with new data, and reset when its plot type changes.
+
+### Settings → Analysis (per theme unless noted)
+- **Moving average lines**: style (solid, dashed, dotted, dash-dot) and width for Sleep and Wake; colors **Moving average (sleep/wake)** in the Analysis colors table. The chart's trend lines (phase 5) will get their own.
+- **Histograms**: **Bin width** (5–120 min, 30 by default); **Sleep + Wake**: *Overlapped, shorter in front* (both heights show even when opaque) or *Side by side*; **Front bar opacity** (100% by default).
+- **Scatter points**: **Point size** and **Point opacity**.
+- **Mouse** (shared): Right-drag tolerance.

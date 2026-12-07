@@ -8,7 +8,8 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
   Time Zones:      Recording | Display (fixed order).
   Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
-  Analysis:        Naps, Moving average, Plot grid (all shared), Colors (analysis plot color table).
+  Analysis:        Naps, Moving average, Plot grid, Mouse (shared); Moving average
+                   lines, Histograms, Scatter points, Colors (per theme).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
 Everything but the Theme choice, the time zones and the nap options is per theme (the
@@ -39,7 +40,7 @@ from PySide6.QtWidgets import (
 
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorTable
-from custom_widgets import SliderSpinBox, SpinSlider, spin_slider_inline
+from custom_widgets import SliderDoubleSpinBox, SliderSpinBox, SpinSlider, spin_slider_inline
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section
 from themes import COLOR_TABLES, theme_names
@@ -47,6 +48,11 @@ from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
     from main_window import MainWindow
+
+
+LINE_STYLES = [("solid", "Solid"), ("dashed", "Dashed"), ("dotted", "Dotted"),
+               ("dashdot", "Dash-dot")]
+OVERLAP_STYLES = [("front", "Overlapped, shorter in front"), ("side", "Side by side")]
 
 
 def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
@@ -347,9 +353,89 @@ class SettingsTab(QWidget):
             plot_grid_layout.addLayout(line)
             spin.valueChanged.connect(self._on_plot_grid)
             self.grid_spins[key] = spin
+        self.link_x_check = QCheckBox("Link x axes")
+        self.link_x_check.setChecked(bool(s.link_x_axes))
+        self.link_x_check.setToolTip(
+            "Zooming or panning along x in one plot does the same in every other plot with "
+            "the same kind of x axis (dates, time of day, or length). Also on the Analysis "
+            "tab. Shared by all themes.")
+        self.link_x_check.toggled.connect(self.window.set_link_x_axes)
+        plot_grid_layout.addWidget(self.link_x_check)
         plot_grid_layout.addWidget(italic_note(
             "Each plot picks its own analysis in the Analysis tab; the Data range there "
             "is shared."))
+
+        # Per-theme plot look: moving average lines, histograms, scatter points.
+        self.look_doubles: dict[str, SliderDoubleSpinBox] = {}
+        self.look_combos: dict[str, QComboBox] = {}
+        lines_group = QGroupBox("")
+        lines_layout = QVBoxLayout(lines_group)
+        lines_row, lines_grid = _boxed_grid()
+        for r, (kind, name) in enumerate((("sleep", "Sleep"), ("wake", "Wake"))):
+            lines_grid.addWidget(QLabel(f"{name}:"), r, 0)
+            combo = self._look_combo(
+                f"ma_{kind}_style", LINE_STYLES,
+                f"Line style of the {name.lower()} moving average line. Per theme.")
+            lines_grid.addWidget(combo, r, 1)
+            width = self._look_double(
+                f"ma_{kind}_width", 0.5, 6.0, 0.5, " pt",
+                f"Thickness of the {name.lower()} moving average line. Per theme.")
+            lines_grid.addWidget(width, r, 2)
+        lines_layout.addLayout(lines_row)
+        lines_layout.addWidget(italic_note(
+            "Their colors are in the Analysis colors table."))
+
+        hist_group = QGroupBox("")
+        hist_layout = QVBoxLayout(hist_group)
+        self._look_spin(
+            hist_layout, "hist_bin_minutes", "Bin width", 5, 120, " min",
+            "Width of one histogram bar (bin). Per theme.", self._on_plot_look, live=False)
+        self.look_spins["hist_bin_minutes"].setSingleStep(5)
+        overlap_row = QHBoxLayout()
+        overlap_label = QLabel("Sleep + Wake:")
+        overlap_tip = ("How Sleep + Wake histograms share a bin. Overlapped: the shorter bar "
+                       "of each bin is drawn in front, so both heights show. Side by side: "
+                       "each bin is split into two half-width bars. Per theme.")
+        overlap_label.setToolTip(overlap_tip)
+        overlap_row.addWidget(overlap_label)
+        overlap_row.addWidget(self._look_combo("hist_overlap", OVERLAP_STYLES, overlap_tip))
+        overlap_row.addStretch(1)
+        hist_layout.addLayout(overlap_row)
+        self.front_opacity_spin = self._look_spin(
+            hist_layout, "hist_front_opacity_pct", "Front bar opacity", 0, 100, "%",
+            "How opaque the front (shorter) bar is where Sleep and Wake bars overlap. "
+            "At 100% both heights still show, as the taller bar sticks out above. Per theme.",
+            self._on_plot_look)
+
+        points_group = QGroupBox("")
+        points_layout = QVBoxLayout(points_group)
+        self._look_spin(points_layout, "scatter_size", "Point size", 1, 80, "",
+                        "Size of the points in the scatter plots. Per theme.", self._on_plot_look)
+        self._look_spin(points_layout, "scatter_opacity_pct", "Point opacity", 5, 100, "%",
+                        "How opaque scatter points are; lower shows where they pile up. "
+                        "Per theme.", self._on_plot_look)
+        self.front_opacity_spin.setEnabled(s.look_value("hist_overlap") == "front")
+
+        mouse_group = QGroupBox("")
+        mouse_layout = QVBoxLayout(mouse_group)
+        self.drag_tol_spin = SliderSpinBox()
+        self.drag_tol_spin.setRange(0, 20)
+        self.drag_tol_spin.setSuffix(" px")
+        self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
+        tol_tip = ("In the analysis plots a right-button drag pans the view; a right-click that "
+                   "moves no more than this opens the menu instead. Shared by all themes.")
+        self.drag_tol_spin.setToolTip(tol_tip)
+        tol_title = QLabel("Right-drag tolerance")
+        tol_title.setToolTip(tol_tip)
+        tol_line = QHBoxLayout()
+        tol_line.addWidget(spin_slider_inline(tol_title, self.drag_tol_spin,
+                                              SpinSlider(self.drag_tol_spin)))
+        tol_line.addStretch(1)
+        mouse_layout.addLayout(tol_line)
+        self.drag_tol_spin.valueChanged.connect(self._on_drag_tolerance)
+        mouse_layout.addWidget(italic_note(
+            "Wheel over a plot zooms x; left of the y axis, or with Ctrl, it zooms y. "
+            "Right-drag pans."))
         ma_group = QGroupBox("")
         ma_layout = QVBoxLayout(ma_group)
         self.ma_check = QCheckBox("Moving average line")
@@ -379,7 +465,11 @@ class SettingsTab(QWidget):
 
         analysis_blocks = [grid.block("Naps", naps_group, "half"),
                            grid.block("Moving average", ma_group, "half"),
-                           grid.block("Plot grid", plot_grid_group, "half")]
+                           grid.block("Moving average lines", lines_group, "half"),
+                           grid.block("Plot grid", plot_grid_group, "half"),
+                           grid.block("Histograms", hist_group, "half"),
+                           grid.block("Scatter points", points_group, "half"),
+                           grid.block("Mouse", mouse_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Analysis plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Analysis plots"), "half"))
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
@@ -449,6 +539,33 @@ class SettingsTab(QWidget):
         self.look_spins[key] = spin
         return spin
 
+    def _look_double(self, key: str, lo: float, hi: float, step: float, suffix: str,
+                     tooltip: str) -> SliderDoubleSpinBox:
+        """A per-theme decimal look value as a spin box (no slider: it shares
+        its row with other controls)."""
+        spin = SliderDoubleSpinBox()
+        spin.setRange(lo, hi)
+        spin.setSingleStep(step)
+        spin.setDecimals(1)
+        spin.setSuffix(suffix)
+        spin.setValue(float(self.window.settings.look_value(key)))
+        spin.setToolTip(tooltip)
+        spin.valueChanged.connect(self._on_plot_look)
+        self.look_doubles[key] = spin
+        return spin
+
+    def _look_combo(self, key: str, options: list[tuple[str, str]], tooltip: str) -> QComboBox:
+        """A per-theme look value as a combo box of (value, label) options."""
+        combo = QComboBox()
+        for value, label in options:
+            combo.addItem(label, value)
+        index = combo.findData(self.window.settings.look_value(key))
+        combo.setCurrentIndex(max(index, 0))
+        combo.setToolTip(tooltip)
+        combo.currentIndexChanged.connect(self._on_plot_look)
+        self.look_combos[key] = combo
+        return combo
+
     def _color_block(self, title: str) -> QGroupBox:
         """A block holding the color table COLOR_TABLES[title]."""
         group = QGroupBox("")
@@ -507,6 +624,24 @@ class SettingsTab(QWidget):
         self.window.chart_tab.canvas.show_local_time = bool(checked)
         self._changed()
 
+    def _on_plot_look(self, *_):
+        """Any per-theme analysis plot look value (lines, bins, points)."""
+        s = self.window.settings
+        for key in ("hist_bin_minutes", "hist_front_opacity_pct", "scatter_size",
+                    "scatter_opacity_pct"):
+            s.set_look_value(key, int(self.look_spins[key].value()))
+        for key, spin in self.look_doubles.items():
+            s.set_look_value(key, float(spin.value()))
+        for key, combo in self.look_combos.items():
+            s.set_look_value(key, combo.currentData())
+        self.front_opacity_spin.setEnabled(s.look_value("hist_overlap") == "front")
+        self.window.analysis_tab.refresh()
+        self._changed()
+
+    def _on_drag_tolerance(self, value: int):
+        self.window.settings.right_drag_tolerance_px = int(value)
+        self._changed()
+
     def _sync_ma_enabled(self):
         on = self.ma_check.isChecked()
         self.ma_spin.setEnabled(on)
@@ -560,6 +695,15 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(s.look_value(key)))  # the slider follows (SliderSpinBox)
             spin.blockSignals(False)
+        for key, spin in self.look_doubles.items():
+            spin.blockSignals(True)
+            spin.setValue(float(s.look_value(key)))
+            spin.blockSignals(False)
+        for key, combo in self.look_combos.items():
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(combo.findData(s.look_value(key)), 0))
+            combo.blockSignals(False)
+        self.front_opacity_spin.setEnabled(s.look_value("hist_overlap") == "front")
         self._refresh_color_tables()
 
     def sync_from_settings(self):
@@ -572,6 +716,13 @@ class SettingsTab(QWidget):
             radio.blockSignals(False)
         self.recording_block.set_settings(s.recording_tz())
         self.display_block.set_settings(s.display_tz())
+        for widget, value in ((self.link_x_check, bool(s.link_x_axes)),):
+            widget.blockSignals(True)
+            widget.setChecked(value)
+            widget.blockSignals(False)
+        self.drag_tol_spin.blockSignals(True)
+        self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
+        self.drag_tol_spin.blockSignals(False)
         self.ma_check.blockSignals(True)
         self.ma_check.setChecked(bool(s.moving_average_enabled))
         self.ma_check.blockSignals(False)

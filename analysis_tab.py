@@ -1,50 +1,68 @@
 """
 AnalysisTab: a grid of analysis plots (rows x columns from Settings ->
 Analysis -> Plot grid, 1x1 up to 8x8). The Data range (All / Selection /
-Last N days) on top is shared by every plot; each plot cell (PlotCell) has
-its own Plot and Show (Sleep / Wake / Sleep + Wake) pickers above its
-canvas and a stats line below. Numbers come from MainWindow.analysis()
-(analysis.py), colors from the theme's "plot" group.
+Last N days) and a "Link x axes" checkbox (a copy of the setting) on top
+are shared by every plot; each plot cell (PlotCell) has its own Plot and
+Show (Sleep / Wake / Sleep + Wake) pickers and a Reset view button above
+its canvas, and Auto range / Set range plus a stats line below. Numbers
+come from MainWindow.analysis() (analysis.py), colors from the theme's
+"plot" group, the look (bin width, lines, points) from the theme's look.
 
 Plots (plot_layers + draw_plot):
   - Duration histogram: how long sleeps (main sleeps when naps are
-    ignored) or wake periods last, in 30-minute bins, with mean and median.
+    ignored) or wake periods last, with mean and median lines.
   - Time of day histogram: when you fall asleep (Sleep) or wake up (Wake),
-    in 30-minute bins over the 24 h clock (display time zone).
+    over the 24 h clock (display time zone).
   - Length vs. time falling asleep / waking up: scatter of the clock time
     of that moment against the length of the sleep (Sleep) or of the time
     awake right before falling asleep / right after waking up (Wake).
   - Length over dates: each sleep's or wake's length over time, with a
     moving average line (Settings -> Analysis -> Moving average).
-"Sleep + Wake" overlays both on the same axes (common bins for the
-histograms).
+"Sleep + Wake" draws both on the same axes; histograms then either overlap
+(the shorter bar of each bin in front, so both heights show) or sit side by
+side, per the theme's Histograms setting.
 
-Selecting in a plot: drag along the x axis to select a range; the stats
-line then describes what's inside it. Right-click for the menu: on the
-timeline plot (Length over dates) the range can be shown in the chart or
-the Sleep table (it becomes the selection there), and the plot selection
-can be cleared. A plot's selection is dropped when it redraws.
+Mouse, in a plot:
+  - Left-drag along x selects a range (on histograms it snaps outward to
+    whole bins); the stats line describes what's inside. A click inside the
+    selection zooms to it; a click outside clears it.
+  - Wheel zooms around the pointer: over the plot along x; left of the y
+    axis, or with Ctrl, along y (which turns Auto range off).
+  - Right-drag pans (x, and y when Auto range is off). A right-click that
+    moves no more than the Right-drag tolerance opens the menu on release:
+    on the timeline plot (Length over dates) the selection can be shown in
+    the chart or the Sleep table; Reset view; Clear plot selection.
+  - Auto range on: y follows what's visible. Off: y stays put, and Set
+    range fits it once. Reset view shows everything again.
+  - Link x axes: zooming or panning x in one plot does the same in every
+    plot with the same kind of x axis (dates, time of day, length).
+The view is kept when a plot redraws with new data; changing the plot type
+resets it. A plot's range selection is dropped when it redraws.
 
 The tab redraws only while it is visible (on showing, log, selection or
 setting changes). Each cell's Plot / Show choice is working state, saved
-quietly (settings.analysis_cells); the data range is not saved.
+quietly (settings.analysis_cells); data range, views and Auto range are not
+saved.
 """
 from __future__ import annotations
 
+import math
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, num2date
+from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
 from matplotlib.figure import Figure
+from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
-    QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu, QSizePolicy, QSpinBox, QVBoxLayout,
-    QWidget,
+    QApplication, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
+    QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
 import analysis as A
@@ -58,11 +76,17 @@ SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
 SCATTER_DATES = "Length over dates"
 PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES]
+HISTOGRAMS = {HIST_DURATION, HIST_CLOCK}
 TIMELINE_PLOTS = {SCATTER_DATES}
+# Kind of x axis per plot, for Link x axes.
+X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
+          SCATTER_WAKING: "clock", SCATTER_DATES: "date"}
 KIND_SLEEP, KIND_WAKE, KIND_BOTH = "Sleep", "Wake", "Sleep + Wake"
 KINDS = [KIND_SLEEP, KIND_WAKE, KIND_BOTH]
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
+ZOOM_STEP = 0.8  # view size factor per wheel notch (zooming in)
+DASHES = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}
 
 
 def default_cell(i: int) -> list[str]:
@@ -78,6 +102,12 @@ class Layer:
     xs: list = field(default_factory=list)
     ys: list[float] = field(default_factory=list)
     periods: list[A.Period] = field(default_factory=list)
+
+    def xnums(self) -> list[float]:
+        """x as plain numbers (dates as matplotlib date numbers)."""
+        if self.xs and isinstance(self.xs[0], datetime):
+            return list(date2num(self.xs))
+        return list(self.xs)
 
 
 def _clock_vs_duration(result: A.LogAnalysis, sleep: bool, at_onset: bool, start, end) -> Layer:
@@ -156,13 +186,30 @@ class PlotOptions:
     colors: dict[str, str]
     naps_note: str
     small: int                  # 0, 1, 2: font size step for crowded grids
+    look: dict = field(default_factory=dict)  # the theme's look (settings_manager.BUILTIN_LOOK)
     ma_enabled: bool = True
     ma_days: int = 7
 
+    def get(self, key, default):
+        return self.look.get(key, default)
+
+
+def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
+    """Bin edges from 0: up to 24 h on the clock, else past the longest value."""
+    top = 24.0 if plot == HIST_CLOCK else max((v for l in layers for v in l.xs), default=1.0)
+    n = max(1, math.ceil(top / bin_hours - 1e-9))
+    if plot != HIST_CLOCK and n * bin_hours <= top:
+        n += 1  # the longest value sits on an edge: give it a bin
+    edges = np.arange(n + 1) * bin_hours
+    if plot == HIST_CLOCK:
+        edges[-1] = min(edges[-1], 24.0)
+    return edges
+
 
 def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text: str,
-              o: PlotOptions) -> str:
-    """Draw one analysis plot; returns its stats line."""
+              o: PlotOptions):
+    """Draw one analysis plot. Returns (stats line, histogram (edges,
+    [counts per layer]) or None)."""
     c = o.colors
     title_pt, label_pt, tick_pt = ((10, 9, 9), (9, 8, 7), (8, 7, 6))[o.small]
     ax.clear()
@@ -178,12 +225,12 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 fontsize=label_pt)
         ax.set_xticks([])
         ax.set_yticks([])
-        return ""
+        return "", None
 
     both = len(layers) > 1
-    alpha = 0.6 if both else 1.0
     what = "Sleep and wake" if both else ("Sleep" if layers[0].sleep else "Wake")
     infos = []
+    hist = None
 
     def color(layer: Layer) -> str:
         return c["sleep"] if layer.sleep else c["wake"]
@@ -191,20 +238,56 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     def label(layer: Layer) -> str:
         return _layer_name(layer, plot).capitalize()
 
-    if plot == HIST_CLOCK:
+    if plot in HISTOGRAMS:
+        edges = hist_edges(plot, layers, o.get("hist_bin_minutes", 30) / 60.0)
+        counts = [np.histogram(layer.xs, bins=edges)[0] for layer in layers]
+        hist = (edges, counts)
+        lefts, widths = edges[:-1], np.diff(edges)
+        bar_kw = dict(align="edge", edgecolor=c["background"], linewidth=0.5)
+        if not both:
+            ax.bar(lefts, counts[0], widths, color=color(layers[0]), **bar_kw)
+        elif o.get("hist_overlap", "front") == "side":
+            for i, layer in enumerate(layers):
+                ax.bar(lefts + i * widths / 2, counts[i], widths / 2, color=color(layer), **bar_kw)
+        else:
+            # Taller bar of each bin behind, shorter in front: both heights show.
+            front_alpha = o.get("hist_front_opacity_pct", 100) / 100.0
+            a, b = counts
+            a_front = a <= b
+            ax.bar(lefts, np.maximum(a, b), widths,
+                   color=[color(layers[1]) if f else color(layers[0]) for f in a_front],
+                   zorder=2, **bar_kw)
+            ax.bar(lefts, np.minimum(a, b), widths,
+                   color=[color(layers[0]) if f else color(layers[1]) for f in a_front],
+                   alpha=front_alpha, zorder=3, **bar_kw)
         for layer in layers:
-            ax.hist(layer.xs, bins=[h / 2 for h in range(49)], color=color(layer),
-                    edgecolor=c["background"], alpha=alpha, label=label(layer))
-            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
-        _clock_axis(ax)
-        ax.set_xlabel("Time of day", color=c["text"], fontsize=label_pt)
-        title = ("Falling asleep and waking up" if both else label(layers[0])) + ": time of day"
-        _count_axis(ax, c, label_pt)
+            sp = A.Spread.of(layer.xs)
+            if plot == HIST_CLOCK:
+                infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
+            elif sp.n:
+                infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}, "
+                             f"median {A.fmt_hm(sp.median)}"
+                             + (f", SD {A.fmt_hm(sp.sd)}" if sp.sd is not None else ""))
+            if plot == HIST_DURATION and not both and sp.n:
+                for value, style in ((sp.mean, "-"), (sp.median, "--")):
+                    ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4)
+                infos[-1] += " (lines: solid mean, dashed median)"
+        if plot == HIST_CLOCK:
+            _clock_axis(ax)
+            ax.set_xlabel("Time of day", color=c["text"], fontsize=label_pt)
+            title = ("Falling asleep and waking up" if both else label(layers[0])) + ": time of day"
+        else:
+            ax.set_xlim(0, edges[-1])
+            ax.set_xlabel(f"{what} length, hours", color=c["text"], fontsize=label_pt)
+            title = f"{what} length"
+        ax.set_ylabel("Count", color=c["text"], fontsize=label_pt)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
         for layer in layers:
             if layer.xs:
-                ax.scatter(layer.xs, layer.ys, s=12, color=color(layer), alpha=0.7,
-                           edgecolors="none", label=label(layer))
+                ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
+                           alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                           label=label(layer))
             infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
         _clock_axis(ax)
         point = "sleep onset" if plot == SCATTER_ASLEEP else "wake-up time"
@@ -217,15 +300,18 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             title = f"Sleep length vs. {point}"
         else:
             title = f"{label(layers[0])} vs. {point}"
-    elif plot == SCATTER_DATES:
+    else:  # SCATTER_DATES
         for layer in layers:
+            kind = "sleep" if layer.sleep else "wake"
             if layer.xs:
-                ax.scatter(layer.xs, layer.ys, s=10, color=color(layer), alpha=0.6,
-                           edgecolors="none", label=label(layer))
+                ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
+                           alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                           label=label(layer))
                 if o.ma_enabled:
                     ax.plot(layer.xs, moving_average(layer.xs, layer.ys, o.ma_days),
-                            color=c["text"], linewidth=1.2,
-                            linestyle="-" if layer.sleep else "--")
+                            color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
+                            linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"),
+                            zorder=4)
             sp = A.Spread.of(layer.ys)
             infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}")
         if any(layer.xs for layer in layers):
@@ -235,43 +321,23 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length over time"
         if o.ma_enabled:
-            infos.append(f"line: {o.ma_days}-day average" + (" (dashed: wake)" if both else ""))
-    else:
-        values = [v for layer in layers for v in layer.xs]
-        top = max(values, default=1.0)
-        bins = [h / 2 for h in range(int(top * 2) + 2)]
-        for layer in layers:
-            ax.hist(layer.xs, bins=bins, color=color(layer), edgecolor=c["background"],
-                    alpha=alpha, label=label(layer))
-            sp = A.Spread.of(layer.xs)
-            if sp.n:
-                infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}, "
-                             f"median {A.fmt_hm(sp.median)}"
-                             + (f", SD {A.fmt_hm(sp.sd)}" if sp.sd is not None else ""))
-            if not both:
-                for value, style in ((sp.mean, "-"), (sp.median, "--")):
-                    if value is not None:
-                        ax.axvline(value, color=c["text"], linestyle=style, linewidth=1)
-                if sp.n:
-                    infos[-1] += " (lines: solid mean, dashed median)"
-        ax.set_xlabel(f"{what} length, hours", color=c["text"], fontsize=label_pt)
-        title = f"{what} length"
-        _count_axis(ax, c, label_pt)
+            infos.append(f"line: {o.ma_days}-day moving average")
 
     ax.set_title(f"{title} ({range_text})", color=c["text"], fontsize=title_pt)
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
     if both and any(layer.xs for layer in layers):
-        ax.legend(fontsize=tick_pt, facecolor=c["background"], edgecolor=c["grid"],
-                  labelcolor=c["text"])
+        handles = [Patch(color=color(layer), label=label(layer)) for layer in layers]
+        ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
+                  edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
                 color=c["text"], transform=ax.transAxes, fontsize=label_pt)
-        return "No data in this range."
+        return "No data in this range.", hist
     info = "; ".join(infos)
     if o.naps_note and any(layer.sleep for layer in layers):
         info += f"; {o.naps_note}"
-    return info
+    return info, hist
 
 
 def _clock_axis(ax):
@@ -280,14 +346,9 @@ def _clock_axis(ax):
     ax.set_xticklabels([f"{h:02d}" for h in range(0, 25, 3)])
 
 
-def _count_axis(ax, c, label_pt):
-    ax.set_ylabel("Count", color=c["text"], fontsize=label_pt)
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-
-
 class PlotCell(QWidget):
-    """One plot of the grid: pickers, canvas (drag to select an x range,
-    right-click for the menu), stats line."""
+    """One plot of the grid: pickers and Reset view, the canvas (mouse: see
+    the module docstring), Auto range / Set range and the stats line."""
 
     def __init__(self, tab: "AnalysisTab", index: int, choice: list[str]):
         super().__init__()
@@ -302,8 +363,8 @@ class PlotCell(QWidget):
         self.plot_combo.setToolTip(
             "Which analysis this plot shows. The scatter plots put the clock time of falling "
             "asleep or waking up against the length of that sleep, or (Wake) of the time "
-            "awake right before falling asleep / right after waking up. Drag along the plot "
-            "to select a range; right-click for more.")
+            "awake right before falling asleep / right after waking up. In the plot: drag to "
+            "select, wheel to zoom, right-drag to pan, right-click for the menu.")
         self.kind_combo = QComboBox()
         self.kind_combo.addItems(KINDS)
         self.kind_combo.setToolTip(
@@ -313,33 +374,63 @@ class PlotCell(QWidget):
             self.plot_combo.setCurrentText(choice[0])
         if len(choice) > 1 and choice[1] in KINDS:
             self.kind_combo.setCurrentText(choice[1])
+        self.reset_button = QPushButton("Reset view")
+        self.reset_button.setToolTip("Show the whole plot again (undo zooming and panning).")
+        self.reset_button.clicked.connect(lambda: self.reset_view(propagate=True))
         row.addWidget(self.plot_combo)
         row.addWidget(self.kind_combo)
         row.addStretch(1)
+        row.addWidget(self.reset_button)
         layout.addLayout(row)
+
         self.fig = Figure(figsize=(4, 3))
         self.canvas = FigureCanvasQTAgg(self.fig)
         self.canvas.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.canvas.setMinimumSize(80, 60)
-        self.canvas.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.canvas.customContextMenuRequested.connect(self._context_menu)
+        # The menu opens on a right-button release (see _on_release), so a
+        # right-drag can pan.
+        self.canvas.setContextMenuPolicy(Qt.PreventContextMenu)
         self.ax = self.fig.add_subplot(111)
         layout.addWidget(self.canvas, stretch=1)
+
+        bottom = QHBoxLayout()
+        self.auto_check = QCheckBox("Auto range")
+        self.auto_check.setChecked(True)
+        self.auto_check.setToolTip(
+            "On: the y axis fits what's visible as you zoom and pan. Off: it stays where it "
+            "is; Set range fits it once. Zooming y by hand turns this off.")
+        self.auto_check.toggled.connect(self._on_auto)
+        self.set_range_button = QPushButton("Set range")
+        self.set_range_button.setToolTip("Fit the y axis to what's visible now (once).")
+        self.set_range_button.clicked.connect(self._fit_y_now)
         self.info_label = QLabel("")
         self.info_label.setWordWrap(True)
-        layout.addWidget(self.info_label)
+        bottom.addWidget(self.auto_check, 0, Qt.AlignTop)
+        bottom.addWidget(self.set_range_button, 0, Qt.AlignTop)
+        bottom.addWidget(self.info_label, 1)
+        layout.addLayout(bottom)
+
         self.plot_combo.currentIndexChanged.connect(self._on_choice)
         self.kind_combo.currentIndexChanged.connect(self._on_choice)
 
         self.layers: list[Layer] | None = None
         self._options: PlotOptions | None = None
+        self._hist = None
         self._base_info = ""
+        self._drawn_plot: str | None = None
+        self._full_xlim: tuple[float, float] | None = None
+        self.xlim: tuple[float, float] | None = None  # zoomed x view; None = everything
+        self.ylim: tuple[float, float] | None = None  # fixed y view while Auto range is off
         self.span: tuple[float, float] | None = None  # selected x range, data units
         self._drag_x0: float | None = None
+        self._span_before: tuple[float, float] | None = None
         self._span_patch = None
+        self._pan: dict | None = None
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
+        self.canvas.mpl_connect("scroll_event", self._on_scroll)
+        self._sync_buttons()
 
     def choice(self) -> list[str]:
         return [self.plot_combo.currentText(), self.kind_combo.currentText()]
@@ -348,22 +439,195 @@ class PlotCell(QWidget):
     def plot(self) -> str:
         return self.plot_combo.currentText()
 
+    @property
+    def x_kind(self) -> str:
+        return X_KIND[self.plot]
+
     def _on_choice(self, *_):
         self.tab.cell_choice_changed(self)
 
+    # ---------- drawing ----------
+
     def draw(self, result, start, end, range_text, options: PlotOptions):
+        if self.plot != self._drawn_plot:
+            self.xlim = None  # another plot type: start from the whole view
+            self.ylim = None
+        self._drawn_plot = self.plot
         self.layers = (plot_layers(self.plot, self.kind_combo.currentText(), result, start, end)
                        if result is not None else None)
         self._options = options
         self.span = None  # other data: the old range may mean nothing now
         self._span_patch = None
-        self._base_info = draw_plot(self.fig, self.ax, self.plot, self.layers, range_text, options)
+        self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
+                                                range_text, options)
         self.info_label.setText(self._base_info)
         try:
             self.fig.tight_layout()
         except ValueError:
             pass  # too small to lay out; keep the default margins
+        self._full_xlim = tuple(self.ax.get_xlim())
+        if self.xlim is not None:
+            self.ax.set_xlim(*self.xlim)
+        self._apply_y()
+        self._sync_buttons()
         self.canvas.draw()
+
+    def _sync_buttons(self):
+        self.set_range_button.setEnabled(not self.auto_check.isChecked())
+        self.reset_button.setEnabled(self.xlim is not None or self.ylim is not None)
+
+    # ---------- y range ----------
+
+    def _visible_y(self) -> tuple[float, float] | None:
+        """y limits that fit the data inside the current x view."""
+        if not self.layers:
+            return None
+        x0, x1 = self.ax.get_xlim()
+        if self._hist is not None:
+            edges, counts = self._hist
+            inside = (edges[1:] > x0) & (edges[:-1] < x1)
+            top = max((int(c[inside].max()) for c in counts if inside.any()), default=0)
+            return 0.0, max(top, 1) * 1.08
+        ys = [y for layer in self.layers for x, y in zip(layer.xnums(), layer.ys) if x0 <= x <= x1]
+        if not ys:
+            return None
+        lo, hi = min(ys), max(ys)
+        pad = max((hi - lo) * 0.06, 0.25)
+        return max(lo - pad, 0.0), hi + pad
+
+    def _apply_y(self):
+        if self.auto_check.isChecked() or self.ylim is None:
+            fit = self._visible_y()
+            if fit is not None:
+                self.ax.set_ylim(*fit)
+            if not self.auto_check.isChecked():
+                self.ylim = tuple(self.ax.get_ylim())
+        else:
+            self.ax.set_ylim(*self.ylim)
+
+    def _on_auto(self, on: bool):
+        if on:
+            self.ylim = None
+            self._apply_y()
+            self.canvas.draw_idle()
+        else:
+            self.ylim = tuple(self.ax.get_ylim())
+        self._sync_buttons()
+
+    def _fit_y_now(self):
+        fit = self._visible_y()
+        if fit is not None:
+            self.ax.set_ylim(*fit)
+            self.ylim = fit
+            self.canvas.draw_idle()
+
+    # ---------- x view (zoom, pan, linking) ----------
+
+    def set_x_view(self, xlim, propagate: bool = True):
+        """Show x range `xlim` (None = everything); y follows if Auto range."""
+        if self.layers is None or self._full_xlim is None:
+            return
+        if xlim is not None:
+            f0, f1 = self._full_xlim
+            x0, x1 = xlim
+            width = min(x1 - x0, f1 - f0)
+            x0 = min(max(x0, f0), f1 - width)  # stay inside the whole view
+            xlim = (x0, x0 + width)
+            if abs(width - (f1 - f0)) < 1e-9 * max(1.0, abs(f1 - f0)):
+                xlim = None
+        self.xlim = xlim
+        self.ax.set_xlim(*(xlim or self._full_xlim))
+        if self.auto_check.isChecked():
+            self._apply_y()
+        self._sync_buttons()
+        self.canvas.draw_idle()
+        if propagate:
+            self.tab.link_x(self)
+
+    def reset_view(self, propagate: bool = False):
+        """Everything in view again, with Auto range back on."""
+        self.ylim = None
+        self.auto_check.blockSignals(True)
+        self.auto_check.setChecked(True)
+        self.auto_check.blockSignals(False)
+        self.set_x_view(None, propagate=propagate)
+        self._apply_y()
+        self._sync_buttons()
+        self.canvas.draw_idle()
+
+    def _on_scroll(self, event):
+        if self.layers is None or event.x is None:
+            return
+        factor = ZOOM_STEP ** event.step  # step > 0: wheel away from you = zoom in
+        ctrl = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
+        left_of_y_axis = event.x < self.ax.bbox.x0
+        if left_of_y_axis or ctrl:
+            _, y = self.ax.transData.inverted().transform((event.x, event.y))
+            y0, y1 = self.ax.get_ylim()
+            self.ylim = (y - (y - y0) * factor, y + (y1 - y) * factor)
+            self.ax.set_ylim(*self.ylim)
+            if self.auto_check.isChecked():
+                self.auto_check.blockSignals(True)
+                self.auto_check.setChecked(False)  # a hand-set y would snap back otherwise
+                self.auto_check.blockSignals(False)
+            self._sync_buttons()
+            self.canvas.draw_idle()
+            return
+        x, _ = self.ax.transData.inverted().transform((event.x, event.y))
+        x0, x1 = self.ax.get_xlim()
+        self.set_x_view((x - (x - x0) * factor, x + (x1 - x) * factor))
+
+    # ---------- mouse buttons ----------
+
+    def _on_press(self, event):
+        if self.layers is None or event.inaxes != self.ax:
+            return
+        if event.button == 3:
+            self._pan = dict(px=event.x, py=event.y, xlim=self.ax.get_xlim(),
+                             ylim=self.ax.get_ylim(), moving=False)
+        elif event.button == 1:
+            self._span_before = self.span
+            self._drag_x0 = event.xdata
+            self._set_span((event.xdata, event.xdata))
+
+    def _on_motion(self, event):
+        if self._pan is not None and event.x is not None:
+            p = self._pan
+            dx, dy = event.x - p["px"], event.y - p["py"]
+            tol = int(self.tab.window.settings.right_drag_tolerance_px)
+            if not p["moving"] and max(abs(dx), abs(dy)) <= tol:
+                return
+            p["moving"] = True
+            bbox = self.ax.bbox
+            (x0, x1), (y0, y1) = p["xlim"], p["ylim"]
+            shift_x = -dx * (x1 - x0) / max(bbox.width, 1)
+            if not self.auto_check.isChecked():
+                shift_y = -dy * (y1 - y0) / max(bbox.height, 1)
+                self.ylim = (y0 + shift_y, y1 + shift_y)
+                self.ax.set_ylim(*self.ylim)
+            self.set_x_view((x0 + shift_x, x1 + shift_x))
+            return
+        if self._drag_x0 is None or event.inaxes != self.ax or event.xdata is None:
+            return
+        self._set_span((min(self._drag_x0, event.xdata), max(self._drag_x0, event.xdata)))
+
+    def _on_release(self, event):
+        if event.button == 3 and self._pan is not None:
+            moved = self._pan["moving"]
+            self._pan = None
+            if not moved:
+                self._context_menu()
+            return
+        if event.button != 1 or self._drag_x0 is None:
+            return
+        x = self._drag_x0
+        self._drag_x0 = None
+        if self.span is not None and self.span[1] <= self.span[0]:
+            # A click: inside the previous selection zooms to it, else clears.
+            before = self._span_before
+            self._set_span(None)
+            if before is not None and before[0] <= x <= before[1]:
+                self.set_x_view(before)
 
     # ---------- range selection along x ----------
 
@@ -373,38 +637,32 @@ class PlotCell(QWidget):
             return num2date(x).replace(tzinfo=None)
         return x
 
-    def _on_press(self, event):
-        if event.button != 1 or event.inaxes != self.ax or self.layers is None:
-            return
-        self._drag_x0 = event.xdata
-        self._set_span((event.xdata, event.xdata))
-
-    def _on_motion(self, event):
-        if self._drag_x0 is None or event.inaxes != self.ax or event.xdata is None:
-            return
-        self._set_span((min(self._drag_x0, event.xdata), max(self._drag_x0, event.xdata)))
-
-    def _on_release(self, event):
-        if event.button != 1 or self._drag_x0 is None:
-            return
-        self._drag_x0 = None
-        if self.span is not None and self.span[1] <= self.span[0]:
-            self._set_span(None)  # a plain click clears
+    def _snap(self, span):
+        """On histograms, widen the span outward to whole bins."""
+        if span is None or self._hist is None or span[1] <= span[0]:
+            return span
+        edges = self._hist[0]
+        i0 = max(int(np.searchsorted(edges, span[0], side="right")) - 1, 0)
+        i1 = min(int(np.searchsorted(edges, span[1], side="left")), len(edges) - 1)
+        return float(edges[i0]), float(edges[max(i1, i0 + 1)])
 
     def _set_span(self, span):
-        self.span = span
+        self.span = self._snap(span)
         if self._span_patch is not None:
             self._span_patch.remove()
             self._span_patch = None
-        if span is not None and self._options is not None:
-            self._span_patch = self.ax.axvspan(span[0], span[1], color=self._options.colors["text"],
+        if self.span is not None and self._options is not None:
+            self._span_patch = self.ax.axvspan(*self.span, color=self._options.colors["text"],
                                                alpha=0.18, zorder=0.5)
         self.info_label.setText(self._span_info() or self._base_info)
         self.canvas.draw_idle()
 
     def _in_span(self, layer: Layer) -> list[int]:
-        """Indices of the layer's points whose x is inside the span."""
+        """Indices of the layer's points whose x is inside the span (on
+        histograms: inside its whole bins)."""
         lo, hi = (self._x_value(x) for x in self.span)
+        if self._hist is not None:
+            return [i for i, x in enumerate(layer.xs) if lo <= x < hi]
         return [i for i, x in enumerate(layer.xs) if lo <= x <= hi]
 
     def _span_info(self) -> str:
@@ -419,15 +677,15 @@ class PlotCell(QWidget):
             rng = f"{A.fmt_hm(x0)} – {A.fmt_hm(x1)}"
         parts = []
         for layer in self.layers:
-            hours = [layer.periods[i].hours for i in self._in_span(layer)]
-            if self.plot == HIST_CLOCK:
-                # The points are main sleeps; the length shown is the sleep's.
-                hours = hours if layer.sleep else []
+            idx = self._in_span(layer)
+            hours = [layer.periods[i].hours for i in idx]
+            if self.plot == HIST_CLOCK and not layer.sleep:
+                hours = []  # these points are wake-up times of sleeps: no wake length
             sp = A.Spread.of(hours)
-            n = len(self._in_span(layer))
-            parts.append(f"{n} {_layer_name(layer, self.plot)}"
+            parts.append(f"{len(idx)} {_layer_name(layer, self.plot)}"
                          + (f", mean length {A.fmt_hm(sp.mean)}" if sp.n else ""))
-        return f"Selected {rng}: " + "; ".join(parts) + "  (right-click for more)"
+        return (f"Selected {rng}: " + "; ".join(parts)
+                + "  (click inside to zoom, right-click for more)")
 
     def span_blocks(self) -> tuple[int, int] | None:
         """On the timeline: the selected range as chart blocks (first, last),
@@ -444,10 +702,9 @@ class PlotCell(QWidget):
             return None
         return first, last
 
-    def _context_menu(self, pos):
+    def _context_menu(self):
         menu = QMenu(self)
         blocks = self.span_blocks()
-        timeline = self.plot in TIMELINE_PLOTS
         window = self.tab.window
         for text, where in (("Show selection in chart", "chart"),
                             ("Show selection in Sleep table", "table")):
@@ -455,16 +712,24 @@ class PlotCell(QWidget):
             act.setEnabled(blocks is not None)
             act.triggered.connect(lambda _=False, w=where: window.show_selection_in(blocks, w))
             menu.addAction(act)
-        if not timeline:
+        if self.plot not in TIMELINE_PLOTS:
             note = QAction("(only Length over dates maps to log entries)", menu)
             note.setEnabled(False)
             menu.addAction(note)
         menu.addSeparator()
+        zoom = QAction("Zoom to selection", menu)
+        zoom.setEnabled(self.span is not None)
+        zoom.triggered.connect(lambda: self.set_x_view(self.span))
+        menu.addAction(zoom)
+        reset = QAction("Reset view", menu)
+        reset.setEnabled(self.reset_button.isEnabled())
+        reset.triggered.connect(lambda: self.reset_view(propagate=True))
+        menu.addAction(reset)
         clear = QAction("Clear plot selection", menu)
         clear.setEnabled(self.span is not None)
         clear.triggered.connect(lambda: self._set_span(None))
         menu.addAction(clear)
-        menu.exec(self.canvas.mapToGlobal(pos))
+        menu.exec(QCursor.pos())
 
 
 class AnalysisTab(QWidget):
@@ -487,6 +752,15 @@ class AnalysisTab(QWidget):
         self.days_spin.setSuffix(" days")
         self.days_spin.setToolTip("How many days, counted back from the end of the log.")
         controls.addWidget(self.days_spin)
+        controls.addSpacing(16)
+        self.link_x_check = QCheckBox("Link x axes")
+        self.link_x_check.setChecked(bool(window.settings.link_x_axes))
+        self.link_x_check.setToolTip(
+            "Zooming or panning along x in one plot does the same in every other plot with "
+            "the same kind of x axis (dates, time of day, or length). Same setting as in "
+            "Settings → Analysis.")
+        self.link_x_check.toggled.connect(window.set_link_x_axes)
+        controls.addWidget(self.link_x_check)
         controls.addStretch(1)
         self.grid_note = QLabel("")
         controls.addWidget(self.grid_note)
@@ -543,6 +817,15 @@ class AnalysisTab(QWidget):
         s.save_quiet()
         self.refresh()
 
+    def link_x(self, source: PlotCell):
+        """Link x axes: give every plot with the same kind of x axis the
+        source plot's x view."""
+        if not self.window.settings.link_x_axes:
+            return
+        for cell in self.cells:
+            if cell is not source and cell.x_kind == source.x_kind:
+                cell.set_x_view(source.xlim, propagate=False)
+
     # ---------- refreshing ----------
 
     def _on_range(self, *_):
@@ -596,6 +879,7 @@ class AnalysisTab(QWidget):
             colors=w.theme["plot"],
             naps_note=(f"naps under {s.nap_max_minutes} min left out" if s.ignore_naps else ""),
             small=0 if crowd == 1 else (1 if crowd <= 3 else 2),
+            look=s.look(),
             ma_enabled=bool(s.moving_average_enabled),
             ma_days=int(s.moving_average_days))
         for cell in self.cells:
