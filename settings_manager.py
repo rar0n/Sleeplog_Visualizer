@@ -160,6 +160,11 @@ class AppSettings:
     # and are left out of the main-sleep stats when ignore_naps is on.
     ignore_naps: bool = True
     nap_max_minutes: int = 120
+    # Analysis (global): sleeps split by a wake shorter than
+    # merge_max_minutes are one sleep (the short wakes are left out of its
+    # length and of the wake periods). Applied before the nap check.
+    merge_wakes: bool = True
+    merge_max_minutes: int = 30
     # Crosshair label (global): show the local (Sleep logged zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False

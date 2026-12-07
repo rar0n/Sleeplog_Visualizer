@@ -70,6 +70,8 @@
   "crosshair_local_time": false,
   "ignore_naps": true,
   "nap_max_minutes": 120,
+  "merge_wakes": true,
+  "merge_max_minutes": 30,
   "n24_min_hours": 12,
   "n24_max_hours": 72,
   "moving_average_enabled": true,

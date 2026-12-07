@@ -2,10 +2,16 @@
 Sleep analysis: the math behind the stats panel and the Analysis tab. No Qt
 here, so it can be tested on its own.
 
-analyze(log, recording_tz, display_tz, ignore_naps, nap_max_minutes) turns
-the SleepLog into periods:
+analyze(log, recording_tz, display_tz, ignore_naps, nap_max_minutes,
+merge_wakes, merge_max_minutes) turns the SleepLog into periods:
 
-  - sleeps:      every sleep/wake pair's sleep part.
+  - sleeps:      every sleep/wake pair's sleep part; with "Merge short wakes"
+                 on, sleeps split by a wake shorter than the limit are one
+                 sleep (episode: first onset to final wake-up). Its length
+                 (Period.hours) is the time asleep, the short wakes left out
+                 (Period.brief_wakes: "wake after sleep onset"); they are not
+                 added to the wake periods either. Merging comes before the
+                 nap check.
   - naps:        sleeps shorter than the nap limit, when "Ignore naps" is on
                  (otherwise empty).
   - main_sleeps: the sleeps that are not naps.
@@ -23,11 +29,10 @@ summarize(analysis, start, end) gives the stats for all data or for a range
 (display time; a period counts when it starts inside the range);
 summarize_blocks() does the same for a chart selection (entry indices).
 
-Day length (tau): the sleep onsets of the main sleeps, as hours of the day,
-unwrapped (each one moved by whole days to stay within 12 h of the one
-before), then a least-squares line over real time. A slope of s hours per
-day means each cycle is tau = 24 * 24 / (24 - s) hours. Gaps in the log
-don't bias it, since the fit is over real time, not over the cycle count.
+Day length (tau): the main sleeps' onsets numbered by day (numbered_onsets:
+each onset-to-onset span within the Non-24 day limits is one day, a longer
+one a gap of several typical days, a shorter one none), then a least-squares
+line of onset time over day number (onset_trend); its slope is tau.
 """
 from __future__ import annotations
 
@@ -49,10 +54,12 @@ class Period:
     pair_index: int          # the log's pair index (sleep at entry 2*i)
     cycle_index: int | None  # blank-line group, None if the log has none
     is_nap: bool = False
+    brief_wakes: tuple[float, ...] = ()  # merged short wakes inside it, hours
 
     @property
     def hours(self) -> float:
-        return (self.end_utc - self.start_utc).total_seconds() / 3600.0
+        """Time asleep: start to end, less any merged short wakes."""
+        return (self.end_utc - self.start_utc).total_seconds() / 3600.0 - sum(self.brief_wakes)
 
 
 @dataclass(frozen=True)
@@ -76,7 +83,8 @@ class LogAnalysis:
 
 
 def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
-            ignore_naps: bool = False, nap_max_minutes: int = 0) -> LogAnalysis:
+            ignore_naps: bool = False, nap_max_minutes: int = 0,
+            merge_wakes: bool = False, merge_max_minutes: int = 0) -> LogAnalysis:
     ts = log.timestamps
     utc = [recording_tz.to_utc(t) for t in ts]
     disp = [display_tz.from_utc(u) for u in utc]
@@ -94,11 +102,23 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
 
     nap_limit_h = nap_max_minutes / 60.0
     result = LogAnalysis(times=disp, ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes)
+    # Sleep episodes: pairs split by a wake under the merge limit join up.
+    merge_h = merge_max_minutes / 60.0 if merge_wakes else 0.0
+    episodes: list[list] = []  # [first pair, last pair, brief wakes]
     for p in range(len(ts) // 2):
-        a, b = 2 * p, 2 * p + 1
-        hours = (utc[b] - utc[a]).total_seconds() / 3600.0
+        if episodes:
+            gap = (utc[2 * p] - utc[2 * episodes[-1][1] + 1]).total_seconds() / 3600.0
+            if 0.0 <= gap < merge_h:
+                episodes[-1][1] = p
+                episodes[-1][2].append(gap)
+                continue
+        episodes.append([p, p, []])
+    for first, last, brief in episodes:
+        a, b = 2 * first, 2 * last + 1
+        hours = (utc[b] - utc[a]).total_seconds() / 3600.0 - sum(brief)
         nap = ignore_naps and hours < nap_limit_h
-        period = Period("sleep", utc[a], utc[b], disp[a], disp[b], p, pair_cycle[p], nap)
+        period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
+                        nap, tuple(brief))
         result.sleeps.append(period)
         (result.naps if nap else result.main_sleeps).append(period)
 
@@ -145,6 +165,7 @@ class Summary:
     cycle_length: Spread     # main sleep onset to the next onset
     sleep_per_day: float | None  # hours of sleep (naps included) per 24 h
     day_length: float | None     # tau estimate, hours
+    brief_wakes: Spread | None = None  # merged short wakes (hours), each one
 
 
 # ---------- selections: one or more block ranges ----------
@@ -232,7 +253,8 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     per_day = sum(s.hours for s in sleeps) * 24.0 / span_h if span_h >= 24.0 else None
     return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
-                   Spread.of(lengths), per_day, estimate_day_length(main))
+                   Spread.of(lengths), per_day, estimate_day_length(main),
+                   Spread.of([w for s in sleeps for w in s.brief_wakes]))
 
 
 def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, datetime] | None:

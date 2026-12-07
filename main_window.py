@@ -234,16 +234,19 @@ class MainWindow(QMainWindow):
         a time zone or the nap options change."""
         s = self.settings
         key = (id(self.log), self.log_revision, self.recording_tz, self.display_tz,
-               bool(s.ignore_naps), int(s.nap_max_minutes))
+               bool(s.ignore_naps), int(s.nap_max_minutes),
+               bool(s.merge_wakes), int(s.merge_max_minutes))
         if self._analysis is None or self._analysis_key != key:
             self._analysis = A.analyze(self.log, self.recording_tz, self.display_tz,
-                                       bool(s.ignore_naps), int(s.nap_max_minutes))
+                                       bool(s.ignore_naps), int(s.nap_max_minutes),
+                                       bool(s.merge_wakes), int(s.merge_max_minutes))
             self._analysis_key = key
         return self._analysis
 
     def apply_analysis_options(self):
-        """After Ignore naps / nap limit changed."""
+        """After Ignore naps / nap limit / short wake merging changed."""
         self.chart_tab.refresh_stats()
+        self.chart_tab.refresh()  # the trend line
         self.analysis_tab.refresh()
 
     def on_log_changed(self):

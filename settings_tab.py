@@ -507,6 +507,38 @@ class SettingsTab(QWidget):
             "Stats per cycle (your blank-line groups) always include naps."))
         self._sync_nap_enabled()
 
+        merge_group = QGroupBox("")
+        merge_layout = QVBoxLayout(merge_group)
+        self.merge_check = QCheckBox("Merge sleeps split by a short wake")
+        self.merge_check.setChecked(bool(s.merge_wakes))
+        self.merge_check.setToolTip(
+            "Sleeps with only a short wake between them count as one sleep, from the first "
+            "onset to the final wake-up. Its length is the time asleep (the short wakes left "
+            "out), and the short wakes are not added to the time awake either (they are "
+            "\"wake after sleep onset\", shown in Statistics). Done before the nap check, so "
+            "two short halves can make a main sleep. The chart still shows the blocks as "
+            "logged. Shared by all themes.")
+        self.merge_check.toggled.connect(self._on_merge)
+        merge_layout.addWidget(self.merge_check)
+        self.merge_spin = SliderSpinBox()
+        self.merge_spin.setRange(1, 120)
+        self.merge_spin.setSuffix(" min")
+        self.merge_spin.setValue(int(s.merge_max_minutes))
+        merge_tip = "Wakes shorter than this are merged into the sleep. Shared by all themes."
+        self.merge_spin.setToolTip(merge_tip)
+        self.merge_title = QLabel("Short wake: shorter than")
+        self.merge_title.setToolTip(merge_tip)
+        merge_line = QHBoxLayout()
+        merge_line.addSpacing(20)
+        merge_line.addWidget(spin_slider_inline(self.merge_title, self.merge_spin,
+                                                SpinSlider(self.merge_spin, live=False), indent=20))
+        merge_line.addStretch(1)
+        merge_layout.addLayout(merge_line)
+        self.merge_spin.valueChanged.connect(self._on_merge)
+        merge_layout.addWidget(italic_note(
+            "Used by the stats, plots, day length and trend line."))
+        self._sync_merge_enabled()
+
         plot_grid_group = QGroupBox("")
         plot_grid_layout = QVBoxLayout(plot_grid_group)
         self.grid_spins: dict[str, SliderSpinBox] = {}
@@ -684,6 +716,7 @@ class SettingsTab(QWidget):
         self._sync_ma_enabled()
 
         analysis_blocks = [grid.block("Naps", naps_group, "half"),
+                           grid.block("Short wakes", merge_group, "half"),
                            grid.block("Moving average", ma_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Moving average lines", lines_group, "half"),
@@ -976,6 +1009,19 @@ class SettingsTab(QWidget):
         self.nap_spin.setEnabled(on)  # its slider follows
         self.nap_title.setEnabled(on)
 
+    def _sync_merge_enabled(self):
+        on = self.merge_check.isChecked()
+        self.merge_spin.setEnabled(on)
+        self.merge_title.setEnabled(on)
+
+    def _on_merge(self, *_):
+        s = self.window.settings
+        s.merge_wakes = self.merge_check.isChecked()
+        s.merge_max_minutes = int(self.merge_spin.value())
+        self._sync_merge_enabled()
+        self.window.apply_analysis_options()
+        self._changed()
+
     def _on_naps(self, *_):
         s = self.window.settings
         s.ignore_naps = self.ignore_naps_check.isChecked()
@@ -1066,6 +1112,12 @@ class SettingsTab(QWidget):
         self.nap_spin.setValue(int(s.nap_max_minutes))  # the slider follows
         self.nap_spin.blockSignals(False)
         self._sync_nap_enabled()
+        for widget, setter, value in ((self.merge_check, "setChecked", bool(s.merge_wakes)),
+                                      (self.merge_spin, "setValue", int(s.merge_max_minutes))):
+            widget.blockSignals(True)
+            getattr(widget, setter)(value)
+            widget.blockSignals(False)
+        self._sync_merge_enabled()
         grid_changed = False
         for key, spin in self.grid_spins.items():
             grid_changed |= spin.value() != int(getattr(s, key))

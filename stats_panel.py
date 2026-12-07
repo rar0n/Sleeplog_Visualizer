@@ -36,6 +36,10 @@ ROWS = [
      "Average sleep per cycle, a cycle being one blank-line group in the log, naps included."),
     ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Plots)."),
     ("naps_mean", "Nap: mean", "Average length of one nap."),
+    ("brief_n", "Short wakes",
+     "Short wakes merged into sleeps (Settings → Plots → Short wakes): \"wake after sleep "
+     "onset\". Left out of the sleep lengths and of the time awake."),
+    ("brief_mean", "Short wake: mean", "Average length of one merged short wake."),
     ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
     ("cycle_mean", "Cycle: mean",
@@ -64,6 +68,9 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
         "per_day": (A.fmt_hm(sm.sleep_per_day), ""),
         "tau": (A.fmt_hms(sm.day_length), A.fmt_hms(sm.day_length, 3)),
     }
+    if sm.brief_wakes is not None:
+        v["brief_n"] = (str(sm.brief_wakes.n), "")
+        v["brief_mean"] = (A.fmt_hm(sm.brief_wakes.mean), _spread_tip("Short wake", sm.brief_wakes))
     if sm.per_cycle is not None:
         v["per_cycle"] = (A.fmt_hm(sm.per_cycle.mean), _spread_tip("Sleep per cycle", sm.per_cycle))
     return v
@@ -99,13 +106,15 @@ class StatsPanel(QGroupBox):
         outer.addWidget(self.note)
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
-                       ignore_naps: bool):
+                       ignore_naps: bool, merge_wakes: bool = False):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
             visible = True
             if key.startswith("naps"):
                 visible = ignore_naps
+            elif key.startswith("brief"):
+                visible = merge_wakes
             elif key == "per_cycle":
                 visible = has_cycles
             for w in (name, *cells):
