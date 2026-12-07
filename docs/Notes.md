@@ -203,3 +203,10 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Hover tint, split info box colors (2026.12.07.15)
 - The bar under the pointer is tinted toward the **Hover** color (Analysis colors table) by **Settings → Analysis → Histograms → Hover tint** (per theme, 40%; 0% turns it off). In *Side by side* mode only the hovered half-bar; overlapped, both bars of the bin.
 - The single "Bar info" color row is split into **Hover info** (top center box) and **Selection info** (top right box), each with Fg/Bg; **Bar info opacity** still sets both backgrounds.
+
+## Plots tab, font sizes, saved positions (2026.12.07.16)
+- The **Analysis** tab and its Settings section are now called **Plots** (code names such as `analysis_tab.py` stay).
+- **Settings → Chart → Rows → Label font size** (per theme, 8 pt = the old size): the chart's date labels; the title, hour labels, DST markers and crosshair label scale with it, and so do the chart's margins.
+- **Settings → Plots → Text → Label font size** (per theme, 9 pt = the old size at a 1×1 grid): axis labels; titles, tick labels and the bar info boxes scale with it. Plot margins follow on their own (tight layout). Crowded grids still step everything down a little.
+- **x range + y range together**: a click inside both zooms to where they cross (as with a rectangle). A click inside only one zooms to that one; a y-only zoom keeps the x range selected.
+- **Settings → Global Settings → Positions → Save chart and Sleep table position** (shared, on by default): on close the chart's top row (by its start time) and the Sleep table's top row are saved as working state, and restored on the next start.

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget
 
 import analysis as A
@@ -43,6 +44,7 @@ class MainWindow(QMainWindow):
         self._selection_log_id = 0
         # Bumped on every log change; keys the chart's and analysis caches.
         self.log_revision = 0
+        self._positions_restored = False
         self._analysis: A.LogAnalysis | None = None
         self._analysis_key = None
 
@@ -61,7 +63,7 @@ class MainWindow(QMainWindow):
         self.save_load_tab = SaveLoadTab(self)
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
-        tabs.addTab(self.analysis_tab, "Analysis")
+        tabs.addTab(self.analysis_tab, "Plots")
         tabs.addTab(self.data_tab, "Data")
         tabs.addTab(self.save_load_tab, "Save / Load")
         tabs.addTab(self.settings_tab, "Settings")
@@ -93,6 +95,7 @@ class MainWindow(QMainWindow):
         s = self.settings
         self.theme = resolve_theme(s.theme, s.color_overrides())
         self.chart_tab.canvas.show_local_time = bool(s.crosshair_local_time)
+        self.chart_tab.canvas.font_pt = float(s.look_value("chart_font_pt"))
         self.chart_tab.canvas.set_colors(
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,
@@ -235,6 +238,28 @@ class MainWindow(QMainWindow):
         self.chart_tab.refresh_stats()
         self.analysis_tab.refresh()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._positions_restored:
+            self._positions_restored = True
+            # After the first layout pass, so the chart and table know their size.
+            QTimer.singleShot(0, self._restore_view_positions)
+
+    def _record_view_positions(self):
+        s = self.settings
+        if s.save_view_positions and self.log.timestamps:
+            s.chart_top_row_start = self.chart_tab.top_row_start()
+            s.table_top_row = self.data_tab.top_row()
+        else:
+            s.chart_top_row_start, s.table_top_row = "", -1
+
+    def _restore_view_positions(self):
+        s = self.settings
+        if not s.save_view_positions or not self.log.timestamps:
+            return
+        self.chart_tab.scroll_to_row_start(s.chart_top_row_start)
+        self.data_tab.scroll_to_top_row(int(s.table_top_row))
+
     def closeEvent(self, event):
         if self.settings_tab.dirty:
             box = QMessageBox(self)
@@ -250,7 +275,8 @@ class MainWindow(QMainWindow):
                 self.tabs.setCurrentWidget(self.settings_tab)
                 event.ignore()
                 return
-        # Working state (days per line, current file, import options) is
-        # always kept; unsaved settings only if saved above.
+        # Working state (days per line, current file, import options, view
+        # positions) is always kept; unsaved settings only if saved above.
+        self._record_view_positions()
         self.settings.save_quiet()
         super().closeEvent(event)

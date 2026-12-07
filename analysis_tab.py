@@ -199,6 +199,13 @@ class PlotOptions:
     def get(self, key, default):
         return self.look.get(key, default)
 
+    def font_sizes(self) -> tuple[float, float, float]:
+        """(title, axis label, tick label) sizes in points: the Label font size
+        setting (axis labels at a 1x1 grid), stepped down for crowded grids."""
+        scale = float(self.get("plot_font_pt", 9)) / 9.0
+        base = ((10, 9, 9), (9, 8, 7), (8, 7, 6))[self.small]
+        return tuple(v * scale for v in base)
+
 
 def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
     """Bin edges from 0: up to 24 h on the clock, else past the longest value."""
@@ -217,7 +224,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     """Draw one analysis plot. Returns (stats line, histogram (edges,
     [counts per layer]) or None)."""
     c = o.colors
-    title_pt, label_pt, tick_pt = ((10, 9, 9), (9, 8, 7), (8, 7, 6))[o.small]
+    title_pt, label_pt, tick_pt = o.font_sizes()
     ax.clear()
     fig.set_facecolor(c["background"])
     ax.set_facecolor(c["background"])
@@ -695,17 +702,26 @@ class PlotCell(QWidget):
         if self.span is not None and self.span[1] <= self.span[0]:
             # A click: inside the previous selection zooms to it, inside a y
             # range zooms y to it, on a histogram bar selects it, else clears.
+            # Inside both an x range and a y range: zoom to where they cross.
             (span, yspan) = d["before"]
-            self._set_span(None, None)
-            self._show_band(None)
-            if span is not None and span[0] <= x <= span[1] and (
-                    yspan is None or yspan[0] <= y <= yspan[1]):
-                if yspan is not None:
+            in_span = span is not None and span[0] <= x <= span[1] and (
+                yspan is None or yspan[0] <= y <= yspan[1])
+            in_band = old_band is not None and old_band[0] <= y <= old_band[1]
+            if in_span:
+                self._set_span(None, None)
+                if in_band:
+                    self._show_band(None)
+                    self.set_y_view(old_band)
+                elif yspan is not None:
                     self.set_y_view(yspan)
                 self.set_x_view(span)
-            elif old_band is not None and old_band[0] <= y <= old_band[1]:
+            elif in_band:
+                self._show_band(None)
+                self._set_span(span, yspan, link=False)  # the x range stays
                 self.set_y_view(old_band)
             else:
+                self._set_span(None, None)
+                self._show_band(None)
                 bar = self._bar_at(x, y)
                 if bar is not None:
                     edges = self._hist[0]
@@ -776,7 +792,7 @@ class PlotCell(QWidget):
         """An info box at the top of the axes; kind "hover" or "sel" picks its colors."""
         o = self._options
         c = o.colors
-        size = (8, 7, 6)[o.small]
+        size = o.font_sizes()[2]
         return self.ax.text(
             x, 0.97, text, transform=self.ax.transAxes, ha=ha, va="top", fontsize=size,
             color=c[f"{kind}_info_text"], zorder=6,
@@ -1028,7 +1044,7 @@ class AnalysisTab(QWidget):
         self.link_x_check.setToolTip(
             "Zooming or panning along x in one plot does the same in every other plot with "
             "the same kind of x axis (dates, time of day, or length). Same setting as in "
-            "Settings → Analysis.")
+            "Settings → Plots.")
         self.link_x_check.toggled.connect(window.set_link_x_axes)
         controls.addWidget(self.link_x_check)
         controls.addStretch(1)
@@ -1074,7 +1090,7 @@ class AnalysisTab(QWidget):
         for col in range(GRID_MAX):
             self.grid.setColumnStretch(col, 1 if col < cols else 0)
         self._rows, self._cols = rows, cols
-        self.grid_note.setText(f"Grid {rows} × {cols} (Settings → Analysis)")
+        self.grid_note.setText(f"Grid {rows} × {cols} (Settings → Plots)")
         self.refresh()
 
     def cell_choice_changed(self, cell: PlotCell):

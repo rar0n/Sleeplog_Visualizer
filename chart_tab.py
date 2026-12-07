@@ -10,7 +10,7 @@ it is given.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -150,7 +150,7 @@ class ChartTab(QWidget):
             ("Show selection in Sleep table", lambda: w.show_selection_in(sel, "table")),
             ("Show selection in Sleep table and go there",
              lambda: w.show_selection_in(sel, "table", go=True)),
-            ("Show selection in Analysis plots", self._to_analysis),
+            ("Show selection in Plots", self._to_analysis),
             None,
             ("Clear selection", lambda: w.set_selection(None)),
         ]
@@ -197,6 +197,31 @@ class ChartTab(QWidget):
                         self.vscroll.setValue(max(i - 2, 0))
                     break
 
+    def top_row_start(self) -> str:
+        """ISO start time of the chart's top visible row ("" without a log)."""
+        if not self.window.log.timestamps:
+            return ""
+        rows = build_rows(self._cached_display_log(), self._config())
+        if not rows:
+            return ""
+        return rows[min(self.vscroll.value(), len(rows) - 1)][0].isoformat()
+
+    def scroll_to_row_start(self, iso: str):
+        """Scroll so the row starting at `iso` (or the first after it) is on top."""
+        if not iso or not self.window.log.timestamps:
+            return
+        try:
+            when = datetime.fromisoformat(iso)
+        except ValueError:
+            return
+        self.refresh()  # the scroll range must match the current size first
+        rows = build_rows(self._cached_display_log(), self._config())
+        for i, (row_start, _segs) in enumerate(rows):
+            if row_start.replace(tzinfo=None) >= when.replace(tzinfo=None):
+                self.vscroll.setValue(i)
+                return
+        self.vscroll.setValue(self.vscroll.maximum())
+
     def refresh_stats(self):
         """Statistics for all data and the selection (MainWindow.analysis())."""
         w = self.window
@@ -230,7 +255,7 @@ class ChartTab(QWidget):
         rows = build_rows(display_log, config)
 
         row_px = effective_row_height_px(self.window.settings.row_height_px, config.days_per_line)
-        visible = compute_visible_rows(self.canvas.height(), row_px)
+        visible = compute_visible_rows(self.canvas.height(), row_px, self.canvas.font_pt)
 
         max_offset = max(len(rows) - visible, 0)
         self.vscroll.setRange(0, max_offset)

@@ -220,7 +220,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Prediction", None, "chart.prediction", "Predicted sleep blocks.",
                  in_use=False),
     ],
-    "Analysis plots": [
+    "Plots": [
         ColorRow("Plot area", "plot.text", "plot.background",
                  "Labels and background of analysis plots."),
         ColorRow("Plot grid", "plot.grid", None, "Grid lines and frame of analysis plots."),

@@ -4,12 +4,12 @@ each a frame of titled blocks (Level 2) that sit side by side when there is
 room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
-  Global Settings: Theme (first, always top-left).
+  Global Settings: Theme (first, always top-left), Positions.
   Time Zones:      Recording | Display (fixed order).
   Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
-  Analysis:        Naps, Moving average, Plot grid, Mouse (shared); Moving average
-                   lines, Histograms, Scatter points, Colors (per theme).
+  Plots:           Naps, Moving average, Plot grid, Mouse (shared); Moving average
+                   lines, Histograms, Scatter points, Text, Colors (per theme).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
 Everything but the Theme choice, the time zones and the nap options is per theme (the
@@ -202,7 +202,17 @@ class SettingsTab(QWidget):
         theme_layout.addWidget(italic_note(
             "Each theme keeps its own look: colors, chart row height, selection opacity "
             "and disabled fade. Time zones are shared."))
-        global_frame, _ = frame_with_flow(grid.block("Theme", theme_group, "third"))
+        positions_group = QGroupBox("")
+        positions_layout = QVBoxLayout(positions_group)
+        self.positions_check = QCheckBox("Save chart and Sleep table position")
+        self.positions_check.setChecked(bool(s.save_view_positions))
+        self.positions_check.setToolTip(
+            "On close, remember where the chart and the Sleep table are scrolled to, and "
+            "go back there on the next start (same log file). Shared by all themes.")
+        self.positions_check.toggled.connect(self._on_save_positions)
+        positions_layout.addWidget(self.positions_check)
+        global_frame, _ = frame_with_flow(grid.block("Theme", theme_group, "third"),
+                                          grid.block("Positions", positions_group, "third"))
         layout.addWidget(section("Global Settings", global_frame, space_above=False))
 
         # ---- Time Zones ----
@@ -238,6 +248,11 @@ class SettingsTab(QWidget):
             self._on_row_height)
         rows_layout.addWidget(italic_note(
             f"Rows get 1 px thinner for each extra day per line, down to {MIN_ROW_HEIGHT_PX} px."))
+        self._look_spin(
+            rows_layout, "chart_font_pt", "Label font size", 5, 24, " pt",
+            "Size of the chart's date labels. The title, hour labels, DST markers and "
+            "crosshair label scale with it, and so do the margins around the chart. "
+            "Per theme.", self._on_chart_font)
 
         selection_group = QGroupBox("")
         selection_layout = QVBoxLayout(selection_group)
@@ -337,9 +352,9 @@ class SettingsTab(QWidget):
         self.grid_spins: dict[str, SliderSpinBox] = {}
         for key, label, tip in (
                 ("analysis_grid_rows", "Plot grid: rows",
-                 "How many rows of plots the Analysis tab shows. Shared by all themes."),
+                 "How many rows of plots the Plots tab shows. Shared by all themes."),
                 ("analysis_grid_cols", "Plot grid: columns",
-                 "How many plots side by side the Analysis tab shows. Shared by all themes.")):
+                 "How many plots side by side the Plots tab shows. Shared by all themes.")):
             spin = SliderSpinBox()
             spin.setRange(1, 8)
             spin.setValue(int(getattr(s, key)))
@@ -357,12 +372,12 @@ class SettingsTab(QWidget):
         self.link_x_check.setChecked(bool(s.link_x_axes))
         self.link_x_check.setToolTip(
             "Zooming or panning along x in one plot does the same in every other plot with "
-            "the same kind of x axis (dates, time of day, or length). Also on the Analysis "
+            "the same kind of x axis (dates, time of day, or length). Also on the Plots "
             "tab. Shared by all themes.")
         self.link_x_check.toggled.connect(self.window.set_link_x_axes)
         plot_grid_layout.addWidget(self.link_x_check)
         plot_grid_layout.addWidget(italic_note(
-            "Each plot picks its own analysis in the Analysis tab; the Data range there "
+            "Each plot picks its own analysis in the Plots tab; the Data range there "
             "is shared."))
 
         # Per-theme plot look: moving average lines, histograms, scatter points.
@@ -383,7 +398,7 @@ class SettingsTab(QWidget):
             lines_grid.addWidget(width, r, 2)
         lines_layout.addLayout(lines_row)
         lines_layout.addWidget(italic_note(
-            "Their colors are in the Analysis colors table."))
+            "Their colors are in the Plots colors table."))
 
         hist_group = QGroupBox("")
         hist_layout = QVBoxLayout(hist_group)
@@ -410,10 +425,10 @@ class SettingsTab(QWidget):
             hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
             "How opaque the background of the bar info boxes is (hovered bar, top center; "
             "selected bars, top right). Colors: Hover info and Selection info in the "
-            "Analysis colors table. Per theme.", self._on_plot_look)
+            "Plots colors table. Per theme.", self._on_plot_look)
         self._look_spin(
             hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
-            "How far the bar under the pointer blends toward the Hover color (Analysis "
+            "How far the bar under the pointer blends toward the Hover color (Plots "
             "colors table). 0% turns the highlight off. Per theme.", self._on_plot_look)
 
         points_group = QGroupBox("")
@@ -425,13 +440,21 @@ class SettingsTab(QWidget):
                         "Per theme.", self._on_plot_look)
         self.front_opacity_spin.setEnabled(s.look_value("hist_overlap") == "front")
 
+        text_group = QGroupBox("")
+        text_layout = QVBoxLayout(text_group)
+        self._look_spin(
+            text_layout, "plot_font_pt", "Label font size", 5, 24, " pt",
+            "Size of the plots' axis labels. Titles, tick labels and the bar info boxes "
+            "scale with it, and so do the margins around each plot. Crowded grids (more "
+            "than 1 x 1) step all of them down a little. Per theme.", self._on_plot_look)
+
         mouse_group = QGroupBox("")
         mouse_layout = QVBoxLayout(mouse_group)
         self.drag_tol_spin = SliderSpinBox()
         self.drag_tol_spin.setRange(0, 20)
         self.drag_tol_spin.setSuffix(" px")
         self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
-        tol_tip = ("In the analysis plots a right-button drag pans the view; a right-click that "
+        tol_tip = ("In the plots a right-button drag pans the view; a right-click that "
                    "moves no more than this opens the menu instead. Shared by all themes.")
         self.drag_tol_spin.setToolTip(tol_tip)
         tol_title = QLabel("Right-drag tolerance")
@@ -478,15 +501,16 @@ class SettingsTab(QWidget):
                            grid.block("Plot grid", plot_grid_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
+                           grid.block("Text", text_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
-        if any(r.in_use for r in COLOR_TABLES.get("Analysis plots", ())):
-            analysis_blocks.append(grid.block("Colors", self._color_block("Analysis plots"), "half"))
+        if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
+            analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
-        layout.addWidget(section("Analysis", analysis_frame))
+        layout.addWidget(section("Plots", analysis_frame))
 
         # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
-            if title in ("Chart", "GUI", "Analysis plots") or not any(r.in_use for r in rows):
+            if title in ("Chart", "GUI", "Plots") or not any(r.in_use for r in rows):
                 continue
             frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
             layout.addWidget(section(title, frame))
@@ -598,6 +622,16 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self._changed()
 
+    def _on_save_positions(self, checked: bool):
+        self.window.settings.save_view_positions = bool(checked)
+        self._changed()
+
+    def _on_chart_font(self, value: int):
+        self.window.settings.set_look_value("chart_font_pt", int(value))
+        self.window.chart_tab.canvas.font_pt = float(value)
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_row_height(self, value: int):
         self.window.settings.row_height_px = value
         self.window.chart_tab.refresh()
@@ -637,7 +671,7 @@ class SettingsTab(QWidget):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
         for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
-                    "hover_tint_pct", "scatter_size",
+                    "hover_tint_pct", "plot_font_pt", "scatter_size",
                     "scatter_opacity_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         for key, spin in self.look_doubles.items():
@@ -726,7 +760,8 @@ class SettingsTab(QWidget):
             radio.blockSignals(False)
         self.recording_block.set_settings(s.recording_tz())
         self.display_block.set_settings(s.display_tz())
-        for widget, value in ((self.link_x_check, bool(s.link_x_axes)),):
+        for widget, value in ((self.link_x_check, bool(s.link_x_axes)),
+                              (self.positions_check, bool(s.save_view_positions))):
             widget.blockSignals(True)
             widget.setChecked(value)
             widget.blockSignals(False)

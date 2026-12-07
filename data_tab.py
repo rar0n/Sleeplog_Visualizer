@@ -105,6 +105,13 @@ class DataTab(QWidget):
         finally:
             self._syncing_selection = False
 
+    def top_row(self) -> int:
+        return self.table.rowAt(0)
+
+    def scroll_to_top_row(self, row: int):
+        if 0 <= row < self.model.rowCount():
+            self.table.scrollTo(self.model.index(row, 0), QAbstractItemView.PositionAtTop)
+
     def _on_data_changed(self, *_):
         self.table.resizeRowsToContents()
         self.window.on_log_changed()

@@ -104,8 +104,21 @@ def effective_row_height_px(base_row_height_px: int, days_per_line: int) -> int:
     return max(MIN_ROW_HEIGHT_PX, base_row_height_px - (days_per_line - 1) * SHRINK_PX_PER_DAY)
 
 
-def compute_visible_rows(canvas_height_px: int, row_height_px: int) -> int:
-    avail = max(canvas_height_px - TOP_MARGIN_PX - BOTTOM_MARGIN_PX, row_height_px)
+# The chart's label font size at which the margins above fit (Settings ->
+# Chart -> Label font size); other sizes scale the fonts and margins.
+BASE_FONT_PT = 8
+
+
+def chart_margins_px(font_pt: float = BASE_FONT_PT) -> tuple[float, float, float, float]:
+    """(left, right, top, bottom) margins in pixels for a label font size."""
+    f = font_pt / BASE_FONT_PT
+    return LEFT_MARGIN_PX * f, RIGHT_MARGIN_PX, TOP_MARGIN_PX * f, BOTTOM_MARGIN_PX * f
+
+
+def compute_visible_rows(canvas_height_px: int, row_height_px: int,
+                         font_pt: float = BASE_FONT_PT) -> int:
+    _, _, top, bottom = chart_margins_px(font_pt)
+    avail = max(canvas_height_px - top - bottom, row_height_px)
     return max(1, int(avail // row_height_px))
 
 
@@ -223,6 +236,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._display_tz: TimezoneSettings | None = None
         self._local_tz: TimezoneSettings | None = None
         self.label_opacity = 0.8
+        self.font_pt = BASE_FONT_PT  # label font size (Settings -> Chart)
         self.dst_tint_opacity = 0.12
         # Crosshair label: local clock time instead of the axis time.
         self.show_local_time = False
@@ -537,6 +551,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
         rows = all_rows[row_offset: row_offset + row_count]
 
         dpl = config.days_per_line
+        scale = self.font_pt / BASE_FONT_PT
+
+        def fs(base_pt: float) -> float:
+            return base_pt * scale
+
         total_hours = dpl * 24
         self._last_total_hours = total_hours
 
@@ -570,7 +589,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                                 facecolors=color, edgecolors="none")
 
             label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
-            ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=8)
+            ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=fs(8))
 
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
@@ -586,11 +605,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     ax.plot([hx, hx], [y - 0.5, y + 0.5], color=c["dst_label"], linewidth=1.2,
                             linestyle=(0, (2, 1)), zorder=4)
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
-                            color=c["dst_label"], fontsize=7, zorder=4)
+                            color=c["dst_label"], fontsize=fs(7), zorder=4)
 
         ax.set_xlim(0, total_hours)
         ax.set_xticks(range(0, total_hours + 1, 6))
-        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=c["text"])
+        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=c["text"],
+                           fontsize=fs(10))
         for day_edge in range(0, total_hours + 1, 24):
             ax.axvline(day_edge, color=c["grid_major"], linewidth=1.0)
         for minor in range(0, total_hours + 1, 6):
@@ -598,7 +618,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
         ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
         ax.set_yticks([])
-        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=c["text"], fontsize=10)
+        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=c["text"], fontsize=fs(10))
 
         for spine in ax.spines.values():
             spine.set_color(c["grid_major"])
@@ -606,18 +626,19 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Fixed pixel margins (not tight_layout -- that's an expensive full
         # layout solve we don't want running on every scroll/resize tick).
         w_px, h_px = max(self.width(), 1), max(self.height(), 1)
+        left, right, top, bottom = chart_margins_px(self.font_pt)
         self.fig.subplots_adjust(
-            left=LEFT_MARGIN_PX / w_px,
-            right=1 - RIGHT_MARGIN_PX / w_px,
-            top=1 - TOP_MARGIN_PX / h_px,
-            bottom=BOTTOM_MARGIN_PX / h_px,
+            left=min(left / w_px, 0.5),
+            right=1 - right / w_px,
+            top=1 - min(top / h_px, 0.4),
+            bottom=min(bottom / h_px, 0.4),
         )
 
         # (Re)create the crosshair artists after clear(); animated=True keeps
         # them out of this normal draw so the background snapshot below is
         # clean, then we blit them in on top for cheap hover updates.
         self._crosshair_line = ax.axvline(0, color=c["crosshair"], linewidth=1, animated=True, visible=False)
-        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair_label_text"], fontsize=8,
+        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair_label_text"], fontsize=fs(8),
                                         ha="center", va="bottom", animated=True, visible=False, clip_on=False)
         self._crosshair_text.set_bbox(dict(
             boxstyle="round,pad=0.3", edgecolor="none",

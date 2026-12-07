@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.16 Analysis tab renamed Plots; chart and plot label font sizes (per theme);
+                zoom to crossing x + y ranges; save chart and Sleep table position.
 - 2026.12.07.15 Histogram hover tint (Hover color + Hover tint %); Hover info and Selection
                 info box colors split.
 - 2026.12.07.14 Y range band kept until clicked; histogram bar hover info and bar click

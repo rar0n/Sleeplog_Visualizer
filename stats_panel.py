@@ -34,7 +34,7 @@ ROWS = [
     ("sleep_median", "Sleep: median", "Middle value of the sleep lengths: half are shorter, half longer."),
     ("per_cycle", "Sleep: per cycle",
      "Average sleep per cycle, a cycle being one blank-line group in the log, naps included."),
-    ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Analysis)."),
+    ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Plots)."),
     ("naps_mean", "Nap: mean", "Average length of one nap."),
     ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),

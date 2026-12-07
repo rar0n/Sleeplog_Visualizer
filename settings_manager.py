@@ -70,6 +70,11 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   disabled_fade_pct:    how far disabled controls fade toward the window
 #                         background (themes.apply_ui_theme)
 #   selection_opacity_pct: opacity of the chart's selection fill
+#   chart_font_pt:        chart label font size (date labels; title, hours and
+#                         crosshair label scale with it, and so do the margins)
+#   plot_font_pt:         Plots tab axis label font size at a 1x1 grid (titles,
+#                         tick labels and info boxes scale with it; crowded
+#                         grids step it down)
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
 #   dst_tint_opacity_pct: opacity of the chart's summer-time (DST) tint
 #   ma_sleep/wake_style, _width: the Analysis moving average lines ("solid",
@@ -89,6 +94,8 @@ BUILTIN_LOOK = {
     "row_height_px": 24,
     "disabled_fade_pct": 50,
     "selection_opacity_pct": 30,
+    "chart_font_pt": 8,
+    "plot_font_pt": 9,
     "crosshair_label_opacity_pct": 80,
     "dst_tint_opacity_pct": 12,
     "ma_sleep_style": "solid",
@@ -107,7 +114,7 @@ BUILTIN_LOOK = {
 }
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
-              "analysis_cells")
+              "analysis_cells", "chart_top_row_start", "table_top_row")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -159,6 +166,12 @@ class AppSettings:
 
     days_per_line: int = 2
     last_log_path: str | None = None
+
+    # Global: keep where the chart and the Sleep table were scrolled to on
+    # close, and go back there on start. The positions are working state.
+    save_view_positions: bool = True
+    chart_top_row_start: str = ""   # ISO time of the chart's top row's start
+    table_top_row: int = -1         # Sleep table's top visible row
 
     # Recording timezone (interprets the raw log; default: real Oslo w/ auto DST)
     rec_tz_mode: str = TZMode.IANA.value
