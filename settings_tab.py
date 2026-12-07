@@ -5,7 +5,8 @@ room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left).
-  Time Zones:      Recording | Display (fixed order).
+  Time Zones:      Sleep logged timezone | Display (fixed order).
+                   (Internally "recording_tz", the settings key.)
   Chart:           Rows.
 
 Every change applies at once (MainWindow.apply_* methods) and only lives in
@@ -53,7 +54,7 @@ def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
 
 
 class TimezoneBlock(QGroupBox):
-    """The controls of one time zone (Recording or Display). Emits
+    """The controls of one time zone (Sleep logged or Display). Emits
     `changed` on every user edit; get_settings()/set_settings() read and
     write a TimezoneSettings."""
 
@@ -193,8 +194,9 @@ class SettingsTab(QWidget):
         # ---- Time Zones ----
         self.recording_block = TimezoneBlock(
             window.recording_tz,
-            "The zone you were in when the log entries were written. Used to read the log "
-            "and to get durations right across DST changes.",
+            "The zone you were in when the sleep was logged (the clock the log's times are "
+            "in). Used to read the log and to get durations right across DST changes. "
+            "A Sleepmeter FE import offers the zone found in its file.",
             "log entries")
         self.display_block = TimezoneBlock(
             window.display_tz,
@@ -202,7 +204,7 @@ class SettingsTab(QWidget):
             "an hour at DST changes.",
             "chart and table")
         tz_frame, _ = frame_with_flow(
-            grid.block("Recording", self.recording_block, "half"),
+            grid.block("Sleep logged timezone", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))

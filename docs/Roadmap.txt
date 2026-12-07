@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.1  "Data" tab renamed "Sleep table"; "Recording" time zone renamed
+                "Sleep logged timezone"; Sleepmeter FE import offers the time
+                zone found in the file; Save logs which extension it added.
 - 2026.12.05.2  Save / Discard / Cancel on close with unsaved settings.
 - 2026.12.05.1  Settings tab as a grid page (sections, titled blocks side by side),
                 live-applied settings, Save / Load Settings / Reload Defaults,

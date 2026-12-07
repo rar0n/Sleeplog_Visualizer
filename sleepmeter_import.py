@@ -9,8 +9,10 @@ Parsing is carried over from the standalone sleeplogconverter.py:
   - Fields: wake, sleep, bedtime, holes, type, dreams, aid, hindrances,
     tags, quality, notes. Notes is the last field and may contain commas,
     so a record is split on at most 10 commas.
-  - Datetimes are "yyyy-MM-dd HH:mm" followed by a UTC offset, which is
-    ignored (the log stores local wall-clock time).
+  - Datetimes are "yyyy-MM-dd HH:mm" followed by a UTC offset. The log
+    stores local wall-clock time, so the offset is not stored; it is only
+    collected (tz_samples) to check the Sleep logged timezone against, and
+    to offer a zone that fits the file (suggest_timezone).
   - Holes are "start-end|start-end" in minutes after sleep time; each hole
     becomes an extra wake/re-sleep pair inside the same sleep cycle.
   - Records are newest-first in the file; they are reversed to
@@ -31,12 +33,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from data_model import SleepLog
+from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 SLEEPMETER_FMT = "%Y-%m-%d %H:%M"
 SLEEPLOG_FMT = "%Y.%m.%d %H:%M"
 
 # A record starts with a double-quoted datetime at the start of a line.
 RECORD_START_RE = re.compile(r'(?:^|\n)"20\d\d-\d\d-\d\d \d\d:\d\d[+-]')
+# The UTC offset right after the datetime: "+01:00" (also "+0100").
+OFFSET_RE = re.compile(r"([+-])(\d\d):?(\d\d)")
 
 FIELDS_BEFORE_NOTES = 10
 FIELDNAMES = ["wake", "sleep", "bedtime", "holes", "type",
@@ -53,6 +58,10 @@ class SleepmeterResult:
     record_count: int = 0          # records found in the file
     cycle_count: int = 0           # records successfully converted
     warnings: list[str] = field(default_factory=list)
+    # (local wall-clock time, UTC offset the phone recorded with it) for the
+    # sleep, wake and bedtime of every imported record. Used to offer the
+    # file's time zone as the Sleep logged timezone (see suggest_timezone).
+    tz_samples: list[tuple[datetime, timedelta]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +111,16 @@ def parse_row(line: str) -> dict[str, str]:
 def parse_dt(raw: str) -> datetime:
     """Parse a Sleepmeter datetime, ignoring the timezone offset."""
     return datetime.strptime(raw[:16], SLEEPMETER_FMT)
+
+
+def parse_offset(raw: str) -> timedelta | None:
+    """The UTC offset after a Sleepmeter datetime ("...07:15+01:00"), or
+    None if there is none."""
+    m = OFFSET_RE.match(raw.strip()[16:])
+    if not m:
+        return None
+    sign = -1 if m.group(1) == "-" else 1
+    return sign * timedelta(hours=int(m.group(2)), minutes=int(m.group(3)))
 
 
 def fmt_dt(dt: datetime) -> str:
@@ -204,6 +223,10 @@ def import_sleepmeter(path: str | Path, use_bedtime: bool = False,
             result.warnings.append(f"Skipped record (wake={row.get('wake', '?')}): {e}")
             continue
         result.warnings += warns
+        for key in ("sleep", "wake", "bedtime"):
+            offset = parse_offset(row.get(key, ""))
+            if offset is not None:
+                result.tz_samples.append((parse_dt(row[key]), offset))
         first_pair = len(log.timestamps) // 2
         log.timestamps.extend(stamps)
         log.group_breaks.add(len(log.timestamps) - 1)
@@ -215,3 +238,79 @@ def import_sleepmeter(path: str | Path, use_bedtime: bool = False,
     # No trailing blank line after the very last cycle
     log.group_breaks.discard(len(log.timestamps) - 1)
     return result
+
+
+# ---------------------------------------------------------------------------
+# The file's time zone
+# ---------------------------------------------------------------------------
+
+def _fits(tz: TimezoneSettings, local: datetime, offset: timedelta) -> bool:
+    """True if `tz` gives `offset` at wall-clock time `local`. Within two
+    hours of a DST change either side's offset counts: the hour that is
+    repeated when clocks go back can't be told apart from the time alone."""
+    try:
+        return any(tz.utc_offset(local + timedelta(hours=h)) == offset for h in (0, -2, 2))
+    except ValueError:  # unknown zone name
+        return False
+
+
+def count_mismatches(tz: TimezoneSettings, samples: list[tuple[datetime, timedelta]]) -> int:
+    """How many of `samples` (local time, recorded offset) `tz` disagrees with."""
+    return sum(not _fits(tz, local, offset) for local, offset in samples)
+
+
+def _fits_all(tz: TimezoneSettings, samples: list[tuple[datetime, timedelta]]) -> bool:
+    """Stops at the first sample that doesn't fit (most zones fail at once)."""
+    return all(_fits(tz, local, offset) for local, offset in samples)
+
+
+def describe_offsets(samples: list[tuple[datetime, timedelta]]) -> str:
+    """The distinct offsets in `samples`, e.g. "UTC+01:00 and UTC+02:00"."""
+    def fmt(off: timedelta) -> str:
+        minutes = int(off.total_seconds() // 60)
+        sign = "+" if minutes >= 0 else "-"
+        return f"UTC{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+    names = [fmt(o) for o in sorted({o for _, o in samples})]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def suggest_timezone(samples: list[tuple[datetime, timedelta]],
+                     current: TimezoneSettings) -> TimezoneSettings | None:
+    """A time zone that fits every recorded offset in `samples`, or None.
+
+    Tried in order:
+      1. A manual UTC offset: one offset -> that offset, no DST; two offsets
+         one hour apart -> the lower one with the EU DST rule. Unambiguous,
+         so it comes first. Whole hours only (the manual setting's unit).
+      2. A named zone (common_zone_names) that fits, preferring the region
+         of the current zone (e.g. another "Europe/..." zone).
+    None if nothing fits all samples (e.g. a log with trips across zones)."""
+    if not samples:
+        return None
+    offsets = sorted({o for _, o in samples})
+    candidates = []
+    whole = all(o.total_seconds() % 3600 == 0 for o in offsets)
+    if whole and len(offsets) == 1:
+        candidates.append(TimezoneSettings(
+            mode=TZMode.MANUAL, iana_name=current.iana_name,
+            manual_utc_offset_hours=int(offsets[0].total_seconds() // 3600),
+            manual_dst_rule=DSTRule.NONE))
+    elif whole and len(offsets) == 2 and offsets[1] - offsets[0] == timedelta(hours=1):
+        candidates.append(TimezoneSettings(
+            mode=TZMode.MANUAL, iana_name=current.iana_name,
+            manual_utc_offset_hours=int(offsets[0].total_seconds() // 3600),
+            manual_dst_rule=DSTRule.EU))
+    for tz in candidates:
+        if _fits_all(tz, samples):
+            return tz
+
+    region = current.iana_name.split("/")[0] + "/"
+    names = TimezoneSettings.common_zone_names()
+    names = [n for n in names if n.startswith(region)] + [n for n in names if not n.startswith(region)]
+    for name in names:
+        tz = TimezoneSettings(mode=TZMode.IANA, iana_name=name,
+                              manual_utc_offset_hours=current.manual_utc_offset_hours,
+                              manual_dst_rule=current.manual_dst_rule)
+        if _fits_all(tz, samples):
+            return tz
+    return None

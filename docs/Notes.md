@@ -96,3 +96,21 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 
 ### Save / Load tab
 - Sleeplog file and Sleepmeter FE blocks side by side, Messages below.
+
+## 2026.12.07.1: names, Save extension, Sleepmeter time zone
+
+- The **Data** tab is now called **Sleep table**.
+- Settings: the **Recording** time zone is now called **Sleep logged timezone**
+  (the settings file key is still `recording_tz`, so saved settings keep working).
+- **Sleepmeter FE import and time zones**: the file stores a UTC offset with every
+  time ("2024-01-31 07:15+01:00"). The import now checks those offsets against the
+  Sleep logged timezone. If they all match, Messages just says so. If not, it offers a
+  zone that fits every time in the file: a manual offset first (one offset: fixed;
+  two offsets one hour apart: the lower one with the EU DST rule), otherwise a named
+  zone, preferring the current zone's region. "Use the file's time zone" changes the
+  setting live, like an edit on the Settings tab (Save Settings keeps it). If no single
+  zone fits (a log with travel), nothing is offered and Messages says so. The ±2 h
+  around a DST change count either way, since the repeated hour can't be told apart.
+- **Save...** adding the extension: the fix from 2026.12.05.1 is on `main` and works
+  (tested headless). Messages now says "(added .json)" when it added one, so it's
+  visible.

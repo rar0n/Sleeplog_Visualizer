@@ -1,6 +1,6 @@
 """
 MainWindow: holds the app state (settings, time zones, the SleepLog) and the
-four tabs: Chart | Data | Save / Load | Settings. The apply_* methods are
+four tabs: Chart | Sleep table | Save / Load | Settings. The apply_* methods are
 what a settings change calls to take effect at once (see settings_tab.py).
 """
 from __future__ import annotations
@@ -45,7 +45,7 @@ class MainWindow(QMainWindow):
         self.save_load_tab = SaveLoadTab(self)
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
-        tabs.addTab(self.data_tab, "Data")
+        tabs.addTab(self.data_tab, "Sleep table")
         tabs.addTab(self.save_load_tab, "Save / Load")
         tabs.addTab(self.settings_tab, "Settings")
         self.tabs = tabs
