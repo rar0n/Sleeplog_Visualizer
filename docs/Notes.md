@@ -210,3 +210,11 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Settings → Plots → Text → Label font size** (per theme, 9 pt = the old size at a 1×1 grid): axis labels; titles, tick labels and the bar info boxes scale with it. Plot margins follow on their own (tight layout). Crowded grids still step everything down a little.
 - **x range + y range together**: a click inside both zooms to where they cross (as with a rectangle). A click inside only one zooms to that one; a y-only zoom keeps the x range selected.
 - **Settings → Global Settings → Positions → Save chart and Sleep table position** (shared, on by default): on close the chart's top row (by its start time) and the Sleep table's top row are saved as working state, and restored on the next start.
+
+## Normalized (Non-24) chart (2026.12.07.18)
+- Chart tab top bar: **Normalize to day length** (checkbox), the day length box and **Use measured**.
+- On: each row starts one day length after the row above (instead of 24 h), so sleep that runs on that period stands straight. Ticks mark quarters of that day (labelled 00/06/12/18); the title shows the length; the crosshair label still shows real time. Selection, DST tint and stats work as before.
+- Day length: type `H:MM:SS.fff` (e.g. `24:39:35.244`), `H:MM` or decimal hours (12–48 h), then Enter. An unreadable entry turns red and the chart keeps the last length.
+- **Use measured**: the day length from the main sleeps' onsets (as in Statistics → Day length (τ)), of the selection if there is one, else of all data. The first time the mode is turned on with no length set, it starts from the measured one.
+- Mode and length are working state (kept on close). Switching keeps the top row's time in view.
+- Row dates are the date each row starts; with a day longer than 24 h a date is skipped now and then.

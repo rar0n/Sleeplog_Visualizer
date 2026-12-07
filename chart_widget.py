@@ -6,6 +6,10 @@ Layout, matching the original Processing app:
     charting). Row N+1 starts one calendar day after row N started.
   - X axis: hours 0..24*days_per_line, top axis labelled every 6h with day
     boundary ticks drawn heavier.
+  - Normalized (Non-24) chart: ChartConfig.day_length_hours other than 24
+    makes each row start that many hours after the one above, so sleep that
+    follows that period lines up vertically. Ticks then mark quarters of
+    that day; the crosshair label still shows the real time.
   - Each row: black/dark bars = asleep, grey/light bars = awake, red-ish =
     unlogged gap at the very start/end of the whole log.
   - DST cues, in the *local* zone (the Sleep logged zone; the axis itself is
@@ -55,6 +59,7 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.collections import PolyCollection
 from PySide6.QtCore import Qt as _Qt
 
+from analysis import fmt_hms
 from data_model import SleepLog
 from themes import BUILTIN_THEMES, DEFAULT_THEME
 from timezone_settings import TimezoneSettings
@@ -127,6 +132,10 @@ class ChartConfig:
     days_per_line: int = 2
     max_days_per_line: int = 12
     first_row_start: datetime | None = None  # if None, uses log start (beginning of that day)
+    # Hours per chart "day". 24 = the normal clock chart; another value is the
+    # normalized (Non-24) chart: each row starts this much after the one above,
+    # so a schedule with this period stands straight.
+    day_length_hours: float = 24.0
 
 
 def _beginning_of_day(dt: datetime) -> datetime:
@@ -146,7 +155,8 @@ def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[date
         return []
 
     dpl = config.days_per_line
-    row_span = timedelta(days=dpl)
+    day = timedelta(hours=config.day_length_hours)
+    row_span = day * dpl
 
     first_start = config.first_row_start or _beginning_of_day(log.timestamps[0])
     last_time = log.timestamps[-1]
@@ -197,7 +207,7 @@ def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[date
             i += 1
 
         rows.append((row_start, segments))
-        row_start = row_start + timedelta(days=1)
+        row_start = row_start + day
 
     return rows
 
@@ -556,7 +566,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
         def fs(base_pt: float) -> float:
             return base_pt * scale
 
-        total_hours = dpl * 24
+        day_len = float(config.day_length_hours)
+        normalized = abs(day_len - 24.0) > 1e-9
+        total_hours = dpl * day_len
         self._last_total_hours = total_hours
 
         # ~1px gap between rows, expressed as a fraction of the data-unit
@@ -608,17 +620,23 @@ class ActogramCanvas(FigureCanvasQTAgg):
                             color=c["dst_label"], fontsize=fs(7), zorder=4)
 
         ax.set_xlim(0, total_hours)
-        ax.set_xticks(range(0, total_hours + 1, 6))
-        ax.set_xticklabels([f"{h % 24:02d}" for h in range(0, total_hours + 1, 6)], color=c["text"],
+        # Ticks every quarter day: clock hours, or on the normalized chart
+        # "day hours" (a quarter of the day length each, labelled 00/06/12/18).
+        quarters = [q * day_len / 4.0 for q in range(dpl * 4 + 1)]
+        ax.set_xticks(quarters)
+        ax.set_xticklabels([f"{(q * 6) % 24:02d}" for q in range(dpl * 4 + 1)], color=c["text"],
                            fontsize=fs(10))
-        for day_edge in range(0, total_hours + 1, 24):
-            ax.axvline(day_edge, color=c["grid_major"], linewidth=1.0)
-        for minor in range(0, total_hours + 1, 6):
+        for d in range(dpl + 1):
+            ax.axvline(d * day_len, color=c["grid_major"], linewidth=1.0)
+        for minor in quarters:
             ax.axvline(minor, color=c["grid_minor"], linewidth=0.5, zorder=0)
 
         ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
         ax.set_yticks([])
-        ax.set_title(f"Sleep chart (Display: {display_tz.label()})", color=c["text"], fontsize=fs(10))
+        title = f"Sleep chart (Display: {display_tz.label()})"
+        if normalized:
+            title = f"Sleep chart, normalized to a {fmt_hms(day_len, 3)} day (Display: {display_tz.label()})"
+        ax.set_title(title, color=c["text"], fontsize=fs(10))
 
         for spine in ax.spines.values():
             spine.set_color(c["grid_major"])

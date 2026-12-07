@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -55,6 +55,33 @@ class ChartTab(QWidget):
         self.days_spin.setValue(window.settings.days_per_line)
         self.days_spin.valueChanged.connect(self.on_days_changed)
         controls.addWidget(self.days_spin)
+        controls.addSpacing(16)
+        s = window.settings
+        self.tau_check = QCheckBox("Normalize to day length:")
+        self.tau_check.setToolTip(
+            "Normalized (Non-24) chart: each row starts one day length after the row above "
+            "instead of 24 hours, so sleep that follows this period lines up vertically. "
+            "The hour ticks then mark quarters of that day; the crosshair still shows real time.")
+        self.tau_check.setChecked(bool(s.tau_mode))
+        self.tau_check.toggled.connect(self._on_tau_mode)
+        controls.addWidget(self.tau_check)
+        self.tau_edit = QLineEdit()
+        self.tau_edit.setPlaceholderText("H:MM:SS.fff")
+        self.tau_edit.setFixedWidth(self.tau_edit.fontMetrics().horizontalAdvance("00:00:00.0000") + 16)
+        self.tau_edit.setToolTip(
+            "Day length of the normalized chart, as H:MM:SS.fff (e.g. 24:39:35.244), H:MM or "
+            f"decimal hours; {A.DAY_LENGTH_RANGE[0]:g} to {A.DAY_LENGTH_RANGE[1]:g} hours. "
+            "Press Enter to apply.")
+        if s.tau_hours:
+            self.tau_edit.setText(A.fmt_hms(float(s.tau_hours), 3))
+        self.tau_edit.editingFinished.connect(self._on_tau_text)
+        controls.addWidget(self.tau_edit)
+        self.tau_measured_button = QPushButton("Use measured")
+        self.tau_measured_button.setToolTip(
+            "Fill in the day length measured from the main sleeps' onsets: of the selection "
+            "if there is one, else of all data (the Statistics panel's \"Day length (τ)\").")
+        self.tau_measured_button.clicked.connect(self._on_tau_measured)
+        controls.addWidget(self.tau_measured_button)
         controls.addStretch()
         self.selection_label = QLabel("")
         controls.addWidget(self.selection_label)
@@ -191,7 +218,7 @@ class ChartTab(QWidget):
             rows = build_rows(self._cached_display_log(), self._config())
             start = rng[0]
             for i, (row_start, _segs) in enumerate(rows):
-                if row_start + timedelta(days=1) > start:
+                if row_start + timedelta(hours=self.day_length()) > start:
                     top = self.vscroll.value()
                     if not (top <= i < top + self.vscroll.pageStep()):
                         self.vscroll.setValue(max(i - 2, 0))
@@ -235,8 +262,71 @@ class ChartTab(QWidget):
             selection = A.summarize_blocks(result, first, last)
         self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps)
 
+    def day_length(self) -> float:
+        """Hours per chart row step: 24, or the normalized day length."""
+        s = self.window.settings
+        return float(s.tau_hours) if s.tau_mode and s.tau_hours else 24.0
+
     def _config(self) -> ChartConfig:
-        return ChartConfig(days_per_line=self.window.settings.days_per_line)
+        return ChartConfig(days_per_line=self.window.settings.days_per_line,
+                           day_length_hours=self.day_length())
+
+    # ---------- normalized (Non-24) chart ----------
+
+    def _measured_day_length(self) -> float | None:
+        w = self.window
+        if not w.log.timestamps:
+            return None
+        a = w.analysis()
+        rng = w.selected_range
+        mains = [p for p in a.main_sleeps if rng is None or A.in_range(p.start, *rng)]
+        tau = A.estimate_day_length(mains)
+        if tau is None and rng is not None:
+            tau = A.estimate_day_length(a.main_sleeps)
+        lo, hi = A.DAY_LENGTH_RANGE
+        return tau if tau is not None and lo <= tau <= hi else None
+
+    def _set_day_length(self, hours: float | None):
+        """Apply a day length (None: keep the old one), keeping the top row's
+        time in view."""
+        s = self.window.settings
+        top = self.top_row_start()
+        if hours is not None:
+            s.tau_hours = float(hours)
+        self.tau_edit.setText(A.fmt_hms(float(s.tau_hours), 3) if s.tau_hours else "")
+        self.tau_edit.setStyleSheet("")
+        s.save_quiet(("tau_mode", "tau_hours"))
+        self.scroll_to_row_start(top)
+        self.refresh()
+
+    def _on_tau_mode(self, on: bool):
+        s = self.window.settings
+        s.tau_mode = bool(on)
+        if on and not s.tau_hours:
+            measured = self._measured_day_length()
+            s.tau_hours = measured if measured is not None else 24.0
+        self._set_day_length(None)
+
+    def _on_tau_text(self):
+        hours = A.parse_day_length(self.tau_edit.text())
+        if hours is None:
+            # Unreadable: mark it, keep the day length in use.
+            self.tau_edit.setStyleSheet("color: #e04040;")
+            self.tau_edit.setToolTip(self.tau_edit.toolTip().split("\n\n")[0]
+                                     + "\n\nNot a day length; the chart keeps the last one.")
+            return
+        self.tau_edit.setToolTip(self.tau_edit.toolTip().split("\n\n")[0])
+        if self.window.settings.tau_hours and abs(hours - self.window.settings.tau_hours) < 1e-9:
+            self.tau_edit.setStyleSheet("")
+            return
+        self._set_day_length(hours)
+
+    def _on_tau_measured(self):
+        measured = self._measured_day_length()
+        if measured is None:
+            self.click_info_label.setText("Not enough main sleeps to measure a day length.")
+            return
+        self._set_day_length(measured)
 
     def _cached_display_log(self):
         log = self.window.log

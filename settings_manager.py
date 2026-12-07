@@ -114,7 +114,8 @@ BUILTIN_LOOK = {
 }
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
-              "analysis_cells", "chart_top_row_start", "table_top_row")
+              "analysis_cells", "chart_top_row_start", "table_top_row",
+              "tau_mode", "tau_hours")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -170,6 +171,10 @@ class AppSettings:
     # Global: keep where the chart and the Sleep table were scrolled to on
     # close, and go back there on start. The positions are working state.
     save_view_positions: bool = True
+    # Working state: the chart's normalized (Non-24) mode and its day length
+    # in hours (0 = not set yet: "Use measured" fills it in on first use).
+    tau_mode: bool = False
+    tau_hours: float = 0.0
     chart_top_row_start: str = ""   # ISO time of the chart's top row's start
     table_top_row: int = -1         # Sleep table's top visible row
 

@@ -254,6 +254,34 @@ def fmt_hms(hours: float | None, decimals: int = 0) -> str:
     return f"{h}:{m:02d}:{sec}"
 
 
+DAY_LENGTH_RANGE = (12.0, 48.0)  # hours a normalized chart day may have
+
+
+def parse_day_length(text: str) -> float | None:
+    """A day length in hours from "H:MM:SS.fff", "H:MM:SS", "H:MM" or decimal
+    hours ("24.66"); None if unreadable or outside DAY_LENGTH_RANGE."""
+    text = text.strip().replace(",", ".")
+    if not text:
+        return None
+    try:
+        if ":" in text:
+            parts = text.split(":")
+            if len(parts) > 3 or any(p == "" for p in parts):
+                return None
+            h = int(parts[0])
+            m = int(parts[1])
+            sec = float(parts[2]) if len(parts) == 3 else 0.0
+            if not (0 <= m < 60 and 0 <= sec < 60):
+                return None
+            hours = h + m / 60.0 + sec / 3600.0
+        else:
+            hours = float(text)
+    except ValueError:
+        return None
+    lo, hi = DAY_LENGTH_RANGE
+    return hours if lo <= hours <= hi else None
+
+
 def fmt_span(start: datetime | None, end: datetime | None) -> str:
     if start is None or end is None:
         return "–"

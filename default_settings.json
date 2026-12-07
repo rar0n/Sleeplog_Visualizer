@@ -66,6 +66,8 @@
   "save_view_positions": true,
   "chart_top_row_start": "",
   "table_top_row": -1,
+  "tau_mode": false,
+  "tau_hours": 0.0,
   "rec_tz_mode": "iana",
   "rec_iana_name": "Europe/Oslo",
   "rec_manual_utc_offset_hours": 1,
