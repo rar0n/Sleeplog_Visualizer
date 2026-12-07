@@ -406,6 +406,11 @@ class SettingsTab(QWidget):
             "How opaque the front (shorter) bar is where Sleep and Wake bars overlap. "
             "At 100% both heights still show, as the taller bar sticks out above. Per theme.",
             self._on_plot_look)
+        self._look_spin(
+            hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
+            "How opaque the background of the bar info boxes is (hovered bar, top center; "
+            "selected bars, top right). Colors: Bar info in the Analysis colors table. "
+            "Per theme.", self._on_plot_look)
 
         points_group = QGroupBox("")
         points_layout = QVBoxLayout(points_group)
@@ -627,7 +632,8 @@ class SettingsTab(QWidget):
     def _on_plot_look(self, *_):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
-        for key in ("hist_bin_minutes", "hist_front_opacity_pct", "scatter_size",
+        for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
+                    "scatter_size",
                     "scatter_opacity_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         for key, spin in self.look_doubles.items():

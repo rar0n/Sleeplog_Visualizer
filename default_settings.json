@@ -15,6 +15,7 @@
       "hist_bin_minutes": 30,
       "hist_overlap": "front",
       "hist_front_opacity_pct": 100,
+      "bar_info_opacity_pct": 80,
       "scatter_size": 12,
       "scatter_opacity_pct": 70,
       "colors": {}
@@ -33,6 +34,7 @@
       "hist_bin_minutes": 30,
       "hist_overlap": "front",
       "hist_front_opacity_pct": 100,
+      "bar_info_opacity_pct": 80,
       "scatter_size": 12,
       "scatter_opacity_pct": 70,
       "colors": {}

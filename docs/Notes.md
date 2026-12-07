@@ -193,3 +193,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Drag left of the y axis**: sets the plot's y view to that range (turns Auto range off).
 - **Drag inside a scatter plot with Auto range off**: a 2D rectangle; only points inside both ranges count. A click inside it zooms both axes to it. Histograms keep x ranges snapped to whole bins, since a y range of a bar count doesn't pick anything.
 - **Link x axes** now links selections too: an x selection is given to every plot with the same kind of x axis (each histogram snaps it to its own bins). A rectangle passes on only its x range.
+
+## Y range picks, histogram bar info (2026.12.07.14)
+- **Drag left of the y axis** now marks a y range (a band across the plot) and keeps it shown. A **click inside the band** (left of the axis or in the plot) zooms y to it and turns Auto range off; a click elsewhere clears it.
+- **Histograms: hover a bar** to see its bin and counts (with share of all) in a box at the top center. In *Side by side* mode it describes the half-bar you are on; overlapped bars show both.
+- **Click a bar** to select its bin (linked plots get it too, with Link x axes). The selection's box (top right, left of the legend, which now always sits top right on histograms) shows the selected range and counts, for drag selections too. A second click on a selected bar zooms to it. If the hover box would cover the selection box, it moves to the top left.
+- **Settings → Analysis → Histograms → Bar info opacity** (per theme, 80%), and the **Bar info** Fg/Bg row in the Analysis colors table.

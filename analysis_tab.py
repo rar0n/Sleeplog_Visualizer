@@ -334,6 +334,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     if both and any(layer.xs for layer in layers):
         handles = [Patch(color=color(layer), label=label(layer)) for layer in layers]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
+                  loc="upper right" if plot in HISTOGRAMS else "best",
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
@@ -430,13 +431,17 @@ class PlotCell(QWidget):
         self.yspan: tuple[float, float] | None = None  # y range of a rectangle selection
         self._drag: dict | None = None
         self._span_patch = None
-        self._band: tuple[float, float] | None = None
+        self._band: tuple[float, float] | None = None  # y range picked left of the y axis
         self._band_patch = None
+        self._hover_key = None   # (bin, layer) of the hovered histogram bar
+        self._hover_text = None  # its info box, top center
+        self._sel_text = None    # the selected bars' info box, top right
         self._pan: dict | None = None
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
+        self.canvas.mpl_connect("figure_leave_event", lambda _e: self._set_hover(None))
         self._sync_buttons()
 
     def choice(self) -> list[str]:
@@ -466,6 +471,7 @@ class PlotCell(QWidget):
         self.span = self.yspan = None  # other data: the old range may mean nothing now
         self._span_patch = self._band_patch = None
         self._band = self._drag = None
+        self._hover_key = self._hover_text = self._sel_text = None
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
                                                 range_text, options)
         self.info_label.setText(self._base_info)
@@ -625,7 +631,9 @@ class PlotCell(QWidget):
                 mode = "rect"  # scatter plots with a fixed y range: a 2D selection
             else:
                 mode = "x"
-            self._drag = dict(mode=mode, x0=x, y0=y, before=(self.span, self.yspan))
+            self._drag = dict(mode=mode, x0=x, y0=y, before=(self.span, self.yspan),
+                              band=self._band)
+            self._set_hover(None)
             if mode == "yzoom":
                 self._show_band((y, y))
             else:
@@ -649,7 +657,10 @@ class PlotCell(QWidget):
             self.set_x_view((x0 + shift_x, x1 + shift_x))
             return
         d = self._drag
-        if d is None or event.x is None:
+        if d is None:
+            self._hover(event)
+            return
+        if event.x is None:
             return
         x, y = self._data_xy(event)
         if d["mode"] == "yzoom":
@@ -670,22 +681,35 @@ class PlotCell(QWidget):
         if event.button != 1 or d is None:
             return
         self._drag = None
+        x, y = d["x0"], d["y0"]
+        old_band = d["band"]
         if d["mode"] == "yzoom":
             band = self._band
-            self._show_band(None)
             if band is not None and band[1] > band[0]:
-                self.set_y_view(band)
+                return  # a y range: it stays shown; a click inside zooms to it
+            self._show_band(None)  # a click: inside the previous y range zooms to it
+            if old_band is not None and old_band[0] <= y <= old_band[1]:
+                self.set_y_view(old_band)
             return
         if self.span is not None and self.span[1] <= self.span[0]:
-            # A click: inside the previous selection zooms to it, else clears.
+            # A click: inside the previous selection zooms to it, inside a y
+            # range zooms y to it, on a histogram bar selects it, else clears.
             (span, yspan) = d["before"]
             self._set_span(None, None)
-            x, y = d["x0"], d["y0"]
+            self._show_band(None)
             if span is not None and span[0] <= x <= span[1] and (
                     yspan is None or yspan[0] <= y <= yspan[1]):
                 if yspan is not None:
                     self.set_y_view(yspan)
                 self.set_x_view(span)
+            elif old_band is not None and old_band[0] <= y <= old_band[1]:
+                self.set_y_view(old_band)
+            else:
+                bar = self._bar_at(x, y)
+                if bar is not None:
+                    edges = self._hist[0]
+                    self._set_span((float(edges[bar[0]]), float(edges[bar[0] + 1])))
+            self._hover(event)
             return
         self.tab.link_span(self)
 
@@ -701,7 +725,7 @@ class PlotCell(QWidget):
         self.canvas.draw_idle()
 
     def _show_band(self, band):
-        """The y range being dragged left of the y axis."""
+        """The y range picked (or being dragged) left of the y axis; None hides it."""
         self._band = band
         if self._band_patch is not None:
             self._band_patch.remove()
@@ -710,6 +734,115 @@ class PlotCell(QWidget):
             self._band_patch = self.ax.axhspan(*band, color=self._options.colors["text"],
                                                alpha=0.18, zorder=0.5)
         self.canvas.draw_idle()
+
+    # ---------- histogram bar info ----------
+
+    def _bar_at(self, x: float, y: float) -> tuple[int, int | None] | None:
+        """The histogram bar under data point (x, y): (bin, layer index, or
+        None where the bin's bars overlap), or None if not on a bar."""
+        if self._hist is None or self.layers is None:
+            return None
+        edges, counts = self._hist
+        i = int(np.searchsorted(edges, x, side="right")) - 1
+        if not (0 <= i < len(edges) - 1) or y < 0:
+            return None
+        side = (len(counts) > 1 and self._options is not None
+                and self._options.get("hist_overlap", "front") == "side")
+        if side:
+            j = 0 if x < (edges[i] + edges[i + 1]) / 2 else 1
+            return (i, j) if y <= counts[j][i] else None
+        return (i, None) if y <= max(c[i] for c in counts) else None
+
+    def _bin_range_text(self, x0: float, x1: float) -> str:
+        if self.plot == HIST_CLOCK:
+            return f"{A.fmt_hm(x0):0>5} \u2013 {A.fmt_hm(x1):0>5}"
+        return f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
+
+    def _bar_lines(self, mask, only: int | None = None) -> list[str]:
+        """One line per layer: how many of its values fall in the bins of
+        `mask`, and their share of the layer's total."""
+        counts = self._hist[1]
+        lines = []
+        for j, (layer, c) in enumerate(zip(self.layers, counts)):
+            if only is not None and j != only:
+                continue
+            n, total = int(c[mask].sum()), int(c.sum())
+            pct = f" ({100.0 * n / total:.0f}%)" if total else ""
+            lines.append(f"{n} {_layer_name(layer, self.plot)}{pct}")
+        return lines
+
+    def _info_box(self, text: str, x: float, ha: str):
+        o = self._options
+        c = o.colors
+        size = (8, 7, 6)[o.small]
+        return self.ax.text(
+            x, 0.97, text, transform=self.ax.transAxes, ha=ha, va="top", fontsize=size,
+            color=c["bar_info_text"], zorder=6,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor=c["bar_info_bg"], edgecolor="none",
+                      alpha=o.get("bar_info_opacity_pct", 80) / 100.0))
+
+    def _hover(self, event):
+        """Show what the histogram bar under the pointer holds (top center)."""
+        if self._hist is None or self._pan is not None:
+            return
+        key = None
+        if event.x is not None and self._region(event) == "plot":
+            key = self._bar_at(*self._data_xy(event))
+        self._set_hover(key)
+
+    def _set_hover(self, key):
+        if key == self._hover_key:
+            return
+        self._hover_key = key
+        if self._hover_text is not None:
+            self._hover_text.remove()
+            self._hover_text = None
+        if key is not None and self._hist is not None and self._options is not None:
+            edges = self._hist[0]
+            i, j = key
+            mask = np.zeros(len(edges) - 1, dtype=bool)
+            mask[i] = True
+            text = "\n".join([self._bin_range_text(edges[i], edges[i + 1])]
+                             + self._bar_lines(mask, j))
+            self._hover_text = self._info_box(text, 0.5, "center")
+            self._place_hover()
+        self.canvas.draw_idle()
+
+    def _place_hover(self):
+        """Top center, unless that covers the selection's box: then top left."""
+        if self._hover_text is None:
+            return
+        self._hover_text.set_position((0.5, 0.97))
+        self._hover_text.set_horizontalalignment("center")
+        if self._sel_text is None:
+            return
+        renderer = self.canvas.get_renderer()
+        hover = self._hover_text.get_window_extent(renderer)
+        sel = self._sel_text.get_window_extent(renderer)
+        if hover.x1 > sel.x0 - 4:
+            self._hover_text.set_position((0.02, 0.97))
+            self._hover_text.set_horizontalalignment("left")
+
+    def _show_sel_text(self):
+        """The selected bars' info box: top right, left of the legend."""
+        if self._sel_text is not None:
+            self._sel_text.remove()
+            self._sel_text = None
+        if (self._hist is None or self.span is None or self._options is None
+                or self.span[1] <= self.span[0]):
+            return
+        edges = self._hist[0]
+        x0, x1 = self.span
+        eps = 1e-9
+        mask = (edges[:-1] >= x0 - eps) & (edges[1:] <= x1 + eps)
+        text = "\n".join(["Selected " + self._bin_range_text(x0, x1)] + self._bar_lines(mask))
+        right = 0.98
+        legend = self.ax.get_legend()
+        if legend is not None:
+            box = legend.get_window_extent(self.canvas.get_renderer())
+            right = float(self.ax.transAxes.inverted().transform((box.x0, box.y1))[0]) - 0.01
+        self._sel_text = self._info_box(text, right, "right")
+        self._place_hover()
 
     # ---------- range selection ----------
 
@@ -747,6 +880,7 @@ class PlotCell(QWidget):
                 self._span_patch = self.ax.axvspan(*self.span, color=color, alpha=0.18,
                                                    zorder=0.5)
         self.info_label.setText(self._span_info() or self._base_info)
+        self._show_sel_text()
         self.canvas.draw_idle()
         if link:
             self.tab.link_span(self)
