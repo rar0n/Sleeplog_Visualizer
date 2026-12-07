@@ -207,8 +207,10 @@ class SettingsTab(QWidget):
             "log entries")
         self.display_block = TimezoneBlock(
             window.display_tz,
-            "What the chart and table show. A fixed offset keeps the chart from jumping "
-            "an hour at DST changes.",
+            "The clock of the chart and table. A fixed offset (no DST) keeps the axis in "
+            "true time: every block has its real length, and a schedule that follows the "
+            "clock shifts an hour at DST changes. A zone with DST follows the local clock "
+            "instead, but blocks across a change are drawn an hour too long or short.",
             "chart and table")
         tz_frame, _ = frame_with_flow(
             grid.block("Recording", self.recording_block, "half"),
