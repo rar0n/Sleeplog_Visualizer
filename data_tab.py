@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QPushButton, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget,
 )
 
 from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
@@ -34,10 +34,16 @@ class DataTab(QWidget):
         btn_row = QHBoxLayout()
         add_btn = QPushButton("Add Row")
         del_btn = QPushButton("Delete Selected Row")
+        clear_btn = QPushButton("Clear all")
+        clear_btn.setToolTip("Delete every row of the sleep log (asks first). Nothing is written "
+                             "to the log file until you save.")
         add_btn.clicked.connect(self.on_add_row)
         del_btn.clicked.connect(self.on_delete_row)
+        clear_btn.clicked.connect(self.on_clear_all)
         for b in (add_btn, del_btn):
             btn_row.addWidget(b)
+        btn_row.addSpacing(24)  # apart from the everyday buttons
+        btn_row.addWidget(clear_btn)
         btn_row.addStretch()
         layout.addLayout(btn_row)
 
@@ -124,6 +130,23 @@ class DataTab(QWidget):
 
     def on_add_row(self):
         self.model.add_blank_row()
+        self.window.on_log_changed()
+
+    def on_clear_all(self):
+        n = self.model.rowCount()
+        if n == 0:
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Warning)
+        box.setWindowTitle("Clear all")
+        box.setText(f"Delete all {n} row{'s' if n != 1 else ''} of the sleep log?")
+        box.setInformativeText("Notes and cycle breaks go too. The log file itself is only "
+                               "changed if you save afterwards.")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        if box.exec() != QMessageBox.Yes:
+            return
+        self.model.clear_all()
         self.window.on_log_changed()
 
     def on_delete_row(self):

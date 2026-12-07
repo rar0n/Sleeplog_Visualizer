@@ -189,7 +189,32 @@ class ChartTab(QWidget):
             act.setEnabled(sel is not None)
             act.triggered.connect(item[1])
             menu.addAction(act)
+        menu.addSeparator()
+        hover = self.canvas.hover_time
+        anchor_menu = menu.addMenu("Set Non-24 anchor")
+        anchor_menu.setToolTipsVisible(True)
+        for text, with_time, tip in (
+                ("Set anchor day", False,
+                 "Non-24 days are counted from the hovered day (at the anchor time already set)."),
+                ("Set anchor time", True,
+                 "Non-24 00:00 falls at the hovered time: sets the anchor day and time.")):
+            act = QAction(text, anchor_menu)
+            act.setToolTip(tip)
+            act.setEnabled(hover is not None and bool(w.log.timestamps))
+            act.triggered.connect(lambda _=False, t=hover, wt=with_time: self.set_anchor(t, wt))
+            anchor_menu.addAction(act)
         menu.exec(self.canvas.mapToGlobal(pos))
+
+    def set_anchor(self, when: datetime, with_time: bool):
+        """Anchor the Non-24 days to `when`'s day (and with `with_time` its
+        time, to the minute). Also shown in Settings; Save Settings keeps it."""
+        s = self.window.settings
+        s.tau_anchor = "date"
+        s.tau_anchor_date = when.date().isoformat()
+        if with_time:
+            s.tau_anchor_time = f"{when:%H:%M}"
+        self.window.settings_tab.on_tau_anchor_set()
+        self.refresh()
 
     def _to_analysis(self):
         """Make the chart's selection current, set the Analysis tab's Data
@@ -277,8 +302,12 @@ class ChartTab(QWidget):
                 d = date.fromisoformat(s.tau_anchor_date)
             except ValueError:
                 d = None
+            try:
+                t = time.fromisoformat(s.tau_anchor_time or "00:00")
+            except ValueError:
+                t = time(0)
             if d is not None:
-                anchor = datetime.combine(d, time(0), tzinfo=ts0.tzinfo)
+                anchor = datetime.combine(d, t, tzinfo=ts0.tzinfo)
                 first = tau_first_row_start(ts0, day_len, anchor)
         return ChartConfig(days_per_line=s.days_per_line, day_length_hours=day_len,
                            first_row_start=first, tick_style=s.tau_tick_style)
@@ -351,6 +380,8 @@ class ChartTab(QWidget):
     def refresh(self):
         log = self.window.log
         if not log.timestamps:
+            self.vscroll.setRange(0, 0)
+            self.canvas.show_empty()
             return
         config = self._config()
         display_log = self._cached_display_log()

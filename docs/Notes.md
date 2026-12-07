@@ -228,3 +228,8 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - With **Normalize to Non-24 day length** on, the crosshair label shows the Non-24 time after the normal time, on the same background: hours since the hovered day's start, real hours with *Non-24 wrap-around* ticks (can pass 24) or stretched to 24 with *Mars-style*. Off: the label is as before.
 - Its color: **Crosshair label (Non-24)** (Fg) in the Chart colors table, per theme. The label is now one box (matplotlib offsetbox) holding both parts.
 - (2026.12.07.23) The crosshair label stays inside the chart: it is centered on the line and slides along at the left and right edges instead of running past them.
+
+## Anchor time, Settings order and alignment, Clear all (2026.12.07.24)
+- **Non-24 anchor**: Settings → Chart → Normalized (Non-24) chart → **Days anchored to** a day *and a time* (Display zone): the moment a Non-24 day begins (Non-24 00:00). Chart right-click → **Set Non-24 anchor** → *Set anchor day* (the hovered day, anchor time kept) or *Set anchor time* (the hovered day and time, to the minute). Both switch to the anchored mode, show in Settings and count as unsaved settings (Save Settings keeps them).
+- **Settings**: the GUI section now comes right after Time Zones. Every spin box + slider row lines up: titles share one width (indented rows give up their indent), spin boxes share one width, sliders are all 200 px plus end buttons (custom_widgets.align_spin_sliders, run once the page is built).
+- **Sleep table → Clear all**: deletes every row, note and cycle break after a confirmation (Cancel is the default). The file is only changed if you save afterwards. The chart then shows "No sleep log: load, import or add rows."

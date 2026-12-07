@@ -71,6 +71,7 @@
   "tau_tick_style": "mars",
   "tau_anchor": "log_start",
   "tau_anchor_date": "",
+  "tau_anchor_time": "00:00",
   "rec_tz_mode": "iana",
   "rec_iana_name": "Europe/Oslo",
   "rec_manual_utc_offset_hours": 1,

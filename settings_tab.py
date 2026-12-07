@@ -6,8 +6,9 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left), Positions.
   Time Zones:      Recording | Display (fixed order).
-  Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
+  Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
+                   (Non-24) chart, Colors (chart color table).
   Plots:           Naps, Moving average, Plot grid, Mouse (shared); Moving average
                    lines, Histograms, Scatter points, Text, Colors (per theme).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
@@ -32,15 +33,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QDate, Qt, Signal
+from PySide6.QtCore import QDate, QTime, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDateEdit, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-    QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
+    QPushButton, QRadioButton, QScrollArea, QTimeEdit, QVBoxLayout, QWidget,
 )
 
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorTable
-from custom_widgets import SliderDoubleSpinBox, SliderSpinBox, SpinSlider, spin_slider_inline
+from custom_widgets import (
+    SliderDoubleSpinBox, SliderSpinBox, SpinSlider, align_spin_sliders, spin_slider_inline,
+)
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section
 from themes import COLOR_TABLES, theme_names
@@ -238,9 +241,26 @@ class SettingsTab(QWidget):
         self.recording_block.changed.connect(self._on_time_zones)
         self.display_block.changed.connect(self._on_time_zones)
 
-        # ---- Chart ----
+        # Per-theme widgets, filled by _look_spin() / _color_block().
         self.look_spins: dict[str, SliderSpinBox] = {}
         self.color_tables: list[ColorTable] = []
+
+        # ---- GUI ----
+        disabled_group = QGroupBox("")
+        disabled_layout = QVBoxLayout(disabled_group)
+        self._look_spin(
+            disabled_layout, "disabled_fade_pct", "Disabled fade", 0, 100, "%",
+            "How far disabled buttons, fields, text and swatches fade toward the window "
+            "background (0% = not at all, 100% = invisible). Per theme.",
+            self._on_disabled_fade, live=False)
+        disabled_layout.addWidget(italic_note(
+            "Disabled controls use their normal colors, faded toward the window background."))
+        gui_frame, _ = frame_with_flow(
+            grid.block("Colors", self._color_block("GUI"), "half"),
+            grid.block("Disabled controls", disabled_group, "half"))
+        layout.addWidget(section("GUI", gui_frame))
+
+        # ---- Chart ----
         rows_group = QGroupBox("")
         rows_layout = QVBoxLayout(rows_group)
         self.row_height_spin = self._look_spin(
@@ -317,11 +337,12 @@ class SettingsTab(QWidget):
         tick_row.addStretch(1)
         tau_layout.addLayout(tick_row)
         anchor_tip = ("Where the normalized chart's days are counted from. Start of log: "
-                      "00:00 (Display zone) on the log's first day. Anchor date: 00:00 on the "
-                      "chosen date; days run from there in steps of the day length, also "
-                      "backwards. Shared by all themes.")
+                      "00:00 (Display zone) on the log's first day. Anchored: Non-24 00:00 is "
+                      "the chosen day and time (Display zone); days run from there in steps of "
+                      "the day length, also backwards. The chart's right-click menu (Set "
+                      "Non-24 anchor) sets these too. Shared by all themes.")
         self.tau_anchor_log = QRadioButton("Days start at the start of the log")
-        self.tau_anchor_date_radio = QRadioButton("Days anchored to 00:00 on:")
+        self.tau_anchor_date_radio = QRadioButton("Days anchored to:")
         self.tau_anchor_group = QButtonGroup(self)
         for radio in (self.tau_anchor_log, self.tau_anchor_date_radio):
             radio.setToolTip(anchor_tip)
@@ -330,15 +351,23 @@ class SettingsTab(QWidget):
         self.tau_anchor_date_edit.setCalendarPopup(True)
         self.tau_anchor_date_edit.setDisplayFormat("yyyy.MM.dd")
         self.tau_anchor_date_edit.setToolTip(anchor_tip)
+        self.tau_anchor_time_edit = QTimeEdit()
+        self.tau_anchor_time_edit.setDisplayFormat("HH:mm")
+        self.tau_anchor_time_edit.setToolTip(
+            "The time (Display zone) at which a Non-24 day begins, i.e. Non-24 time 00:00, on "
+            "the anchor day. The chart's right-click menu (Set Non-24 anchor) sets it from "
+            "the hovered time. Shared by all themes.")
         tau_layout.addWidget(self.tau_anchor_log)
         anchor_row = QHBoxLayout()
         anchor_row.addWidget(self.tau_anchor_date_radio)
         anchor_row.addWidget(self.tau_anchor_date_edit)
+        anchor_row.addWidget(self.tau_anchor_time_edit)
         anchor_row.addStretch(1)
         tau_layout.addLayout(anchor_row)
         self._sync_tau_widgets()
         self.tau_anchor_log.toggled.connect(self._on_tau_options)
         self.tau_anchor_date_edit.dateChanged.connect(self._on_tau_options)
+        self.tau_anchor_time_edit.timeChanged.connect(self._on_tau_options)
         tau_layout.addWidget(italic_note(
             "Turn the normalized chart on and set its day length on the Chart tab."))
 
@@ -350,21 +379,6 @@ class SettingsTab(QWidget):
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
-
-        # ---- GUI ----
-        disabled_group = QGroupBox("")
-        disabled_layout = QVBoxLayout(disabled_group)
-        self._look_spin(
-            disabled_layout, "disabled_fade_pct", "Disabled fade", 0, 100, "%",
-            "How far disabled buttons, fields, text and swatches fade toward the window "
-            "background (0% = not at all, 100% = invisible). Per theme.",
-            self._on_disabled_fade, live=False)
-        disabled_layout.addWidget(italic_note(
-            "Disabled controls use their normal colors, faded toward the window background."))
-        gui_frame, _ = frame_with_flow(
-            grid.block("Colors", self._color_block("GUI"), "half"),
-            grid.block("Disabled controls", disabled_group, "half"))
-        layout.addWidget(section("GUI", gui_frame))
 
         # ---- Analysis: naps (shared) and the plot colors (per theme) ----
         naps_group = QGroupBox("")
@@ -388,7 +402,7 @@ class SettingsTab(QWidget):
         self.nap_title.setToolTip(nap_tip)
         nap_line = QHBoxLayout()
         nap_line.addSpacing(20)  # dependent option, indented under its checkbox
-        nap_line.addWidget(spin_slider_inline(self.nap_title, self.nap_spin, nap_slider))
+        nap_line.addWidget(spin_slider_inline(self.nap_title, self.nap_spin, nap_slider, indent=20))
         nap_line.addStretch(1)
         naps_layout.addLayout(nap_line)
         self.nap_spin.valueChanged.connect(self._on_naps)
@@ -538,7 +552,7 @@ class SettingsTab(QWidget):
         self.ma_title.setToolTip(ma_tip)
         ma_line = QHBoxLayout()
         ma_line.addSpacing(20)  # dependent option, indented under its checkbox
-        ma_line.addWidget(spin_slider_inline(self.ma_title, self.ma_spin, ma_slider))
+        ma_line.addWidget(spin_slider_inline(self.ma_title, self.ma_spin, ma_slider, indent=20))
         ma_line.addStretch(1)
         ma_layout.addLayout(ma_line)
         self.ma_spin.valueChanged.connect(self._on_moving_average)
@@ -566,6 +580,7 @@ class SettingsTab(QWidget):
 
         layout.addStretch(1)
         grid.apply(page)
+        align_spin_sliders(page)
         self.scroll.setWidget(page)
         outer.addWidget(self.scroll, stretch=1)
 
@@ -674,7 +689,7 @@ class SettingsTab(QWidget):
         """Show the normalized chart options of window.settings (no handlers)."""
         s = self.window.settings
         widgets = (self.tau_tick_combo, self.tau_anchor_log, self.tau_anchor_date_radio,
-                   self.tau_anchor_date_edit)
+                   self.tau_anchor_date_edit, self.tau_anchor_time_edit)
         for w in widgets:
             w.blockSignals(True)
         self.tau_tick_combo.setCurrentIndex(max(self.tau_tick_combo.findData(s.tau_tick_style), 0))
@@ -686,7 +701,10 @@ class SettingsTab(QWidget):
             first = log.timestamps[0] if log.timestamps else None
             when = QDate(first.year, first.month, first.day) if first else QDate.currentDate()
         self.tau_anchor_date_edit.setDate(when)
+        at = QTime.fromString(s.tau_anchor_time or "00:00", "HH:mm")
+        self.tau_anchor_time_edit.setTime(at if at.isValid() else QTime(0, 0))
         self.tau_anchor_date_edit.setEnabled(by_date)
+        self.tau_anchor_time_edit.setEnabled(by_date)
         for w in widgets:
             w.blockSignals(False)
 
@@ -695,8 +713,15 @@ class SettingsTab(QWidget):
         s.tau_tick_style = self.tau_tick_combo.currentData()
         s.tau_anchor = "date" if self.tau_anchor_date_radio.isChecked() else "log_start"
         s.tau_anchor_date = self.tau_anchor_date_edit.date().toString("yyyy-MM-dd")
+        s.tau_anchor_time = self.tau_anchor_time_edit.time().toString("HH:mm")
         self.tau_anchor_date_edit.setEnabled(s.tau_anchor == "date")
+        self.tau_anchor_time_edit.setEnabled(s.tau_anchor == "date")
         self.window.chart_tab.refresh()
+        self._changed()
+
+    def on_tau_anchor_set(self):
+        """The chart's right-click menu set the anchor: show it, mark unsaved."""
+        self._sync_tau_widgets()
         self._changed()
 
     def _on_save_positions(self, checked: bool):

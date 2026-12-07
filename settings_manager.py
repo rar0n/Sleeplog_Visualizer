@@ -179,10 +179,11 @@ class AppSettings:
     # into 24 stretched/compressed hours: 00/06/12/18) or "wrap" (the same
     # quarter-day ticks labelled in real hours since the day's start); and
     # where the days are counted from: "log_start" (00:00 on the log's first
-    # day) or "date" (00:00 on tau_anchor_date, "YYYY-MM-DD").
+    # day) or "date" (tau_anchor_date "YYYY-MM-DD" at tau_anchor_time "HH:MM").
     tau_tick_style: str = "mars"
     tau_anchor: str = "log_start"
     tau_anchor_date: str = ""
+    tau_anchor_time: str = "00:00"  # with tau_anchor_date: Non-24 00:00, Display zone
     chart_top_row_start: str = ""   # ISO time of the chart's top row's start
     table_top_row: int = -1         # Sleep table's top visible row
 

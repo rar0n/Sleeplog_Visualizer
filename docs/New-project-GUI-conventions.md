@@ -175,6 +175,10 @@ Level 2 blocks come in fixed width classes so they stack in tidy columns
     a spin box whose values need more ("1024 kB") gets its own width, rather
     than making every box that wide (`_apply_l2_widths`). Keep units
     consistent ("%", not sometimes " %").
+  - The titles in front of inline spin boxes share one width too, so spin
+    boxes and sliders sit right above each other even across stacked blocks;
+    an indented (dependent) row's title is narrower by its indent
+    (Sleeplog Visualizer: `align_spin_sliders`, after the page is built).
   - Placement: the spin box alone at the end of its row gets the slider beside
     it (`spin_slider_inline`); when other controls share the row, the slider
     goes on its own line below, aligned with the title, no indent

@@ -260,6 +260,15 @@ class SleepTableModel(QAbstractTableModel):
         )
         self.endInsertRows()
 
+    def clear_all(self):
+        """Clear all: every pair, note, cycle break and pending row."""
+        self.beginResetModel()
+        self.log.timestamps.clear()
+        self.log.group_breaks.clear()
+        self.log.notes.clear()
+        self.pending_rows = []
+        self.endResetModel()
+
     def delete_row(self, row: int):
         if self._is_pending(row):
             pending_idx = row - self.row_count_pairs()

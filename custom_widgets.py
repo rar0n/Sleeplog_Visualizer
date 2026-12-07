@@ -329,7 +329,8 @@ def spin_slider_cell(title, spin, slider: "SpinSlider") -> QWidget:
     return cell
 
 
-def spin_slider_inline(title, spin, slider: "SpinSlider", spacing: int = 12) -> QWidget:
+def spin_slider_inline(title, spin, slider: "SpinSlider", spacing: int = 12,
+                       indent: int = 0) -> QWidget:
     """[title][spin box][slider] all on one line -- the layout for a
     spin box that is the only one on its row and sits at the end of it
     (nothing follows it), so the slider has room next to it instead of
@@ -344,7 +345,27 @@ def spin_slider_inline(title, spin, slider: "SpinSlider", spacing: int = 12) -> 
     layout.addWidget(spin, 0, Qt.AlignVCenter)
     layout.addSpacing(spacing)
     layout.addWidget(slider, 0, Qt.AlignVCenter)
+    # For align_spin_sliders(): this row's parts, and how far the row is
+    # indented in front of the cell (a dependent option under its checkbox).
+    cell.spin_title, cell.spin_box, cell.spin_indent = title, spin, indent
     return cell
+
+
+def align_spin_sliders(root: QWidget):
+    """Line up every spin_slider_inline row under `root`: all titles get the
+    same width (the widest, less each row's indent) and all spin boxes the
+    widest spin box's width, so the spin boxes and their (equal, 200 px)
+    sliders sit right above each other, also across stacked blocks."""
+    cells = [w for w in root.findChildren(QWidget) if getattr(w, "spin_box", None) is not None]
+    titled = [c for c in cells if c.spin_title is not None]
+    if titled:
+        title_w = max(c.spin_title.sizeHint().width() + c.spin_indent for c in titled)
+        for c in titled:
+            c.spin_title.setFixedWidth(title_w - c.spin_indent)
+    if cells:
+        spin_w = max(c.spin_box.sizeHint().width() for c in cells)
+        for c in cells:
+            c.spin_box.setFixedWidth(spin_w)
 
 
 def spin_row_strip(like_spin, *items, spacing: int = 6) -> QWidget:

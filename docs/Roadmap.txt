@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.24 Non-24 anchor time + chart right-click Set anchor; Settings: GUI after Time
+                Zones, spin box/slider rows aligned; Sleep table Clear all.
 - 2026.12.07.23 Crosshair label kept within the chart's left/right edges.
 - 2026.12.07.22 Chart option renamed "Normalize to Non-24 day length".
 - 2026.12.07.21 Crosshair label shows the Non-24 time (own color) on the normalized chart.

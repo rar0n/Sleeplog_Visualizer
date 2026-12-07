@@ -308,6 +308,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_text = None  # TextArea: the time (and UTC offset)
         self._crosshair_n24 = None   # TextArea: the Non-24 time (normalized chart)
         self._crosshair_box = None   # AnnotationBbox holding both, on one background
+        self.hover_time: datetime | None = None  # display time under the pointer (last hover)
         self._day_len = 24.0
         self._tick_style = "mars"
         self._bg = None
@@ -449,6 +450,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._hide_crosshair()
             return
         row_start, target, *_ = found
+        self.hover_time = target
         self._crosshair_line.set_xdata([event.xdata, event.xdata])
         self._crosshair_line.set_visible(True)
         # Keep the label inside the chart near its left/right ends.
@@ -610,6 +612,23 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._emit_selection()
 
     # ---------- rendering ----------
+
+    def show_empty(self):
+        """No log (e.g. after Clear all): an empty chart with a hint."""
+        ax = self.ax
+        ax.clear()
+        ax.set_facecolor(self.colors["background"])
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_color(self.colors["grid_major"])
+        ax.text(0.5, 0.5, "No sleep log: load, import or add rows.", ha="center", va="center",
+                color=self.colors["text"], transform=ax.transAxes)
+        self._last_rows, self._ts = [], []
+        self._crosshair_line = self._crosshair_box = self._selection_artist = None
+        self.hover_time = None
+        self._bg = None
+        self.draw_idle()
 
     def render(self, display_log, display_tz: TimezoneSettings,
                config: ChartConfig, row_offset: int, row_count: int, row_height_px: int,
