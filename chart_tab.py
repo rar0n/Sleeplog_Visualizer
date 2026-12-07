@@ -187,6 +187,7 @@ class ChartTab(QWidget):
         use_sel = bool(s.trend_fit_selection) and chart_sel is not None
         key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, bool(s.ignore_naps),
                int(s.nap_max_minutes), int(s.trend_fit_days),
+               int(s.n24_min_hours), int(s.n24_max_hours),
                chart_sel if use_sel else None)
         if key == self._trend_cache_key:
             return self._trend_cache
@@ -202,7 +203,7 @@ class ChartTab(QWidget):
             source = f"the last {int(s.trend_fit_days)} days"
         else:
             source = "the whole log"
-        trend = A.onset_trend(mains)
+        trend = A.onset_trend(mains, limits=(float(s.n24_min_hours), float(s.n24_max_hours)))
         if trend is None:
             text = f"Not enough main sleeps in {source} for a trend line (at least 4)."
         else:
@@ -476,9 +477,10 @@ class ChartTab(QWidget):
         a = w.analysis()
         rng = w.selected_range  # several ranges: from the first to the last
         mains = [p for p in a.main_sleeps if rng is None or A.in_range(p.start, *rng)]
-        tau = A.estimate_day_length(mains)
+        limits = (float(w.settings.n24_min_hours), float(w.settings.n24_max_hours))
+        tau = A.estimate_day_length(mains, limits=limits)
         if tau is None and rng is not None:
-            tau = A.estimate_day_length(a.main_sleeps)
+            tau = A.estimate_day_length(a.main_sleeps, limits=limits)
         lo, hi = A.DAY_LENGTH_RANGE
         return tau if tau is not None and lo <= tau <= hi else None
 

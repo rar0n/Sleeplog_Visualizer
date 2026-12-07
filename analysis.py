@@ -273,16 +273,38 @@ def unwrapped_onsets(sleeps: list[Period]) -> list[tuple[float, float]]:
     return out
 
 
-def estimate_day_length(main_sleeps: list[Period], min_points: int = 4) -> float | None:
-    """Least-squares day length (hours) from main-sleep onsets; None with
-    too few points or no usable slope."""
-    if len(main_sleeps) < min_points:
-        return None
-    points = unwrapped_onsets(main_sleeps)
-    slope = _slope([x for x, _ in points], [y for _, y in points])
-    if slope is None or slope >= 23.0:
-        return None
-    return 24.0 * 24.0 / (24.0 - slope)
+def estimate_day_length(main_sleeps: list[Period], min_points: int = 4,
+                        limits: tuple[float, float] = (12.0, 72.0)) -> float | None:
+    """Least-squares day length (hours) from main-sleep onsets (see
+    onset_trend); None with too few points or no usable slope."""
+    trend = onset_trend(main_sleeps, min_points, limits)
+    return trend.tau_hours if trend is not None else None
+
+
+def numbered_onsets(main_sleeps: list[Period],
+                    limits: tuple[float, float] = (12.0, 72.0)) -> list[tuple[int, float]]:
+    """(day number, hours since the first onset) per main sleep. Each
+    onset-to-onset span within `limits` (the Non-24 day limits) is one day,
+    however long: 40 h awake is a long day, not two. A longer span is a gap
+    in the log, counted as that many typical days (the median day); a
+    shorter one (split sleep) adds no day."""
+    if not main_sleeps:
+        return []
+    lo, hi = limits
+    t0 = main_sleeps[0].start
+    spans = [(b.start - a.start).total_seconds() / 3600.0
+             for a, b in zip(main_sleeps, main_sleeps[1:])]
+    days = [d for d in spans if lo <= d <= hi]
+    typical = statistics.median(days) if days else 24.0
+    out = [(0, 0.0)]
+    k = 0
+    for s, dt in zip(main_sleeps[1:], spans):
+        if dt > hi:
+            k += max(1, round(dt / typical))
+        elif dt >= lo:
+            k += 1
+        out.append((k, (s.start - t0).total_seconds() / 3600.0))
+    return out
 
 
 def _slope(xs: list[float], ys: list[float]) -> float | None:
@@ -319,20 +341,18 @@ class OnsetTrend:
             k += 1
 
 
-def onset_trend(main_sleeps: list[Period], min_points: int = 4) -> OnsetTrend | None:
+def onset_trend(main_sleeps: list[Period], min_points: int = 4,
+                limits: tuple[float, float] = (12.0, 72.0)) -> OnsetTrend | None:
     """Least-squares line through the onsets of `main_sleeps`, each numbered
-    by the days (cycles) since the first, so a missed sleep (a gap in the
-    log) skips a number instead of bending the line. None with too few
+    by the days (cycles) since the first (numbered_onsets: a long day is
+    one day, a gap in the log skips numbers), so the slope is the mean day. None with too few
     sleeps or a day length outside DAY_LENGTH_RANGE."""
     if len(main_sleeps) < min_points:
         return None
-    guess = estimate_day_length(main_sleeps, min_points) or 24.0
     t0 = main_sleeps[0].start
-    ks, hs = [0], [0.0]
-    for prev, s in zip(main_sleeps, main_sleeps[1:]):
-        dt = (s.start - prev.start).total_seconds() / 3600.0
-        hs.append((s.start - t0).total_seconds() / 3600.0)
-        ks.append(ks[-1] + max(1, round(dt / guess)))
+    points = numbered_onsets(main_sleeps, limits)
+    ks = [k for k, _ in points]
+    hs = [h for _, h in points]
     tau = _slope([float(k) for k in ks], hs)
     lo, hi = DAY_LENGTH_RANGE
     if tau is None or not lo <= tau <= hi:

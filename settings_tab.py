@@ -960,6 +960,7 @@ class SettingsTab(QWidget):
         s.n24_min_hours = int(self.n24_spins["n24_min_hours"].value())
         s.n24_max_hours = int(self.n24_spins["n24_max_hours"].value())
         self.window.analysis_tab.refresh()
+        self.window.chart_tab.refresh()  # the trend line uses the same day limits
         self._changed()
 
     def _on_moving_average(self, *_):
