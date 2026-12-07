@@ -77,7 +77,7 @@ class DataTab(QWidget):
             return
         n = self.model.rowCount()
         rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()})
-        color = QColor(self.window.theme["chart"]["selection_edge"])
+        color = QColor(self.window.theme["ui"]["scrollbar_marker"])
         bar.set_markers([(r / max(n - 1, 1), color) for r in rows], n)
 
     def _on_table_selection(self, *_):

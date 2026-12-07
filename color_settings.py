@@ -13,10 +13,10 @@ from __future__ import annotations
 
 from typing import Callable
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
 from PySide6.QtWidgets import (
-    QAbstractItemView, QColorDialog, QHBoxLayout, QHeaderView, QPushButton,
+    QAbstractItemView, QColorDialog, QHBoxLayout, QHeaderView, QLineEdit, QPushButton,
     QSizePolicy, QTableWidget, QTableWidgetItem, QWidget,
 )
 
@@ -71,6 +71,11 @@ class ColorSwatch(QPushButton):
         dialog = QColorDialog(self.current(), self)
         dialog.setWindowTitle(self._title)
         dialog.setOption(QColorDialog.DontUseNativeDialog, True)
+        dialog.setCurrentColor(self.current())
+        # Qt gives the first Basic colors cell (black) the focus frame, which
+        # looks like the selected color. Put the focus in the HTML field
+        # instead, with the current color's hex selected.
+        QTimer.singleShot(0, lambda: _focus_html_field(dialog))
         if dialog.exec() != QColorDialog.Accepted:
             return
         picked = dialog.selectedColor()
@@ -80,6 +85,15 @@ class ColorSwatch(QPushButton):
             self.update()
         except RuntimeError:
             pass  # the pick rebuilt the page and this button is gone
+
+
+def _focus_html_field(dialog: QColorDialog):
+    """Focus the color dialog's HTML (#rrggbb) field, text selected."""
+    for edit in dialog.findChildren(QLineEdit):
+        if edit.text().startswith("#"):
+            edit.setFocus(Qt.OtherFocusReason)
+            edit.selectAll()
+            return
 
 
 def _centered(widget: QWidget) -> QWidget:

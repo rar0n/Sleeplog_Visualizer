@@ -237,7 +237,7 @@ class ChartTab(QWidget):
             self._marker_key = None
             return
         config = self._config()
-        key = (sel, w.log_revision, config, id(w.log), w.theme["chart"]["selection_edge"])
+        key = (sel, w.log_revision, config, id(w.log), w.theme["ui"]["scrollbar_marker"])
         if not force and key == self._marker_key:
             return
         self._marker_key = key
@@ -246,7 +246,7 @@ class ChartTab(QWidget):
         ts = self._cached_display_log().timestamps
         spans = sorted((ts[a], ts[b + 1]) for a, b in sel if 0 <= a <= b < len(ts) - 1)
         row_len = timedelta(hours=config.day_length_hours * config.days_per_line)
-        color = QColor(w.theme["chart"]["selection_edge"])
+        color = QColor(w.theme["ui"]["scrollbar_marker"])
         n = len(rows)
         markers = []
         j = 0

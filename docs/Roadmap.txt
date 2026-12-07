@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.28 Scrollbar marker color; color picker opens with the current color in focus.
 - 2026.12.07.27 Multi-range selection (chart Ctrl+drag, Sleep table rows, Select in chart from
                 any plot); scrollbar selection markers from DirComp + 4 Scrollbars settings.
 - 2026.12.07.26 Histogram Log count axis; Non-24 shortest/longest day settings (72 h default).

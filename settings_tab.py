@@ -291,8 +291,8 @@ class SettingsTab(QWidget):
             "track by less than this (0..255), its luminance is inverted (or black/white is "
             "used). 0 = off. Per theme.", self._on_scrollbar_look)
         sb_layout.addWidget(italic_note(
-            "Chart and Sleep table: a tick per selected row. Colors: Scrollbar in the GUI "
-            "colors table; markers use the chart's Selection edge color."))
+            "Chart and Sleep table: a tick per selected row. Colors: Scrollbar and "
+            "Scrollbar marker in the GUI colors table."))
 
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
