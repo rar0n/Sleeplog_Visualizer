@@ -23,9 +23,10 @@ def main():
     install_wrapped_tooltips()
     settings = AppSettings.load()
     # Palette first: anything styled at build time reads it.
-    apply_ui_theme(app, resolve_theme(settings.theme, settings.color_overrides()))
+    apply_ui_theme(app, resolve_theme(settings.theme, settings.color_overrides()),
+                   int(settings.look_value("disabled_fade_pct")))
     win = MainWindow(settings)
-    win.show()
+    win.show_as_saved()
     sys.exit(app.exec())
 
 

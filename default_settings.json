@@ -3,13 +3,22 @@
   "themes": {
     "Dark": {
       "row_height_px": 24,
+      "disabled_fade_pct": 50,
+      "selection_opacity_pct": 30,
+      "trend_line_width_px": 1.5,
       "colors": {}
     },
     "Light": {
       "row_height_px": 24,
+      "disabled_fade_pct": 50,
+      "selection_opacity_pct": 30,
+      "trend_line_width_px": 1.5,
       "colors": {}
     }
   },
+  "window_width": 1100,
+  "window_height": 800,
+  "window_maximized": false,
   "sm_use_bedtime": false,
   "sm_include_notes": true,
   "days_per_line": 2,

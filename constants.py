@@ -6,7 +6,7 @@ the Settings page's title levels and spacing (see settings_page.py).
 APP_NAME = "Sleeplog Visualizer"
 APP_AUTHOR = "raron"
 # Date-based: YYYY.MM.DD.N, N counts the pushed batches that day.
-APP_VERSION = "2026.12.05.2"
+APP_VERSION = "2026.12.07.1"
 WINDOW_TITLE = f"{APP_NAME}  (C) {APP_AUTHOR} {APP_VERSION}"
 
 # Settings page title levels (see settings_page.titled_block):
@@ -19,5 +19,10 @@ SUBGROUP_TITLE_PT = 10
 # grid (settings_page.L2Grid) takes it into account.
 BLOCK_GAP = 16
 
-# Explanatory notes under a block: italic, grey, word-wrapped.
-NOTE_STYLE = "color: #909090; font-style: italic;"
+# Explanatory notes under a block are italic and word-wrapped; their
+# color is the theme's "ui.note_text" (themes.apply_ui_theme styles them
+# by this object name).
+NOTE_OBJECT_NAME = "italicNote"
+
+# Color swatch buttons (settings_tab.ColorSwatch), square, in pixels.
+SWATCH_PX = 22

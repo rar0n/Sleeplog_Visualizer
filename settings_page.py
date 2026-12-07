@@ -26,7 +26,7 @@ from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import QGroupBox, QLabel, QVBoxLayout, QWidget
 
 from constants import (
-    BLOCK_GAP, GROUP_TITLE_PT, NOTE_STYLE, SECTION_TITLE_PT, SUBGROUP_TITLE_PT,
+    BLOCK_GAP, GROUP_TITLE_PT, NOTE_OBJECT_NAME, SECTION_TITLE_PT, SUBGROUP_TITLE_PT,
 )
 from custom_widgets import FlowLayout, SliderDoubleSpinBox, SliderSpinBox
 
@@ -84,10 +84,11 @@ def frame_with_flow(*blocks: QWidget, reorder: bool = True) -> tuple[QGroupBox, 
 
 
 def italic_note(text: str) -> QLabel:
-    """A short italic, grey, word-wrapped explanation under a block."""
+    """A short italic, word-wrapped explanation under a block, in the
+    theme's note color (styled through the app stylesheet, themes.py)."""
     label = QLabel(text)
     label.setWordWrap(True)
-    label.setStyleSheet(NOTE_STYLE)
+    label.setObjectName(NOTE_OBJECT_NAME)
     return label
 
 

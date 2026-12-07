@@ -36,12 +36,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.widgets import SpanSelector
 from PySide6.QtCore import Qt as _Qt
 
 from data_model import SleepLog
+from themes import BUILTIN_THEMES, DEFAULT_THEME
 from timezone_settings import TimezoneSettings
 
 
@@ -70,20 +72,9 @@ def to_display_log(log: SleepLog, recording_tz: TimezoneSettings, display_tz: Ti
     return _DisplayLog(converted)
 
 
-# Default chart colors (the "Dark" theme). The active theme's chart colors
-# are pushed in via ActogramCanvas.set_colors(); see themes.py.
-DEFAULT_CHART_COLORS = {
-    "background": "#181818",
-    "asleep": "#1a1a1a",
-    "awake": "#b0b0b0",
-    "unlogged": "#640000",
-    "dst_label": "#ff7878",
-    "grid_minor": "#464646",
-    "grid_major": "#969696",
-    "text": "#969696",
-    "crosshair": "#ffcc55",
-    "selection": "#3060ff",
-}
+# Default chart colors (the default theme's). The active theme's chart
+# colors are pushed in via ActogramCanvas.set_colors(); see themes.py.
+DEFAULT_CHART_COLORS = dict(BUILTIN_THEMES[DEFAULT_THEME]["chart"])
 
 # Fixed pixel margins around the plot area, so the plotted area (and thus
 # row-height-in-pixels) is predictable regardless of canvas size.
@@ -205,6 +196,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
     def __init__(self, parent=None):
         self.colors = dict(DEFAULT_CHART_COLORS)
+        self.selection_opacity = 0.3
         self.fig = Figure(figsize=(8, 10), facecolor=self.colors["background"])
         super().__init__(self.fig)
         self.setParent(parent)
@@ -230,13 +222,22 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.mpl_connect("figure_leave_event", lambda _e: self._hide_crosshair())
         self.mpl_connect("button_press_event", self._on_click)
 
-    def set_colors(self, colors: dict[str, str]):
-        """Set chart colors (keys as in DEFAULT_CHART_COLORS). Takes effect
-        on the next render()."""
+    def set_colors(self, colors: dict[str, str], selection_opacity: float = 0.3):
+        """Set chart colors (keys as in DEFAULT_CHART_COLORS) and the
+        selection fill's opacity (0..1). Takes effect on the next render()."""
         self.colors = {**DEFAULT_CHART_COLORS, **colors}
+        self.selection_opacity = min(max(selection_opacity, 0.0), 1.0)
         self.fig.set_facecolor(self.colors["background"])
         if self._span_selector is not None:
-            self._span_selector.set_props(facecolor=self.colors["selection"])
+            self._span_selector.set_props(**self._selection_props())
+
+    def _selection_props(self) -> dict:
+        """The selection marker: translucent fill, opaque edge."""
+        return dict(
+            facecolor=to_rgba(self.colors["selection"], self.selection_opacity),
+            edgecolor=self.colors["selection_edge"],
+            linewidth=1.0,
+        )
 
     # ---------- callbacks ----------
 
@@ -262,7 +263,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._on_span_select,
             "vertical",
             useblit=True,
-            props=dict(alpha=0.3, facecolor=self.colors["selection"]),
+            props=self._selection_props(),
         )
 
     def _on_span_select(self, ymin, ymax):

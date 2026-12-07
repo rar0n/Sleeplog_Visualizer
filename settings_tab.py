@@ -6,7 +6,12 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left).
   Time Zones:      Recording | Display (fixed order).
-  Chart:           Rows.
+  Chart:           Rows, Selection, Colors (chart color table).
+  GUI:             Colors (GUI color table), Disabled controls.
+  (A section per further themes.COLOR_TABLES entry once it has rows in use.)
+
+Everything but the Theme choice and the time zones is per theme (the
+theme's "look", settings_manager.BUILTIN_LOOK, colors included).
 
 Every change applies at once (MainWindow.apply_* methods) and only lives in
 memory until Save Settings. Load Settings re-reads the saved file, so it
@@ -17,7 +22,9 @@ sit below the scroll area, always visible.
 
 To add a setting: a widget in a block here, a field in AppSettings (a
 per-theme one in settings_manager.BUILTIN_LOOK), its handler (set the field,
-apply, self._changed()), and a line in sync_from_settings().
+apply, self._changed()), and a line in sync_from_settings(). A per-theme
+spin box made with _look_spin() needs only its handler. A color is a key in
+themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
 
@@ -30,10 +37,11 @@ from PySide6.QtWidgets import (
 )
 
 from chart_widget import MIN_ROW_HEIGHT_PX
+from color_settings import ColorTable
 from custom_widgets import SliderSpinBox, SpinSlider, spin_slider_inline
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section
-from themes import theme_names
+from themes import COLOR_TABLES, theme_names
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
@@ -185,8 +193,8 @@ class SettingsTab(QWidget):
         theme_row.addStretch(1)
         theme_layout.addLayout(theme_row)
         theme_layout.addWidget(italic_note(
-            "Each theme keeps its own look (chart row height, and colors later). "
-            "Time zones are shared."))
+            "Each theme keeps its own look: colors, chart row height, selection opacity "
+            "and disabled fade. Time zones are shared."))
         global_frame, _ = frame_with_flow(grid.block("Theme", theme_group, "third"))
         layout.addWidget(section("Global Settings", global_frame, space_above=False))
 
@@ -210,27 +218,55 @@ class SettingsTab(QWidget):
         self.display_block.changed.connect(self._on_time_zones)
 
         # ---- Chart ----
+        self.look_spins: dict[str, SliderSpinBox] = {}
+        self.color_tables: list[ColorTable] = []
         rows_group = QGroupBox("")
         rows_layout = QVBoxLayout(rows_group)
-        self.row_height_spin = SliderSpinBox()
-        self.row_height_spin.setRange(MIN_ROW_HEIGHT_PX, 100)
-        self.row_height_spin.setSuffix(" px")
-        self.row_height_spin.setValue(s.row_height_px)
-        self.row_height_spin.setToolTip(
+        self.row_height_spin = self._look_spin(
+            rows_layout, "row_height_px", "Row height (1 day/line)", MIN_ROW_HEIGHT_PX, 100, " px",
             "Height of one chart row at 1 day per line. Resizing the window changes how many "
-            "rows fit, not how tall they are. Per theme.")
-        self.row_height_slider = SpinSlider(self.row_height_spin)
-        row_label = QLabel("Row height (1 day/line)")
-        row_label.setToolTip(self.row_height_spin.toolTip())
-        row_line = QHBoxLayout()
-        row_line.addWidget(spin_slider_inline(row_label, self.row_height_spin, self.row_height_slider))
-        row_line.addStretch(1)
-        rows_layout.addLayout(row_line)
+            "rows fit, not how tall they are. Per theme.",
+            self._on_row_height)
         rows_layout.addWidget(italic_note(
             f"Rows get 1 px thinner for each extra day per line, down to {MIN_ROW_HEIGHT_PX} px."))
-        self.row_height_spin.valueChanged.connect(self._on_row_height)
-        chart_frame, _ = frame_with_flow(grid.block("Rows", rows_group, "half"))
+
+        selection_group = QGroupBox("")
+        selection_layout = QVBoxLayout(selection_group)
+        self._look_spin(
+            selection_layout, "selection_opacity_pct", "Selection opacity", 0, 100, "%",
+            "How opaque the selection marker's fill is over the chart (0% = only its edge). "
+            "Per theme.",
+            self._on_selection_opacity)
+        selection_layout.addWidget(italic_note(
+            "The selection's colors (edge and fill) are in the chart's color table."))
+
+        chart_frame, _ = frame_with_flow(
+            grid.block("Rows", rows_group, "half"),
+            grid.block("Selection", selection_group, "half"),
+            grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
+
+        # ---- GUI ----
+        disabled_group = QGroupBox("")
+        disabled_layout = QVBoxLayout(disabled_group)
+        self._look_spin(
+            disabled_layout, "disabled_fade_pct", "Disabled fade", 0, 100, "%",
+            "How far disabled buttons, fields, text and swatches fade toward the window "
+            "background (0% = not at all, 100% = invisible). Per theme.",
+            self._on_disabled_fade, live=False)
+        disabled_layout.addWidget(italic_note(
+            "Disabled controls use their normal colors, faded toward the window background."))
+        gui_frame, _ = frame_with_flow(
+            grid.block("Colors", self._color_block("GUI"), "half"),
+            grid.block("Disabled controls", disabled_group, "half"))
+        layout.addWidget(section("GUI", gui_frame))
+
+        # ---- further color tables (e.g. analysis plots), once in use ----
+        for title, rows in COLOR_TABLES.items():
+            if title in ("Chart", "GUI") or not any(r.in_use for r in rows):
+                continue
+            frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
+            layout.addWidget(section(title, frame))
 
         layout.addStretch(1)
         grid.apply(page)
@@ -250,7 +286,8 @@ class SettingsTab(QWidget):
         load_btn.clicked.connect(self.load_settings)
         reset_btn = QPushButton("Reload Defaults")
         reset_btn.setToolTip(
-            "Put the active theme's look (row height, colors) back to the shipped defaults. "
+            "Put the active theme's look (colors, row height, opacity, fade) back to the "
+            "shipped defaults. "
             "Time zones and other themes are left alone. Not saved until Save Settings.")
         reset_btn.clicked.connect(self.reload_defaults)
         for b in (save_btn, load_btn, reset_btn):
@@ -264,6 +301,38 @@ class SettingsTab(QWidget):
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setContentsMargins(12, 2, 12, 8)
         outer.addWidget(self.status_label)
+
+    # ---------- building helpers ----------
+
+    def _look_spin(self, layout, key: str, label: str, lo: int, hi: int, suffix: str,
+                   tooltip: str, handler, live: bool = True) -> SliderSpinBox:
+        """A per-theme look value (settings_manager.BUILTIN_LOOK `key`) as
+        label + spin box + slider on one line of `layout`. `handler(value)`
+        runs on every change; sync_from_settings() keeps it up to date."""
+        spin = SliderSpinBox()
+        spin.setRange(lo, hi)
+        spin.setSuffix(suffix)
+        spin.setValue(int(self.window.settings.look_value(key)))
+        spin.setToolTip(tooltip)
+        slider = SpinSlider(spin, live=live)
+        title = QLabel(label)
+        title.setToolTip(tooltip)
+        line = QHBoxLayout()
+        line.addWidget(spin_slider_inline(title, spin, slider))
+        line.addStretch(1)
+        layout.addLayout(line)
+        spin.valueChanged.connect(handler)
+        self.look_spins[key] = spin
+        return spin
+
+    def _color_block(self, title: str) -> QGroupBox:
+        """A block holding the color table COLOR_TABLES[title]."""
+        group = QGroupBox("")
+        group_layout = QVBoxLayout(group)
+        table = ColorTable(COLOR_TABLES[title], self.window.settings_color, self._on_color)
+        group_layout.addWidget(table)
+        self.color_tables.append(table)
+        return group
 
     # ---------- live changes ----------
 
@@ -284,6 +353,30 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self._changed()
 
+    def _on_selection_opacity(self, value: int):
+        self.window.settings.set_look_value("selection_opacity_pct", int(value))
+        self.window.apply_chart_colors()
+        self._changed()
+
+    def _on_disabled_fade(self, value: int):
+        self.window.settings.set_look_value("disabled_fade_pct", int(value))
+        self.window.apply_theme()
+        self._refresh_color_tables()
+        self._changed()
+
+    def _on_color(self, dotted: str, value: str):
+        self.window.settings.set_color(dotted, value)
+        if dotted.startswith("chart."):
+            self.window.apply_chart_colors()  # no need to restyle the GUI
+        else:
+            self.window.apply_theme()
+        self._refresh_color_tables()
+        self._changed()
+
+    def _refresh_color_tables(self):
+        for table in self.color_tables:
+            table.refresh()
+
     def _on_time_zones(self):
         s = self.window.settings
         s.set_recording_tz(self.recording_block.get_settings())
@@ -294,10 +387,13 @@ class SettingsTab(QWidget):
     # ---------- widgets <- settings ----------
 
     def _sync_look_widgets(self):
-        spin = self.row_height_spin
-        spin.blockSignals(True)
-        spin.setValue(self.window.settings.row_height_px)  # the slider follows (SliderSpinBox)
-        spin.blockSignals(False)
+        """Show the active theme's look: its spin boxes and color tables."""
+        s = self.window.settings
+        for key, spin in self.look_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(int(s.look_value(key)))  # the slider follows (SliderSpinBox)
+            spin.blockSignals(False)
+        self._refresh_color_tables()
 
     def sync_from_settings(self):
         """Show every value of window.settings, without triggering handlers."""
@@ -314,6 +410,8 @@ class SettingsTab(QWidget):
     # ---------- buttons ----------
 
     def save_settings(self):
+        # The window size is saved along, without a control of its own.
+        self.window.capture_window_size()
         try:
             self.window.settings.save()
         except OSError as e:
@@ -333,6 +431,8 @@ class SettingsTab(QWidget):
         self.window.settings = loaded
         self.sync_from_settings()
         self.window.apply_all()
+        self.window.apply_window_size()
+        self.window.show_as_saved()
         self.dirty = False
         source = SETTINGS_PATH.name if SETTINGS_PATH.exists() else "the defaults (no saved file yet)"
         self.status_label.setText(f"Settings loaded from {source}.")

@@ -1,13 +1,17 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.1  Per-theme color settings (color tables with swatches for GUI and chart),
+                selection opacity, disabled fade (disabled controls lerp toward the
+                window background), window size saved with Save Settings.
 - 2026.12.05.2  Save / Discard / Cancel on close with unsaved settings.
 - 2026.12.05.1  Settings tab as a grid page (sections, titled blocks side by side),
                 live-applied settings, Save / Load Settings / Reload Defaults,
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
 
 Planned
-- Per-theme color settings (color tables with swatches) in the Settings sections.
+- Color rows for trend line, prediction and analysis plots are pre-defined
+  (themes.COLOR_TABLES, in_use=False); they appear in Settings when those features land.
 - Sleep projections using different algorithms.
 - More ways to display the log.
 - PDF export; editing directly on the chart.

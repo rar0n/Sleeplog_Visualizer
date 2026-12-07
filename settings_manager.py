@@ -14,11 +14,16 @@ Files, both next to main.py (portable, no OS config folder):
 
 What is shared and what is per theme:
   - Shared by all themes: the theme choice, both time zones (functional
-    settings), and the working state below.
-  - Per theme (`themes[<name>]`): the "look" -- chart row height and the
-    color overrides ("chart.asleep": "#rrggbb", ...; see
-    themes.resolve_theme). Reload Defaults resets only the active theme's
-    look. Every new per-theme key goes into BUILTIN_LOOK.
+    settings), the window size, and the working state below.
+  - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
+    fade, selection opacity, trend line width, and the color overrides
+    ("chart.asleep": "#rrggbb", ...; see themes.py). Reload Defaults resets
+    only the active theme's look. Every new per-theme key goes into
+    BUILTIN_LOOK.
+
+Window size (window_width/height/maximized) has no Settings control: Save
+Settings stores the size the window has at that moment, and it is applied
+at start and by Load Settings. Reload Defaults leaves it alone (global).
 
 Working state, saved quietly (no Save Settings needed) and never together
 with unsaved Settings-tab edits (save_quiet only rewrites these keys in the
@@ -56,8 +61,19 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 
 # Per-theme "look" settings and their built-in values. Every per-theme key
 # lives here, so a theme missing from a file still gets a full set.
+#   row_height_px:        chart row height at 1 day per line
+#   disabled_fade_pct:    how far disabled controls fade toward the window
+#                         background (themes.apply_ui_theme)
+#   selection_opacity_pct: opacity of the chart's selection fill
+#   trend_line_width_px:  trend lines over the chart (feature coming; no
+#                         Settings control until then)
+#   colors:               color overrides {"group.key": "#rrggbb"} on top of
+#                         themes.BUILTIN_THEMES (see themes.py's checklist)
 BUILTIN_LOOK = {
     "row_height_px": 24,
+    "disabled_fade_pct": 50,
+    "selection_opacity_pct": 30,
+    "trend_line_width_px": 1.5,
     "colors": {},
 }
 
@@ -76,8 +92,14 @@ def _read_json(path: Path) -> dict | None:
 class AppSettings:
     # Global
     theme: str = "Dark"
-    # Per-theme look: {theme_name: {"row_height_px": 24, "colors": {...}}}
+    # Per-theme look: {theme_name: {"row_height_px": 24, "colors": {...}, ...}}
     themes: dict = field(default_factory=dict)
+
+    # Window size: global, no Settings control. Written by Save Settings
+    # (the size at that moment), applied at start and by Load Settings.
+    window_width: int = 1100
+    window_height: int = 800
+    window_maximized: bool = False
 
     # Sleepmeter FE import (working state)
     sm_use_bedtime: bool = False   # cycle start = bedtime instead of sleep time
@@ -117,9 +139,31 @@ class AppSettings:
     def row_height_px(self, value: int):
         self.look()["row_height_px"] = int(value)
 
+    def look_value(self, key: str):
+        """A per-theme look value (BUILTIN_LOOK key) of the active theme."""
+        return self.look()[key]
+
+    def set_look_value(self, key: str, value):
+        self.look()[key] = value
+
     def color_overrides(self) -> dict:
         """{theme_name: {"chart.asleep": "#rrggbb", ...}} for themes.resolve_theme."""
         return {name: look.get("colors") or {} for name, look in self.themes.items()}
+
+    def color(self, dotted: str) -> str:
+        """The active theme's color "group.key" (override, else built-in)."""
+        from themes import builtin_color
+        return self.look()["colors"].get(dotted) or builtin_color(self.theme, dotted) or "#000000"
+
+    def set_color(self, dotted: str, value: str):
+        """Set the active theme's color "group.key". A value equal to the
+        built-in one drops the override, so the file only holds changes."""
+        from themes import builtin_color
+        colors = self.look()["colors"]
+        if value.lower() == (builtin_color(self.theme, dotted) or "").lower():
+            colors.pop(dotted, None)
+        else:
+            colors[dotted] = value.lower()
 
     # ---------- time zones ----------
 

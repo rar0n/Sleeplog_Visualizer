@@ -30,6 +30,8 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox, QHBoxLayout, QLayout, QSizePolicy, QSlider, QSpinBox, QToolButton, QVBoxLayout,
 )
 
+from themes import disabled_fade
+
 
 
 
@@ -112,11 +114,6 @@ class SliderDoubleSpinBox(_SliderHost, QDoubleSpinBox):
     """QDoubleSpinBox that a SpinSlider can follow -- otherwise identical."""
 
 
-# How far a disabled slider's track is tinted toward the GUI background
-# (0 = untouched, 1 = invisible) -- see _FocusWheelSlider.paintEvent.
-_DISABLED_SLIDER_TRACK_TINT = 0.65
-
-
 class _FocusWheelSlider(QSlider):
     """Horizontal slider that only takes the mouse wheel while it has
     keyboard focus (click or Tab to it). The Settings tab is one long
@@ -125,8 +122,8 @@ class _FocusWheelSlider(QSlider):
     the wheel is handed on so the page scrolls instead.
 
     While disabled, its track is also tinted toward the GUI background
-    (_DISABLED_SLIDER_TRACK_TINT), so the whole slider reads as
-    disabled -- the style itself only dims the handle, and the end
+    by the theme's Disabled fade (themes.disabled_fade()), so the whole
+    slider reads as disabled -- the style itself only dims the handle, and the end
     buttons' arrows (SpinSlider) dim on their own."""
 
     def __init__(self, parent=None):
@@ -149,7 +146,7 @@ class _FocusWheelSlider(QSlider):
         painter.drawComplexControl(QStyle.CC_Slider, opt)
         groove = style.subControlRect(QStyle.CC_Slider, opt, QStyle.SC_SliderGroove, self)
         tint = QColor(self.palette().color(QPalette.Window))
-        tint.setAlphaF(_DISABLED_SLIDER_TRACK_TINT)
+        tint.setAlphaF(disabled_fade())
         painter.fillRect(groove, tint)
         painter.drawComplexControl(QStyle.CC_Slider, handle_only)
         painter.end()

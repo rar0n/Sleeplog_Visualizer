@@ -1,26 +1,45 @@
 """
-Application themes.
+Application themes: built-in colors per theme, the per-theme overrides the
+user sets in Settings, and applying the result (Qt palette, app stylesheet).
 
-A theme is a named set of colors in two groups:
+A theme is a named set of colors in groups:
 
-  - "ui":    colors for Qt's palette (window background, text, buttons, ...)
-  - "chart": colors for the actogram chart (bars, grid, text, ...)
+  - "ui":    the GUI (Qt palette roles, plus group borders and notes)
+  - "chart": the actogram chart (bars, grid, text, selection, trend line...)
+  - "plot":  analysis plots (histograms, scatter plots; coming)
 
-Built-in themes live in BUILTIN_THEMES; the theme list (and the Settings
-tab's Theme radio buttons) come from its keys, so adding a theme is adding
-one entry. Per-theme color overrides are stored in each theme's look in the
-settings (settings_manager: themes[<name>]["colors"] = {"chart.asleep":
-"#123456", ...}) and layered on top of the built-in values by
-`resolve_theme()`. Nothing edits those overrides yet; the structure is here
-so color settings can be added per theme later.
+A color is named "group.key" (e.g. "chart.asleep"). Built-in values live in
+BUILTIN_THEMES; the theme list (and the Settings tab's Theme radio buttons)
+come from its keys, so adding a theme is adding one entry. The user's
+per-theme overrides are stored in each theme's look in the settings
+(settings_manager: themes[<name>]["colors"] = {"chart.asleep": "#123456"})
+and layered on top by resolve_theme(). Reload Defaults puts back the shipped
+overrides of default_settings.json (usually none).
+
+Checklist for a new color key (otherwise it is missing in a theme, or never
+shows up in Settings):
+  1. a value in EVERY theme in BUILTIN_THEMES;
+  2. a row in COLOR_TABLES (label, Fg key, Bg key, tooltip), which builds the
+     Settings color tables; in_use=False hides it until its feature exists;
+  3. read it from MainWindow.theme where it is drawn, and make sure
+     MainWindow.apply_theme() repaints that place.
+Non-color look values (opacity, line width) are per-theme too, but live in
+settings_manager.BUILTIN_LOOK.
+
+Disabled controls: the palette's Disabled group is derived, not stored --
+each Fg/Bg color is faded toward the window background by the theme's
+"Disabled fade" (look["disabled_fade_pct"]), see apply_ui_theme().
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import dataclass
 
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
+
+from constants import NOTE_OBJECT_NAME
 
 DEFAULT_THEME = "Dark"
 
@@ -40,7 +59,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "tooltip_text": "#dcdcdc",
             "link": "#6ea8ff",
             "placeholder_text": "#808080",
-            "disabled_text": "#7a7a7a",
+            "note_text": "#909090",
+            "group_border": "#4a4a4a",
             "mid": "#444444",
             "dark": "#1a1a1a",
             "light": "#505050",
@@ -56,6 +76,16 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "text": "#969696",
             "crosshair": "#ffcc55",
             "selection": "#3060ff",
+            "selection_edge": "#6f90ff",
+            "trend_line": "#ff9a3c",
+            "prediction": "#3f6f4a",
+        },
+        "plot": {
+            "background": "#181818",
+            "text": "#969696",
+            "grid": "#464646",
+            "sleep": "#5b7fd6",
+            "wake": "#d6a75b",
         },
     },
     "Light": {
@@ -73,7 +103,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "tooltip_text": "#1e1e1e",
             "link": "#1a5fb4",
             "placeholder_text": "#8a8a8a",
-            "disabled_text": "#9a9a9a",
+            "note_text": "#707070",
+            "group_border": "#c4c4c4",
             "mid": "#b8b8b8",
             "dark": "#a0a0a0",
             "light": "#ffffff",
@@ -89,8 +120,87 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "text": "#404040",
             "crosshair": "#d07000",
             "selection": "#3060ff",
+            "selection_edge": "#1a3fbf",
+            "trend_line": "#d05a00",
+            "prediction": "#9fd0a8",
+        },
+        "plot": {
+            "background": "#ffffff",
+            "text": "#404040",
+            "grid": "#d8d8d8",
+            "sleep": "#3a5fb8",
+            "wake": "#c08020",
         },
     },
+}
+
+
+@dataclass(frozen=True)
+class ColorRow:
+    """One row of a Settings color table: an item with an Fg and/or a Bg
+    color ("group.key", or None for no swatch in that column)."""
+    label: str
+    fg: str | None
+    bg: str | None
+    tooltip: str
+    in_use: bool = True  # False: the feature isn't built yet; row hidden
+
+
+# Settings color tables: {table title: rows}. Each table is one block in
+# the Settings tab (see settings_tab.ColorTable).
+COLOR_TABLES: dict[str, list[ColorRow]] = {
+    "GUI": [
+        ColorRow("Window", "ui.window_text", "ui.window",
+                 "Text and background of the program window, labels and tabs."),
+        ColorRow("Fields / tables", "ui.text", "ui.base",
+                 "Text and background of input fields, lists and tables."),
+        ColorRow("Table (alternate rows)", None, "ui.alternate_base",
+                 "Background of every other row in tables that alternate row colors."),
+        ColorRow("Buttons", "ui.button_text", "ui.button",
+                 "Text and face of buttons, combo boxes and tabs. Disabled ones fade toward "
+                 "the window background (Disabled fade)."),
+        ColorRow("Highlight", "ui.highlighted_text", "ui.highlight",
+                 "Selected text, selected table rows and checked radio buttons."),
+        ColorRow("Tooltips", "ui.tooltip_text", "ui.tooltip_base",
+                 "Text and background of tooltips."),
+        ColorRow("Notes", "ui.note_text", None,
+                 "The italic explanations under blocks, like this table's own."),
+        ColorRow("Group border", "ui.group_border", None,
+                 "The frame around sections and blocks."),
+        ColorRow("Placeholder text", "ui.placeholder_text", None,
+                 "Hint text shown in empty input fields."),
+        ColorRow("Link", "ui.link", None, "Links in text."),
+        ColorRow("Bevel (light)", None, "ui.light", "Light edge of 3D-looking frames."),
+        ColorRow("Bevel (mid)", None, "ui.mid", "Middle shade of 3D-looking frames and lines."),
+        ColorRow("Bevel (dark)", None, "ui.dark", "Dark edge (shadow) of 3D-looking frames."),
+    ],
+    "Chart": [
+        ColorRow("Chart area", "chart.text", "chart.background",
+                 "Dates, hour labels, title, and the chart's background."),
+        ColorRow("Asleep", None, "chart.asleep", "Blocks where you were asleep."),
+        ColorRow("Awake", None, "chart.awake", "Blocks where you were awake."),
+        ColorRow("Unlogged", None, "chart.unlogged", "Time before or between logged entries."),
+        ColorRow("Grid (major)", "chart.grid_major", None, "Day borders and the chart frame."),
+        ColorRow("Grid (minor)", "chart.grid_minor", None, "The 6-hour lines."),
+        ColorRow("DST label", "chart.dst_label", None,
+                 "The \"DST\" mark where a block spans a daylight saving change."),
+        ColorRow("Crosshair", "chart.crosshair", None, "The hover line and its time label."),
+        ColorRow("Selection", "chart.selection_edge", "chart.selection",
+                 "Selection marker: edge (Fg) and fill (Bg). The fill's translucency is "
+                 "the Selection opacity setting."),
+        ColorRow("Trend line", "chart.trend_line", None, "Trend lines drawn over the chart.",
+                 in_use=False),
+        ColorRow("Prediction", None, "chart.prediction", "Predicted sleep blocks.",
+                 in_use=False),
+    ],
+    "Analysis plots": [
+        ColorRow("Plot area", "plot.text", "plot.background",
+                 "Labels and background of analysis plots.", in_use=False),
+        ColorRow("Plot grid", "plot.grid", None, "Grid lines and frame of analysis plots.",
+                 in_use=False),
+        ColorRow("Sleep", None, "plot.sleep", "Bars and points for sleep.", in_use=False),
+        ColorRow("Wake", None, "plot.wake", "Bars and points for wake.", in_use=False),
+    ],
 }
 
 
@@ -98,15 +208,33 @@ def theme_names() -> list[str]:
     return list(BUILTIN_THEMES.keys())
 
 
+def builtin_color(name: str, dotted: str) -> str | None:
+    group, _, key = dotted.partition(".")
+    theme = BUILTIN_THEMES.get(name) or BUILTIN_THEMES[DEFAULT_THEME]
+    return theme.get(group, {}).get(key)
+
+
 def resolve_theme(name: str, overrides: dict[str, dict[str, str]] | None = None) -> dict[str, dict[str, str]]:
     """Return the built-in theme `name` (falling back to the default) with
-    any per-theme overrides ("group.key": "#rrggbb") applied."""
+    any per-theme overrides ("group.key": "#rrggbb") applied. Unknown keys
+    (e.g. from an older settings file) are ignored."""
     theme = deepcopy(BUILTIN_THEMES.get(name) or BUILTIN_THEMES[DEFAULT_THEME])
     for dotted, value in ((overrides or {}).get(name) or {}).items():
         group, _, key = dotted.partition(".")
-        if group in theme and key in theme[group]:
+        if group in theme and key in theme[group] and QColor(value).isValid():
             theme[group][key] = value
     return theme
+
+
+def fade(color: str | QColor, toward: str | QColor, amount: float) -> QColor:
+    """Linear blend of `color` toward `toward` (0 = unchanged, 1 = `toward`)."""
+    a, b = QColor(color), QColor(toward)
+    t = min(max(amount, 0.0), 1.0)
+    return QColor(
+        round(a.red() + (b.red() - a.red()) * t),
+        round(a.green() + (b.green() - a.green()) * t),
+        round(a.blue() + (b.blue() - a.blue()) * t),
+    )
 
 
 _ROLE_MAP = {
@@ -128,17 +256,47 @@ _ROLE_MAP = {
     "light": QPalette.Light,
 }
 
+# Roles faded toward the window background when disabled. Window itself
+# (the target) and the bevel shades stay as they are.
+_DISABLED_FADED = (
+    QPalette.WindowText, QPalette.Text, QPalette.ButtonText, QPalette.Button,
+    QPalette.Base, QPalette.AlternateBase, QPalette.Highlight,
+    QPalette.HighlightedText, QPalette.PlaceholderText, QPalette.Link,
+)
 
-def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]]):
-    """Apply the theme's UI colors to the whole application. Expects the
-    Fusion style (set once in main.py), which honours QPalette fully on every
-    platform; native styles, the Windows ones especially, ignore parts of it."""
+# The current disabled fade (0..1), for widgets that paint their own
+# disabled look (custom_widgets' sliders, the color swatches).
+_disabled_fade = 0.5
+
+
+def disabled_fade() -> float:
+    return _disabled_fade
+
+
+def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled_fade_pct: int = 50):
+    """Apply the theme's GUI colors to the whole application: the palette
+    (with a Disabled group faded `disabled_fade_pct` % toward the window
+    background) and a small app stylesheet for group borders and notes.
+    Expects the Fusion style (set once in main.py), which honours QPalette
+    fully on every platform; native styles, the Windows ones especially,
+    ignore parts of it."""
+    global _disabled_fade
+    _disabled_fade = min(max(disabled_fade_pct, 0), 100) / 100.0
     ui = theme["ui"]
     pal = QPalette()
     for key, role in _ROLE_MAP.items():
         if key in ui:
             pal.setColor(QPalette.All, role, QColor(ui[key]))
-    disabled = QColor(ui.get("disabled_text", ui["text"]))
-    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
-        pal.setColor(QPalette.Disabled, role, disabled)
+    window = ui["window"]
+    for role in _DISABLED_FADED:
+        pal.setColor(QPalette.Disabled, role, fade(pal.color(QPalette.Active, role), window, _disabled_fade))
     app.setPalette(pal)
+    # Group frames and italic notes (settings_page.italic_note sets the
+    # object name). In the app stylesheet, so a theme change restyles
+    # every one at once.
+    app.setStyleSheet(
+        f"QGroupBox {{ border: 1px solid {ui['group_border']}; border-radius: 4px; "
+        f"margin-top: 0px; padding-top: 2px; }}\n"
+        f"QLabel#{NOTE_OBJECT_NAME} {{ color: {ui['note_text']}; font-style: italic; }}\n"
+        f"QLabel#{NOTE_OBJECT_NAME}:disabled {{ color: {fade(ui['note_text'], window, _disabled_fade).name()}; }}\n"
+    )

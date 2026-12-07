@@ -24,9 +24,11 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle(WINDOW_TITLE)
         self.setMinimumWidth(800)
-        self.resize(1100, 800)
 
         self.settings = settings or AppSettings.load()
+        self.apply_window_size()
+        # The active theme, resolved (built-in colors + overrides); see apply_theme().
+        self.theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
         self.recording_tz = self.settings.recording_tz()
         self.display_tz = self.settings.display_tz()
         self.selected_range: tuple[datetime, datetime] | None = None
@@ -57,9 +59,50 @@ class MainWindow(QMainWindow):
     # ---------- applying settings ----------
 
     def apply_theme(self):
-        theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
-        apply_ui_theme(QApplication.instance(), theme)
-        self.chart_tab.canvas.set_colors(theme["chart"])
+        """Apply the active theme's colors and look everywhere. Anything
+        drawn with theme colors (MainWindow.theme) repaints from here."""
+        s = self.settings
+        self.theme = resolve_theme(s.theme, s.color_overrides())
+        apply_ui_theme(QApplication.instance(), self.theme, int(s.look_value("disabled_fade_pct")))
+        self.apply_chart_colors()
+
+    def apply_chart_colors(self):
+        """Only the chart's colors and selection opacity (no GUI restyle)."""
+        s = self.settings
+        self.theme = resolve_theme(s.theme, s.color_overrides())
+        self.chart_tab.canvas.set_colors(
+            self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0)
+        self.chart_tab.refresh()
+
+    def settings_color(self, dotted: str) -> str:
+        """The active theme's color "group.key" (for the Settings swatches)."""
+        return self.settings.color(dotted)
+
+    def apply_window_size(self):
+        """Size the window as saved (clamped to the screen); maximized is
+        applied by show_as_saved()."""
+        s = self.settings
+        width, height = int(s.window_width), int(s.window_height)
+        screen = self.screen() or QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            width, height = min(width, avail.width()), min(height, avail.height())
+        self.resize(max(width, self.minimumWidth()), max(height, 400))
+
+    def show_as_saved(self):
+        if self.settings.window_maximized:
+            self.showMaximized()
+        else:
+            self.showNormal()
+
+    def capture_window_size(self):
+        """Store the window's size in the settings (Save Settings). When
+        maximized, the normal size is kept for un-maximizing next time."""
+        s = self.settings
+        s.window_maximized = self.isMaximized()
+        size = self.normalGeometry().size() if s.window_maximized else self.size()
+        if size.isValid() and size.width() > 0:
+            s.window_width, s.window_height = size.width(), size.height()
 
     def apply_time_zones(self):
         self.recording_tz = self.settings.recording_tz()
