@@ -14,7 +14,8 @@ Files, both next to main.py (portable, no OS config folder):
 
 What is shared and what is per theme:
   - Shared by all themes: the theme choice, both time zones and the
-    analysis options (Ignore naps, nap limit, plot grid size) (functional settings), the
+    analysis options (Ignore naps, nap limit, plot grid size), the crosshair
+    label's local-time option (functional settings), the
     window size, and the working state below.
   - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
     fade, selection opacity, trend line width, and the color overrides
@@ -117,6 +118,9 @@ class AppSettings:
     # and are left out of the main-sleep stats when ignore_naps is on.
     ignore_naps: bool = True
     nap_max_minutes: int = 120
+    # Crosshair label (global): show the local (Sleep logged zone) clock
+    # time, DST included, instead of the chart axis time.
+    crosshair_local_time: bool = False
     # Analysis tab plot grid (global): rows x columns, 1..8 each.
     analysis_grid_rows: int = 1
     analysis_grid_cols: int = 1

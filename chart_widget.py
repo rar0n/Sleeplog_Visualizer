@@ -12,8 +12,8 @@ Layout, matching the original Processing app:
     the Display zone, by default a fixed UTC+1 with no DST, so blocks keep
     their true length): a faint tint over the parts of rows where local
     time is summer time, and at each change a dashed marker with "+1h" /
-    "-1h". The crosshair label shows the axis time and, when it differs,
-    the local clock time.
+    "-1h". The crosshair label shows the axis time, or with the "Crosshair
+    label: local clock time" option the local time (DST included).
 
 Row sizing:
   - Row height is a fixed PIXEL amount (from Settings), not a fraction of
@@ -224,6 +224,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._local_tz: TimezoneSettings | None = None
         self.label_opacity = 0.8
         self.dst_tint_opacity = 0.12
+        # Crosshair label: local clock time instead of the axis time.
+        self.show_local_time = False
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -396,21 +398,19 @@ class ActogramCanvas(FigureCanvasQTAgg):
         return f"UTC{sign}{h}" + (f":{m:02d}" if m else "") + (" DST" if tz.is_dst(t) else "")
 
     def _crosshair_label(self, t: datetime) -> str:
-        """Axis time with the display zone's offset; then, if the local
-        (Sleep logged) clock differs at that moment, the local time too."""
-        text = f"{t:%Y-%m-%d %H:%M}"
+        """The hovered time with its UTC offset: the chart axis time, or with
+        show_local_time the local (Sleep logged zone) clock time, DST
+        included."""
         disp, local = self._display_tz, self._local_tz
         if disp is None:
-            return text
+            return f"{t:%Y-%m-%d %H:%M}"
         try:
-            text += " " + self._offset_text(disp, t)
-            if local is not None:
+            if self.show_local_time and local is not None:
                 lt = local.from_utc(disp.to_utc(t))
-                if lt != t:
-                    text += f"  \u00b7  local {lt:%H:%M} {self._offset_text(local, lt)}"
+                return f"{lt:%Y-%m-%d %H:%M} {self._offset_text(local, lt)} (local)"
+            return f"{t:%Y-%m-%d %H:%M} {self._offset_text(disp, t)}"
         except Exception:  # an odd zone setting must not break hovering
-            pass
-        return text
+            return f"{t:%Y-%m-%d %H:%M}"
 
     def _local_dst(self, start: datetime, end: datetime):
         """For the display-time span start..end: the sub-spans where the

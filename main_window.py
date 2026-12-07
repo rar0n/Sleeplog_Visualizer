@@ -92,6 +92,7 @@ class MainWindow(QMainWindow):
         """Only the chart's colors and selection opacity (no GUI restyle)."""
         s = self.settings
         self.theme = resolve_theme(s.theme, s.color_overrides())
+        self.chart_tab.canvas.show_local_time = bool(s.crosshair_local_time)
         self.chart_tab.canvas.set_colors(
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,

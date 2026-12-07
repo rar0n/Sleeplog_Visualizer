@@ -25,6 +25,7 @@
   "window_maximized": false,
   "sm_use_bedtime": false,
   "sm_include_notes": true,
+  "crosshair_local_time": false,
   "ignore_naps": true,
   "nap_max_minutes": 120,
   "analysis_grid_rows": 1,

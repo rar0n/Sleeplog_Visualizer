@@ -248,6 +248,15 @@ class SettingsTab(QWidget):
             "How opaque the background behind the crosshair's time label is (0% = no "
             "background). Per theme.",
             self._on_selection_opacity)
+        self.crosshair_local_check = QCheckBox("Crosshair label: local clock time")
+        self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
+        self.crosshair_local_check.setToolTip(
+            "On: the label shows the hovered moment as the local clock read it (the Sleep "
+            "logged zone, summer time included), so in summer it is an hour off the chart's "
+            "hour axis. Off: it shows the chart's own clock, matching the axis. Shared by "
+            "all themes.")
+        self.crosshair_local_check.toggled.connect(self._on_crosshair_local)
+        crosshair_layout.addWidget(self.crosshair_local_check)
         crosshair_layout.addWidget(italic_note(
             "The label's text and background colors are in the chart's color table."))
 
@@ -260,8 +269,7 @@ class SettingsTab(QWidget):
             self._on_selection_opacity)
         dst_layout.addWidget(italic_note(
             "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "
-            "show where local time is on summer time. The crosshair label shows local time "
-            "when it differs."))
+            "show where local time is on summer time."))
 
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
@@ -464,6 +472,11 @@ class SettingsTab(QWidget):
         self._refresh_color_tables()
         self._changed()
 
+    def _on_crosshair_local(self, checked: bool):
+        self.window.settings.crosshair_local_time = bool(checked)
+        self.window.chart_tab.canvas.show_local_time = bool(checked)
+        self._changed()
+
     def _sync_nap_enabled(self):
         on = self.ignore_naps_check.isChecked()
         self.nap_spin.setEnabled(on)  # its slider follows
@@ -516,6 +529,10 @@ class SettingsTab(QWidget):
             radio.blockSignals(False)
         self.recording_block.set_settings(s.recording_tz())
         self.display_block.set_settings(s.display_tz())
+        self.crosshair_local_check.blockSignals(True)
+        self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
+        self.crosshair_local_check.blockSignals(False)
+        self.window.chart_tab.canvas.show_local_time = bool(s.crosshair_local_time)
         self.ignore_naps_check.blockSignals(True)
         self.ignore_naps_check.setChecked(bool(s.ignore_naps))
         self.ignore_naps_check.blockSignals(False)
