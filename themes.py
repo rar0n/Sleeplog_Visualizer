@@ -53,6 +53,12 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "text": "#dcdcdc",
             "button": "#353535",
             "button_text": "#dcdcdc",
+            "save_button": "#353535",
+            "save_button_text": "#dcdcdc",
+            "load_button": "#353535",
+            "load_button_text": "#dcdcdc",
+            "defaults_button": "#353535",
+            "defaults_button_text": "#dcdcdc",
             "highlight": "#3d6fb4",
             "highlighted_text": "#ffffff",
             "tooltip_base": "#353535",
@@ -113,6 +119,12 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "text": "#1e1e1e",
             "button": "#e4e4e4",
             "button_text": "#1e1e1e",
+            "save_button": "#e4e4e4",
+            "save_button_text": "#1e1e1e",
+            "load_button": "#e4e4e4",
+            "load_button_text": "#1e1e1e",
+            "defaults_button": "#e4e4e4",
+            "defaults_button_text": "#1e1e1e",
             "highlight": "#3d7bd9",
             "highlighted_text": "#ffffff",
             "tooltip_base": "#ffffdc",
@@ -181,6 +193,17 @@ class ColorRow:
 # Settings color tables: {table title: rows}. Each table is one block in
 # the Settings tab (see settings_tab.ColorTable).
 COLOR_TABLES: dict[str, list[ColorRow]] = {
+    "Buttons": [
+        ColorRow("Buttons (general)", "ui.button_text", "ui.button",
+                 "Text and face of buttons, combo boxes and tabs. Disabled ones fade toward "
+                 "the window background (Disabled fade)."),
+        ColorRow("Save Settings", "ui.save_button_text", "ui.save_button",
+                 "Text and face of the Settings tab's Save Settings button."),
+        ColorRow("Load Settings", "ui.load_button_text", "ui.load_button",
+                 "Text and face of the Settings tab's Load Settings button."),
+        ColorRow("Reload Defaults", "ui.defaults_button_text", "ui.defaults_button",
+                 "Text and face of the Settings tab's Reload Defaults button."),
+    ],
     "GUI": [
         ColorRow("Window", "ui.window_text", "ui.window",
                  "Text and background of the program window, labels and tabs."),
@@ -193,9 +216,6 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Scrollbar marker", "ui.scrollbar_marker", None,
                  "The ticks in the chart's and the Sleep table's scrollbars that mark the "
                  "selected rows."),
-        ColorRow("Buttons", "ui.button_text", "ui.button",
-                 "Text and face of buttons, combo boxes and tabs. Disabled ones fade toward "
-                 "the window background (Disabled fade)."),
         ColorRow("Highlight", "ui.highlighted_text", "ui.highlight",
                  "Selected text, selected table rows and checked radio buttons."),
         ColorRow("Tooltips", "ui.tooltip_text", "ui.tooltip_base",
@@ -367,3 +387,17 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
         f"QLabel#{NOTE_OBJECT_NAME} {{ color: {ui['note_text']}; font-style: italic; }}\n"
         f"QLabel#{NOTE_OBJECT_NAME}:disabled {{ color: {fade(ui['note_text'], window, _disabled_fade).name()}; }}\n"
     )
+
+
+def button_palette(ui: dict[str, str], fg_key: str, bg_key: str) -> QPalette:
+    """The app palette with the Button / ButtonText roles taken from
+    ui[bg_key] / ui[fg_key] (disabled: faded like everything else), for a
+    button with colors of its own."""
+    pal = QPalette(QApplication.instance().palette())
+    window = ui["window"]
+    for role, key in ((QPalette.Button, bg_key), (QPalette.ButtonText, fg_key)):
+        color = QColor(ui[key])
+        pal.setColor(QPalette.Active, role, color)
+        pal.setColor(QPalette.Inactive, role, color)
+        pal.setColor(QPalette.Disabled, role, fade(color, window, _disabled_fade))
+    return pal

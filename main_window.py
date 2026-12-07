@@ -84,6 +84,8 @@ class MainWindow(QMainWindow):
         apply_ui_theme(QApplication.instance(), self.theme, int(s.look_value("disabled_fade_pct")))
         self.apply_chart_colors()
         self.apply_plot_colors()
+        if hasattr(self, "settings_tab"):
+            self.settings_tab.apply_button_colors()
 
     def apply_scrollbars(self):
         """The chart's and Sleep table's marker scrollbars: theme colors,

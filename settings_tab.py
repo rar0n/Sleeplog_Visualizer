@@ -47,7 +47,7 @@ from custom_widgets import (
 )
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section
-from themes import COLOR_TABLES, theme_names
+from themes import COLOR_TABLES, button_palette, theme_names
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
@@ -296,6 +296,7 @@ class SettingsTab(QWidget):
 
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
+            grid.block("Button colors", self._color_block("Buttons"), "half"),
             grid.block("Disabled controls", disabled_group, "half"),
             grid.block("Scrollbars", sb_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
@@ -643,7 +644,7 @@ class SettingsTab(QWidget):
 
         # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
-            if title in ("Chart", "GUI", "Plots") or not any(r.in_use for r in rows):
+            if title in ("Chart", "GUI", "Buttons", "Plots") or not any(r.in_use for r in rows):
                 continue
             frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
             layout.addWidget(section(title, frame))
@@ -672,6 +673,10 @@ class SettingsTab(QWidget):
         reset_btn.clicked.connect(self.reload_defaults)
         for b in (save_btn, load_btn, reset_btn):
             bar.addWidget(b)
+        # Own colors (GUI -> Button colors), see apply_button_colors().
+        self._colored_buttons = ((save_btn, "save_button"), (load_btn, "load_button"),
+                                 (reset_btn, "defaults_button"))
+        self.apply_button_colors()
         # True while there are changes not written by Save Settings (asked
         # about on close, see MainWindow.closeEvent).
         self.dirty = False
@@ -681,6 +686,12 @@ class SettingsTab(QWidget):
         self.status_label.setContentsMargins(10, 0, 0, 0)
         bar.addWidget(self.status_label, stretch=1)
         outer.addLayout(bar)
+
+    def apply_button_colors(self):
+        """Save / Load / Reload Defaults in their own theme colors."""
+        ui = self.window.theme["ui"]
+        for button, key in getattr(self, "_colored_buttons", ()):
+            button.setPalette(button_palette(ui, key + "_text", key))
 
     # ---------- building helpers ----------
 

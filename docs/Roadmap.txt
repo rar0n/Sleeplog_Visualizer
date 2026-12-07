@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.29 Settings → GUI → Button colors: general buttons + Save / Load / Reload Defaults.
 - 2026.12.07.28 Scrollbar marker color; color picker opens with the current color in focus.
 - 2026.12.07.27 Multi-range selection (chart Ctrl+drag, Sleep table rows, Select in chart from
                 any plot); scrollbar selection markers from DirComp + 4 Scrollbars settings.
