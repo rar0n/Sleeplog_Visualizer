@@ -223,3 +223,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Settings → Chart → Normalized (Non-24) chart** (shared by all themes):
   - **Hour ticks**: *Mars-style* (default): each day split into 24 stretched/compressed hours, ticks at 00/06/12/18. *Non-24 wrap-around*: the same quarter-day ticks, labelled with the real time since the day's start (clock-style, seconds dropped): a 24:39:36 day shows 00, 06:09, 12:19, 18:29, then 00 at each day boundary, and the right edge shows the day length (24:39). (Changed in 2026.12.07.20; .19 put ticks every 6 real hours.)
   - **Days start at the start of the log** (default: 00:00, Display zone, on the log's first day) or **Days anchored to 00:00 on** a date: days run from that date in steps of the day length, backwards too, so the first row is the last day start at or before the log's first day.
+
+## Non-24 time in the crosshair label (2026.12.07.21)
+- With **Normalize to day length** on, the crosshair label shows the Non-24 time after the normal time, on the same background: hours since the hovered day's start, real hours with *Non-24 wrap-around* ticks (can pass 24) or stretched to 24 with *Mars-style*. Off: the label is as before.
+- Its color: **Crosshair label (Non-24)** (Fg) in the Chart colors table, per theme. The label is now one box (matplotlib offsetbox) holding both parts.

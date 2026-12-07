@@ -78,6 +78,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "crosshair": "#ffcc55",
             "crosshair_label_text": "#ffcc55",
             "crosshair_label_bg": "#000000",
+            "crosshair_label_n24": "#7fd4ff",
             "selection": "#3060ff",
             "selection_edge": "#6f90ff",
             "trend_line": "#ff9a3c",
@@ -132,6 +133,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "crosshair": "#d07000",
             "crosshair_label_text": "#8a4a00",
             "crosshair_label_bg": "#ffffff",
+            "crosshair_label_n24": "#00608a",
             "selection": "#3060ff",
             "selection_edge": "#1a3fbf",
             "trend_line": "#d05a00",
@@ -212,6 +214,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Crosshair label", "chart.crosshair_label_text", "chart.crosshair_label_bg",
                  "The time label above the hover line: text (Fg) and background (Bg). The "
                  "background's translucency is the Crosshair label opacity setting."),
+        ColorRow("Crosshair label (Non-24)", "chart.crosshair_label_n24", None,
+                 "The Non-24 time in the crosshair label, shown on the normalized chart "
+                 "(hours since the hovered day's start). It shares the label's background."),
         ColorRow("Selection", "chart.selection_edge", "chart.selection",
                  "Selection marker: edge (Fg) and fill (Bg). The fill's translucency is "
                  "the Selection opacity setting."),

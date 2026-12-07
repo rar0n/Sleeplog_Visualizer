@@ -58,6 +58,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.collections import PolyCollection
+from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
 from PySide6.QtCore import Qt as _Qt
 
 from analysis import fmt_hms
@@ -304,7 +305,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
         # Blitted crosshair artists (created fresh after each full render).
         self._crosshair_line = None
-        self._crosshair_text = None
+        self._crosshair_text = None  # TextArea: the time (and UTC offset)
+        self._crosshair_n24 = None   # TextArea: the Non-24 time (normalized chart)
+        self._crosshair_box = None   # AnnotationBbox holding both, on one background
+        self._day_len = 24.0
+        self._tick_style = "mars"
         self._bg = None
 
         self.mpl_connect("motion_notify_event", self._on_motion)
@@ -448,12 +453,24 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_line.set_visible(True)
         # Keep the label inside the chart near its left/right ends.
         frac = event.xdata / max(self._last_total_hours, 1e-9)
-        self._crosshair_text.set_horizontalalignment(
-            "left" if frac < 0.08 else ("right" if frac > 0.92 else "center"))
-        self._crosshair_text.set_position((event.xdata, -0.8))
+        box = self._crosshair_box
+        box.box_alignment = (0.0 if frac < 0.08 else (1.0 if frac > 0.92 else 0.5), 0.0)
+        box.xy = box.xybox = (event.xdata, -0.8)
         self._crosshair_text.set_text(self._crosshair_label(target))
-        self._crosshair_text.set_visible(True)
+        if self._crosshair_n24 is not None:
+            self._crosshair_n24.set_text(self._n24_label(event.xdata))
+        box.set_visible(True)
         self._blit_overlays()
+
+    def _n24_label(self, x: float) -> str:
+        """Non-24 time at chart x: hours since that day's start, as real
+        hours ("wrap" ticks; can pass 24) or stretched to 24 ("mars")."""
+        day_len = self._day_len
+        h = (min(max(x, 0.0), self._last_total_hours) % day_len) if day_len > 0 else 0.0
+        if self._tick_style != "wrap":
+            h = h * 24.0 / day_len
+        minutes = int(math.floor(h * 60 + 1e-6))
+        return f"Non-24 {minutes // 60:02d}:{minutes % 60:02d}"
 
     @staticmethod
     def _offset_text(tz: TimezoneSettings, t: datetime) -> str:
@@ -514,7 +531,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         if not self._crosshair_line.get_visible():
             return
         self._crosshair_line.set_visible(False)
-        self._crosshair_text.set_visible(False)
+        self._crosshair_box.set_visible(False)
         self._blit_overlays()
 
     def _selection_rects(self) -> list[list[tuple[float, float]]]:
@@ -549,7 +566,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self.ax.draw_artist(self._selection_artist)
         if self._crosshair_line is not None and self._crosshair_line.get_visible():
             self.ax.draw_artist(self._crosshair_line)
-            self.ax.draw_artist(self._crosshair_text)
+            self.ax.draw_artist(self._crosshair_box)
         self.blit(self.fig.bbox)
 
     def _on_click(self, event):
@@ -695,11 +712,24 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # them out of this normal draw so the background snapshot below is
         # clean, then we blit them in on top for cheap hover updates.
         self._crosshair_line = ax.axvline(0, color=c["crosshair"], linewidth=1, animated=True, visible=False)
-        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair_label_text"], fontsize=fs(8),
-                                        ha="center", va="bottom", animated=True, visible=False, clip_on=False)
-        self._crosshair_text.set_bbox(dict(
-            boxstyle="round,pad=0.3", edgecolor="none",
-            facecolor=to_rgba(c["crosshair_label_bg"], self.label_opacity)))
+        # The label: time (+ offset), and on the normalized chart the Non-24
+        # time in its own color, side by side on one background box.
+        self._day_len, self._tick_style = day_len, config.tick_style
+        self._crosshair_text = TextArea(
+            "", textprops=dict(color=c["crosshair_label_text"], fontsize=fs(8)))
+        parts = [self._crosshair_text]
+        self._crosshair_n24 = None
+        if normalized:
+            self._crosshair_n24 = TextArea(
+                "", textprops=dict(color=c["crosshair_label_n24"], fontsize=fs(8)))
+            parts.append(self._crosshair_n24)
+        packer = HPacker(children=parts, sep=fs(6), pad=0, align="baseline")
+        self._crosshair_box = AnnotationBbox(
+            packer, (0, -0.8), xycoords="data", box_alignment=(0.5, 0.0), frameon=True,
+            pad=0.3, annotation_clip=False, animated=True, visible=False,
+            bboxprops=dict(boxstyle="round", edgecolor="none",
+                           facecolor=to_rgba(c["crosshair_label_bg"], self.label_opacity)))
+        ax.add_artist(self._crosshair_box)
 
         self._selection_artist = PolyCollection([], animated=True, **self._selection_props())
         ax.add_collection(self._selection_artist, autolim=False)
