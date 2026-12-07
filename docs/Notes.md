@@ -199,3 +199,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Histograms: hover a bar** to see its bin and counts (with share of all) in a box at the top center. In *Side by side* mode it describes the half-bar you are on; overlapped bars show both.
 - **Click a bar** to select its bin (linked plots get it too, with Link x axes). The selection's box (top right, left of the legend, which now always sits top right on histograms) shows the selected range and counts, for drag selections too. A second click on a selected bar zooms to it. If the hover box would cover the selection box, it moves to the top left.
 - **Settings → Analysis → Histograms → Bar info opacity** (per theme, 80%), and the **Bar info** Fg/Bg row in the Analysis colors table.
+
+## Hover tint, split info box colors (2026.12.07.15)
+- The bar under the pointer is tinted toward the **Hover** color (Analysis colors table) by **Settings → Analysis → Histograms → Hover tint** (per theme, 40%; 0% turns it off). In *Side by side* mode only the hovered half-bar; overlapped, both bars of the bin.
+- The single "Bar info" color row is split into **Hover info** (top center box) and **Selection info** (top right box), each with Fg/Bg; **Bar info opacity** still sets both backgrounds.

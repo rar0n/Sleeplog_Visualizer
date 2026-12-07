@@ -79,6 +79,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #                         shorter bar of each bin in front) or "side" (side by side)
 #   hist_front_opacity_pct: opacity of the front bar when overlapped
 #   bar_info_opacity_pct: opacity of the histograms' bar info boxes
+#   hover_tint_pct:       how far hovered histogram bars blend toward plot.hover
 #   scatter_size, scatter_opacity_pct: scatter plot points (size in points^2)
 #   trend_line_width_px:  trend lines over the chart (feature coming; no
 #                         Settings control until then)
@@ -98,6 +99,7 @@ BUILTIN_LOOK = {
     "hist_overlap": "front",
     "hist_front_opacity_pct": 100,
     "bar_info_opacity_pct": 80,
+    "hover_tint_pct": 40,
     "scatter_size": 12,
     "scatter_opacity_pct": 70,
     "trend_line_width_px": 1.5,

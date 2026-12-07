@@ -91,8 +91,11 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "wake": "#d6a75b",
             "ma_sleep": "#c9d6f5",
             "ma_wake": "#f5e2bd",
-            "bar_info_text": "#e6e6e6",
-            "bar_info_bg": "#000000",
+            "hover": "#ffffff",
+            "hover_info_text": "#e6e6e6",
+            "hover_info_bg": "#000000",
+            "sel_info_text": "#c9d6f5",
+            "sel_info_bg": "#000000",
         },
     },
     "Light": {
@@ -142,8 +145,11 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "wake": "#c08020",
             "ma_sleep": "#132a66",
             "ma_wake": "#6a4208",
-            "bar_info_text": "#1e1e1e",
-            "bar_info_bg": "#ffffff",
+            "hover": "#000000",
+            "hover_info_text": "#1e1e1e",
+            "hover_info_bg": "#ffffff",
+            "sel_info_text": "#1a3f9f",
+            "sel_info_bg": "#ffffff",
         },
     },
 }
@@ -224,10 +230,17 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "The moving average line through the sleep points of Length over dates."),
         ColorRow("Moving average (wake)", "plot.ma_wake", None,
                  "The moving average line through the wake points of Length over dates."),
-        ColorRow("Bar info", "plot.bar_info_text", "plot.bar_info_bg",
-                 "The info boxes in histograms (the hovered bar, top center; the selected "
-                 "bars, top right): text (Fg) and background (Bg). The background's "
-                 "translucency is the Bar info opacity setting."),
+        ColorRow("Hover", None, "plot.hover",
+                 "Histogram bars under the pointer are tinted toward this color, by the "
+                 "Hover tint setting."),
+        ColorRow("Hover info", "plot.hover_info_text", "plot.hover_info_bg",
+                 "The hovered bar's info box (top center of histograms): text (Fg) and "
+                 "background (Bg). The background's translucency is the Bar info opacity "
+                 "setting."),
+        ColorRow("Selection info", "plot.sel_info_text", "plot.sel_info_bg",
+                 "The selected bars' info box (top right of histograms): text (Fg) and "
+                 "background (Bg). The background's translucency is the Bar info opacity "
+                 "setting."),
     ],
 }
 

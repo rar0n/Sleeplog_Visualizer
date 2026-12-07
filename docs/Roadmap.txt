@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.15 Histogram hover tint (Hover color + Hover tint %); Hover info and Selection
+                info box colors split.
 - 2026.12.07.14 Y range band kept until clicked; histogram bar hover info and bar click
                 selection with info box; Bar info colors and opacity.
 - 2026.12.07.13 Analysis plot selections: rectangle on scatter plots (Auto range off), drag

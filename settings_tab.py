@@ -409,8 +409,12 @@ class SettingsTab(QWidget):
         self._look_spin(
             hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
             "How opaque the background of the bar info boxes is (hovered bar, top center; "
-            "selected bars, top right). Colors: Bar info in the Analysis colors table. "
-            "Per theme.", self._on_plot_look)
+            "selected bars, top right). Colors: Hover info and Selection info in the "
+            "Analysis colors table. Per theme.", self._on_plot_look)
+        self._look_spin(
+            hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
+            "How far the bar under the pointer blends toward the Hover color (Analysis "
+            "colors table). 0% turns the highlight off. Per theme.", self._on_plot_look)
 
         points_group = QGroupBox("")
         points_layout = QVBoxLayout(points_group)
@@ -633,7 +637,7 @@ class SettingsTab(QWidget):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
         for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
-                    "scatter_size",
+                    "hover_tint_pct", "scatter_size",
                     "scatter_opacity_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         for key, spin in self.look_doubles.items():

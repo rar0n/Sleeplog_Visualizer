@@ -60,6 +60,7 @@ import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
 from matplotlib.colors import to_rgba
+from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import MaxNLocator
@@ -771,14 +772,15 @@ class PlotCell(QWidget):
             lines.append(f"{n} {_layer_name(layer, self.plot)}{pct}")
         return lines
 
-    def _info_box(self, text: str, x: float, ha: str):
+    def _info_box(self, text: str, x: float, ha: str, kind: str):
+        """An info box at the top of the axes; kind "hover" or "sel" picks its colors."""
         o = self._options
         c = o.colors
         size = (8, 7, 6)[o.small]
         return self.ax.text(
             x, 0.97, text, transform=self.ax.transAxes, ha=ha, va="top", fontsize=size,
-            color=c["bar_info_text"], zorder=6,
-            bbox=dict(boxstyle="round,pad=0.3", facecolor=c["bar_info_bg"], edgecolor="none",
+            color=c[f"{kind}_info_text"], zorder=6,
+            bbox=dict(boxstyle="round,pad=0.3", facecolor=c[f"{kind}_info_bg"], edgecolor="none",
                       alpha=o.get("bar_info_opacity_pct", 80) / 100.0))
 
     def _hover(self, event):
@@ -790,9 +792,35 @@ class PlotCell(QWidget):
             key = self._bar_at(*self._data_xy(event))
         self._set_hover(key)
 
+    def _bar_patches(self, key) -> list:
+        """The bar rectangles of hover key (bin, layer or None)."""
+        i, j = key
+        containers = [c for c in self.ax.containers if isinstance(c, BarContainer)]
+        if j is not None and len(containers) > 1:
+            containers = containers[j:j + 1]  # side by side: one bar per layer
+        return [c.patches[i] for c in containers if i < len(c.patches)]
+
+    def _tint(self, key, on: bool):
+        """Blend the key's bars toward the hover color, or restore them."""
+        o = self._options
+        amount = o.get("hover_tint_pct", 40) / 100.0 if o is not None else 0.0
+        if key is None or self._hist is None or amount <= 0:
+            return
+        hover = np.array(to_rgba(o.colors["hover"])[:3])
+        for patch in self._bar_patches(key):
+            if on:
+                patch._sl_color = patch.get_facecolor()
+                r, g, b, a = patch._sl_color
+                mixed = np.array((r, g, b)) * (1 - amount) + hover * amount
+                patch.set_facecolor((*mixed, a))
+            elif hasattr(patch, "_sl_color"):
+                patch.set_facecolor(patch._sl_color)
+
     def _set_hover(self, key):
         if key == self._hover_key:
             return
+        self._tint(self._hover_key, False)
+        self._tint(key, True)
         self._hover_key = key
         if self._hover_text is not None:
             self._hover_text.remove()
@@ -804,7 +832,7 @@ class PlotCell(QWidget):
             mask[i] = True
             text = "\n".join([self._bin_range_text(edges[i], edges[i + 1])]
                              + self._bar_lines(mask, j))
-            self._hover_text = self._info_box(text, 0.5, "center")
+            self._hover_text = self._info_box(text, 0.5, "center", "hover")
             self._place_hover()
         self.canvas.draw_idle()
 
@@ -841,7 +869,7 @@ class PlotCell(QWidget):
         if legend is not None:
             box = legend.get_window_extent(self.canvas.get_renderer())
             right = float(self.ax.transAxes.inverted().transform((box.x0, box.y1))[0]) - 0.01
-        self._sel_text = self._info_box(text, right, "right")
+        self._sel_text = self._info_box(text, right, "right", "sel")
         self._place_hover()
 
     # ---------- range selection ----------
