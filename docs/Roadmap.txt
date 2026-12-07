@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.1  Phase 6: moon phases (chart markers, two moon plots, moon lines, correlation stats).
 - 2026.12.07.34 Ignore short wakes (mirror of Ignore naps); Short wakes plot kind; Count per cycle histogram.
 - 2026.12.07.33 Plots: Naps checkbox; short wakes count as sleep (setting, on).
 - 2026.12.07.32 Merge sleeps split by a short wake (Settings → Plots → Short wakes, 30 min).
@@ -68,7 +69,7 @@ Done
 Planned
 - Analysis phases (decided 2026-12-07):
   (5 trend line + prediction: done in 2026.12.07.30)
-  6 Moon phase correlation (phase computed in-app).
+  (6 moon phase: done in 2026.12.08.1)
   7 Periodogram (Lomb-Scargle / FFT), feeding predictions.
 - More chart types (Ragnar to describe); more plot types later.
 - PDF export; editing directly on the chart.

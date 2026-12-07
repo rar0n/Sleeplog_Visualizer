@@ -92,6 +92,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "selection_edge": "#6f90ff",
             "trend_line": "#ff9a3c",
             "prediction": "#3f6f4a",
+            "moon": "#f2e6a6",
         },
         "plot": {
             "background": "#181818",
@@ -103,6 +104,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "ma_wake": "#f5e2bd",
             "n24": "#6cc27a",
             "ma_n24": "#c4f0cb",
+            "moon": "#e8dc9a",
             "nap": "#a07ad6",
             "ma_nap": "#ddccf5",
             "brief": "#d65b8a",
@@ -162,6 +164,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "selection_edge": "#1a3fbf",
             "trend_line": "#d05a00",
             "prediction": "#9fd0a8",
+            "moon": "#6b5a00",
         },
         "plot": {
             "background": "#ffffff",
@@ -173,6 +176,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "ma_wake": "#6a4208",
             "n24": "#2e8b46",
             "ma_n24": "#1d5e2e",
+            "moon": "#8a7400",
             "nap": "#7a4fb8",
             "ma_nap": "#4a2a7a",
             "brief": "#b8406e",
@@ -265,6 +269,8 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "the Selection opacity setting."),
         ColorRow("Trend line", "chart.trend_line", None,
                  "The trend line through the main sleeps' onsets (Chart tab side panel)."),
+        ColorRow("Moon phases", "chart.moon", None,
+                 "New moon (○) and full moon (●) markers (Chart tab side panel → Overlays)."),
         ColorRow("Prediction", None, "chart.prediction",
                  "Predicted sleep blocks past the log's end. Their translucency is the "
                  "Prediction opacity setting."),
@@ -287,6 +293,8 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "Bars and points for short wakes (when Ignore short wakes is on)."),
         ColorRow("Moving average (short wakes)", "plot.ma_brief", None,
                  "The moving average line through the short wake points of Length over dates."),
+        ColorRow("Moon", "plot.moon", None,
+                 "New and full moon lines on Length over dates (Moon checkbox)."),
         ColorRow("Non-24 day length", None, "plot.n24",
                  "Points and bars for the Non-24 day length (one main sleep's onset to the "
                  "next)."),

@@ -132,7 +132,8 @@ BUILTIN_LOOK = {
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
-              "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction")
+              "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction",
+              "chart_moon")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -205,6 +206,7 @@ class AppSettings:
     # Working state: the Chart tab's Trend line / Prediction checkboxes.
     chart_trend_line: bool = False
     chart_prediction: bool = False
+    chart_moon: bool = False
     # Chart trend line (global): fitted to the main sleeps of the last
     # trend_fit_days days (0 = the whole log), or to the chart selection
     # when there is one and trend_fit_selection is on; predicted sleep

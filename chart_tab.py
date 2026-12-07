@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
+    QCheckBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -123,7 +123,7 @@ class ChartTab(QWidget):
         panel_layout.setContentsMargins(6, 0, 6, 6)
         self.stats_panel = StatsPanel()
         panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
-        panel_layout.addWidget(group_block("Trend line", self._build_trend_group()))
+        panel_layout.addWidget(group_block("Overlays", self._build_trend_group()))
         panel_layout.addStretch(1)
         self.side_panel = QScrollArea()
         self.side_panel.setWidgetResizable(True)
@@ -135,6 +135,7 @@ class ChartTab(QWidget):
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setCollapsible(0, False)
+        self.splitter.splitterMoved.connect(lambda *_: self._fit_trend_label())
         self._panel_sized = False
 
     def _build_trend_group(self) -> QGroupBox:
@@ -156,13 +157,22 @@ class ChartTab(QWidget):
             "→ Chart → Trend line and prediction.")
         self.predict_check.setChecked(bool(s.chart_prediction))
         self.predict_check.toggled.connect(self._on_trend_toggles)
+        self.moon_check = QCheckBox("Moon phases")
+        self.moon_check.setToolTip(
+            "Markers at new moon (\u25cb) and full moon (\u25cf), at their times on the "
+            "chart (computed, accurate to about an hour). Color: Moon phases in the chart's "
+            "color table.")
+        self.moon_check.setChecked(bool(s.chart_moon))
+        self.moon_check.toggled.connect(self._on_trend_toggles)
         row = QHBoxLayout()
         row.addWidget(self.trend_check)
         row.addWidget(self.predict_check)
         row.addStretch(1)
         box.addLayout(row)
+        box.addWidget(self.moon_check)
         self.trend_label = QLabel("")
         self.trend_label.setWordWrap(True)
+        self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
         box.addWidget(self.trend_label)
         self._trend_cache_key = None
         self._trend_cache = (None, "")
@@ -172,7 +182,8 @@ class ChartTab(QWidget):
         s = self.window.settings
         s.chart_trend_line = self.trend_check.isChecked()
         s.chart_prediction = self.predict_check.isChecked()
-        s.save_quiet(("chart_trend_line", "chart_prediction"))
+        s.chart_moon = self.moon_check.isChecked()
+        s.save_quiet(("chart_trend_line", "chart_prediction", "chart_moon"))
         top = self.top_row_start()
         self.refresh()
         self.scroll_to_row_start(top)
@@ -222,13 +233,16 @@ class ChartTab(QWidget):
         """What to draw over the chart, and how far the rows must go on."""
         s = self.window.settings
         trend, text = self.trend()
-        self.trend_label.setText(text)
-        if trend is None:
+        if text != self.trend_label.text():
+            self.trend_label.setText(text)
+            self._fit_trend_label()
+        if trend is None and not s.chart_moon:
             return None, None
         last = self._cached_display_log().timestamps[-1]
         end = last
         predictions = []
-        if s.chart_prediction:
+        onsets = []
+        if trend is not None and s.chart_prediction:
             end = last + timedelta(days=int(s.predict_days))
             dur = timedelta(hours=trend.sleep_hours)
             k = 0
@@ -239,12 +253,39 @@ class ChartTab(QWidget):
                 if t > last:
                     predictions.append((t, t + dur))
                 k += 1
-        onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours)) if s.chart_trend_line else []
+        if trend is not None and s.chart_trend_line:
+            onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours))
+        moons = self._moon_markers(end) if s.chart_moon else []
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
-            int(s.look_value("prediction_opacity_pct")) / 100.0)
+            int(s.look_value("prediction_opacity_pct")) / 100.0, moons)
         return overlay, (end if predictions else None)
+
+    def _fit_trend_label(self):
+        """A word-wrapped label in the scrolling side panel doesn't get the
+        height its lines need on its own: give it that as a minimum."""
+        label = self.trend_label
+        width = max(label.width(), 150)
+        label.setMinimumHeight(label.heightForWidth(width) if label.text() else 0)
+        group = label.parentWidget()
+        group.setMinimumHeight(0)
+        group.setMinimumHeight(group.minimumSizeHint().height())
+
+    def _moon_markers(self, end: datetime) -> list[tuple[datetime, str]]:
+        """New and full moons from the log's first day to `end` (display
+        time), cached."""
+        w = self.window
+        key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, end)
+        if getattr(self, "_moon_key", None) != key:
+            ts = w.log.timestamps
+            first_utc = w.recording_tz.to_utc(ts[0]) - timedelta(days=2)
+            last_utc = w.recording_tz.to_utc(ts[-1])
+            end_utc = last_utc + (end - self._cached_display_log().timestamps[-1]) + timedelta(days=2)
+            self._moon_cache = [(w.display_tz.from_utc(u), kind)
+                                for u, kind in A.moon_events(first_utc, end_utc)]
+            self._moon_key = key
+        return self._moon_cache
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -254,6 +295,7 @@ class ChartTab(QWidget):
             self._panel_sized = True
             panel = max(SIDE_PANEL_MIN_WIDTH, min(SIDE_PANEL_WIDTH, int(self.width() * 0.28)))
             self.splitter.setSizes([max(self.width() - panel, 1), panel])
+        self._fit_trend_label()
 
     def on_chart_click(self, text: str):
         self.click_info_label.setText(text)

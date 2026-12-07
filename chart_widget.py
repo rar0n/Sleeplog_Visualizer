@@ -287,6 +287,7 @@ class ChartOverlay:
     line_width: float = 1.5
     line_style: str = "dashed"
     prediction_opacity: float = 0.5
+    moons: list[tuple[datetime, str]] = field(default_factory=list)  # (display time, "new"/"full")
 
 
 def trend_segments(onsets: list[datetime], row_starts: list[datetime], day: timedelta,
@@ -695,11 +696,22 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._bg = None
         self.draw_idle()
 
-    def _draw_overlay(self, rows, day: timedelta, total_hours: float, bar_half_height: float):
-        """Predicted sleep blocks and the trend line (self.overlay)."""
+    def _draw_overlay(self, rows, day: timedelta, total_hours: float, bar_half_height: float,
+                      row_height_px: int = 20):
+        """Predicted sleep blocks, the trend line and moon markers (self.overlay)."""
         ov, c = self.overlay, self.colors
         if ov is None or not rows:
             return
+        if ov.moons:
+            span = timedelta(hours=total_hours)
+            size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)
+            for y, (rs, _segs) in enumerate(rows):
+                for when, kind in ov.moons:
+                    if rs <= when < rs + span:
+                        self.ax.text((when - rs).total_seconds() / 3600.0, y,
+                                     "\u25cf" if kind == "full" else "\u25cb",
+                                     ha="center", va="center", color=c["moon"], fontsize=size,
+                                     zorder=6, clip_on=True)
         if ov.predictions and ov.prediction_opacity > 0:
             color = to_rgba(c["prediction"], ov.prediction_opacity)
             span = timedelta(hours=total_hours)
@@ -790,7 +802,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
                             color=c["dst_label"], fontsize=fs(7), zorder=4)
 
-        self._draw_overlay(rows, timedelta(hours=day_len), total_hours, bar_half_height)
+        self._draw_overlay(rows, timedelta(hours=day_len), total_hours, bar_half_height,
+                           row_height_px)
 
         ax.set_xlim(0, total_hours)
         ticks, labels = hour_ticks(day_len, dpl, config.tick_style)

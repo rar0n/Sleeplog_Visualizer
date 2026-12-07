@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import statistics
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from timezone_settings import TimezoneSettings
 
@@ -185,6 +185,7 @@ class Summary:
     day_length: float | None     # tau estimate, hours
     brief_wakes: Spread | None = None  # merged short wakes (hours), each one
     asleep: Spread | None = None       # main sleeps' time asleep (short wakes out)
+    moon_corr: tuple[float, float, int] | None = None  # sleep length vs moon phase: r, p, n
 
 
 # ---------- selections: one or more block ranges ----------
@@ -274,7 +275,15 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
                    Spread.of(lengths), per_day, estimate_day_length(main),
                    Spread.of([b.hours for b in a.brief if in_range(b.start, start, end)]),
-                   Spread.of([s.asleep_hours for s in main]))
+                   Spread.of([s.asleep_hours for s in main]), _moon_corr(main))
+
+
+def _moon_corr(sleeps: list[Period]) -> tuple[float, float, int] | None:
+    """Circular-linear correlation of the sleeps' lengths with the moon phase
+    at their onsets: (r, p, n), or None with too few."""
+    res = circular_linear_corr([moon_elongation(s.start_utc) for s in sleeps],
+                               [s.hours for s in sleeps])
+    return (res[0], res[1], len(sleeps)) if res else None
 
 
 def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, datetime] | None:
@@ -405,6 +414,111 @@ def onset_trend(main_sleeps: list[Period], min_points: int = 4,
     ref = t0 + timedelta(hours=intercept + tau * last_k)
     sleep = sum(s.hours for s in main_sleeps) / n
     return OnsetTrend(ref, tau, sleep, -last_k, n)
+
+
+# ---------- moon phase ----------
+
+SYNODIC_DAYS = 29.530588853  # mean new moon to new moon
+_J2000 = datetime(2000, 1, 1, 12, tzinfo=timezone.utc)
+
+
+def moon_elongation(when_utc: datetime) -> float:
+    """The Moon's elongation from the Sun in ecliptic longitude, degrees
+    0..360 (0 = new, 90 = first quarter, 180 = full, 270 = last quarter).
+    Low-precision series (Meeus, Astronomical Algorithms ch. 25/47, main
+    terms): about 0.3 degrees, i.e. new/full moon times within about an
+    hour."""
+    d = (when_utc - _J2000).total_seconds() / 86400.0
+    r = math.radians
+    g = r(357.529 + 0.98560028 * d)                 # Sun's mean anomaly
+    sun = 280.459 + 0.98564736 * d + 1.915 * math.sin(g) + 0.020 * math.sin(2 * g)
+    mp = r(134.963 + 13.064993 * d)                 # Moon's mean anomaly
+    dm = r(297.850 + 12.190749 * d)                 # mean elongation
+    moon = (218.316 + 13.176396 * d + 6.289 * math.sin(mp) + 1.274 * math.sin(2 * dm - mp)
+            + 0.658 * math.sin(2 * dm) + 0.214 * math.sin(2 * mp) - 0.186 * math.sin(g)
+            - 0.114 * math.sin(2 * r(93.272 + 13.229350 * d)))
+    return (moon - sun) % 360.0
+
+
+def moon_age(when_utc: datetime) -> float:
+    """Moon phase as days since new moon on a mean synodic month, 0..29.53."""
+    return moon_elongation(when_utc) / 360.0 * SYNODIC_DAYS
+
+
+def moon_illumination(when_utc: datetime) -> float:
+    """Lit fraction of the Moon's disc, 0 (new) .. 1 (full)."""
+    return (1.0 - math.cos(math.radians(moon_elongation(when_utc)))) / 2.0
+
+
+def moon_events(start_utc: datetime, end_utc: datetime,
+                kinds: tuple[str, ...] = ("new", "full")) -> list[tuple[datetime, str]]:
+    """New / first quarter / full / last quarter moons ("new", "first",
+    "full", "last") between two UTC instants, in time order."""
+    targets = {"new": 0.0, "first": 90.0, "full": 180.0, "last": 270.0}
+    want = [(k, targets[k]) for k in kinds]
+    out = []
+    step = timedelta(hours=12)
+    t = start_utc
+    prev = moon_elongation(t)
+    while t < end_utc:
+        t2 = t + step
+        cur = moon_elongation(t2)
+        for kind, deg in want:
+            a, b = (prev - deg) % 360.0, (cur - deg) % 360.0
+            if a > 300.0 and b < 60.0:  # crossed `deg` going up
+                lo, hi = t, t2
+                for _ in range(30):  # bisect to about a second
+                    mid = lo + (hi - lo) / 2
+                    if (moon_elongation(mid) - deg) % 360.0 > 180.0:
+                        lo = mid
+                    else:
+                        hi = mid
+                if start_utc <= hi <= end_utc:
+                    out.append((hi, kind))
+        t, prev = t2, cur
+    out.sort()
+    return out
+
+
+def circular_linear_corr(angles_deg: list[float], values: list[float]) -> tuple[float, float] | None:
+    """Circular-linear correlation (Mardia 1976) of an angle (e.g. the moon
+    phase) with a value (e.g. sleep length): r 0..1 and its p value
+    (n r^2 is about chi-square with 2 degrees of freedom: p = exp(-n r^2 / 2)).
+    None with fewer than 5 pairs or no spread."""
+    n = len(values)
+    if n < 5:
+        return None
+    cs = [math.cos(math.radians(a)) for a in angles_deg]
+    sn = [math.sin(math.radians(a)) for a in angles_deg]
+
+    def corr(x, y):
+        mx, my = sum(x) / n, sum(y) / n
+        sxy = sum((a - mx) * (b - my) for a, b in zip(x, y))
+        sxx = sum((a - mx) ** 2 for a in x)
+        syy = sum((b - my) ** 2 for b in y)
+        return sxy / math.sqrt(sxx * syy) if sxx > 0 and syy > 0 else None
+
+    rxc, rxs, rcs = corr(values, cs), corr(values, sn), corr(cs, sn)
+    if rxc is None or rxs is None or rcs is None or abs(rcs) >= 1:
+        return None
+    r2 = (rxc ** 2 + rxs ** 2 - 2 * rxc * rxs * rcs) / (1 - rcs ** 2)
+    r2 = min(max(r2, 0.0), 1.0)
+    return math.sqrt(r2), math.exp(-n * r2 / 2.0)
+
+
+def rayleigh_test(angles_deg: list[float]) -> tuple[float, float, float] | None:
+    """Do the angles cluster? Rayleigh test: (mean resultant length R 0..1,
+    mean angle in degrees, p value). None with fewer than 5 angles."""
+    n = len(angles_deg)
+    if n < 5:
+        return None
+    c = sum(math.cos(math.radians(a)) for a in angles_deg) / n
+    s = sum(math.sin(math.radians(a)) for a in angles_deg) / n
+    r = math.hypot(c, s)
+    z = n * r * r
+    # Zar (Biostatistical Analysis) approximation of the p value.
+    p = math.exp(math.sqrt(1 + 4 * n + 4 * (n * n - (n * r) ** 2)) - (1 + 2 * n))
+    return r, math.degrees(math.atan2(s, c)) % 360.0, min(max(p, 0.0), 1.0)
 
 
 # ---------- formatting ----------

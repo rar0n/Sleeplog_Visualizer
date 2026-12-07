@@ -86,15 +86,21 @@ SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
 SCATTER_DATES = "Length over dates"
 HIST_COUNT = "Count per cycle histogram"
-PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES, HIST_COUNT]
-HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT}
+SCATTER_MOON = "Length vs. moon phase"
+HIST_MOON = "Moon phase histogram"
+PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES, HIST_COUNT,
+         SCATTER_MOON, HIST_MOON]
+HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
+MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
+MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
 TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
-          SCATTER_WAKING: "clock", SCATTER_DATES: "date", HIST_COUNT: "count"}
+          SCATTER_WAKING: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
+          SCATTER_MOON: "moon", HIST_MOON: "moon"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
-              "n24": "Non-24 day length"}
+              "n24": "Non-24 day length", "moon": "Moon"}
 # Count per cycle only counts the ignored items: naps and short wakes.
 COUNT_KINDS = {"nap", "brief"}
 
@@ -105,6 +111,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
+    if kind == "moon":  # new / full moon lines on Length over dates
+        return plot == SCATTER_DATES
     if kind == "n24":
         return plot in N24_PLOTS
     if kind == "nap":
@@ -113,7 +121,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return merge_wakes
     return True
 # Plots the Non-24 day length (main sleep onset to the next) fits on.
-N24_PLOTS = {SCATTER_DATES, HIST_DURATION}
+N24_PLOTS = {SCATTER_DATES, HIST_DURATION, SCATTER_MOON, HIST_MOON}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
 ZOOM_STEP = 0.8  # view size factor per wheel notch (zooming in)
@@ -224,7 +232,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 n24_limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
     """The layers of `kinds` that `plot` can show (kind_fits); Sleep if none
     of them fits (Count per cycle: none)."""
-    kinds = [k for k in kinds if kind_fits(k, plot, result.ignore_naps, result.merge_wakes)]
+    kinds = [k for k in kinds if k != "moon"
+             and kind_fits(k, plot, result.ignore_naps, result.merge_wakes)]
     if not kinds:
         if plot == HIST_COUNT:
             return [Layer("nap")]  # neither is ignored: nothing to count
@@ -254,6 +263,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             if plot == SCATTER_DATES:
                 layers.append(Layer(kind, [p.start for p in periods], [p.hours for p in periods],
                                     periods))
+            elif plot in MOON_PLOTS:  # moon age at the period's start
+                ages = [A.moon_age(p.start_utc) for p in periods]
+                layers.append(Layer(kind, ages, [p.hours for p in periods], periods))
             else:
                 layers.append(Layer(kind, [p.hours for p in periods], periods=periods))
     return layers
@@ -316,6 +328,8 @@ class PlotOptions:
 
 def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
     """Bin edges from 0: up to 24 h on the clock, else past the longest value."""
+    if plot == HIST_MOON:
+        return np.linspace(0.0, A.SYNODIC_DAYS, MOON_BINS + 1)
     if plot == HIST_COUNT:  # one bar per whole count, centered on it
         top = max((v for l in layers for v in l.xs), default=0)
         return np.arange(int(top) + 2) - 0.5
@@ -330,7 +344,7 @@ def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
 
 
 def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text: str,
-              o: PlotOptions):
+              o: PlotOptions, moons: list[tuple[datetime, str]] | None = None):
     """Draw one analysis plot. Returns (stats line, histogram (edges,
     [counts per layer]) or None)."""
     c = o.colors
@@ -399,6 +413,9 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                                  f"all, {sp.mean:.2f} per cycle")
             elif plot == HIST_CLOCK:
                 infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
+            elif plot == HIST_MOON:
+                infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
+                             + _rayleigh_text(layer.xs))
             elif sp.n:
                 infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}, "
                              f"median {A.fmt_hm(sp.median)}"
@@ -407,7 +424,11 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 for value, style in ((sp.mean, "-"), (sp.median, "--")):
                     ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4)
                 infos[-1] += " (lines: solid mean, dashed median)"
-        if plot == HIST_COUNT:
+        if plot == HIST_MOON:
+            _moon_axis(ax)
+            ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
+            title = f"{what} starts by moon phase"
+        elif plot == HIST_COUNT:
             ax.set_xlim(edges[0], edges[-1])
             ax.xaxis.set_major_locator(MaxNLocator(integer=True))
             ax.set_xlabel("How many in one cycle (main sleep onset to the next)",
@@ -446,6 +467,20 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             title = f"Sleep length vs. {point}"
         else:
             title = f"{label(layers[0])} vs. {point}"
+    elif plot == SCATTER_MOON:
+        for layer in layers:
+            if layer.xs:
+                ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
+                           alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                           label=label(layer))
+            r = A.circular_linear_corr([x / A.SYNODIC_DAYS * 360.0 for x in layer.xs], layer.ys)
+            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
+                         + (f": r = {r[0]:.2f}, p = {_p_text(r[1])}" if r else ""))
+        _moon_axis(ax)
+        ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
+        ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
+        title = f"{what} length vs. moon phase"
+        infos.append("r: circular-linear correlation (0 = none, 1 = fully tied to the phase)")
     else:  # SCATTER_DATES
         for layer in layers:
             kind = layer.kind
@@ -466,6 +501,11 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length over time"
+        for when, kind in moons or ():
+            ax.axvline(when, color=c["moon"], linewidth=0.9, alpha=0.8, zorder=1,
+                       linestyle="-" if kind == "full" else ":")
+        if moons:
+            infos.append("moon: solid line full, dotted new")
         if o.ma_enabled:
             infos.append(f"line: {o.ma_days}-day moving average")
 
@@ -486,6 +526,36 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             and not any(layer.kind == "nap" for layer in layers)):
         info += f"; {o.naps_note}"
     return info, hist
+
+
+def _moon_axis(ax):
+    """x axis of the moon plots: moon age in days, labelled by phase."""
+    q = A.SYNODIC_DAYS / 4.0
+    ax.set_xlim(0, A.SYNODIC_DAYS)
+    ax.set_xticks([0, q, 2 * q, 3 * q, 4 * q])
+    ax.set_xticklabels(["New", "First q.", "Full", "Last q.", "New"])
+
+
+def moon_text(age: float) -> str:
+    """A moon age (days) as text: "day 3.2 (waxing crescent)"."""
+    names = ["new", "waxing crescent", "first quarter", "waxing gibbous", "full",
+             "waning gibbous", "last quarter", "waning crescent"]
+    k = int(((age / A.SYNODIC_DAYS) * 8 + 0.5)) % 8
+    return f"day {age:.1f} ({names[k]})"
+
+
+def _p_text(p: float) -> str:
+    return "< 0.001" if p < 0.001 else f"{p:.3f}" if p < 0.01 else f"{p:.2f}"
+
+
+def _rayleigh_text(ages: list[float]) -> str:
+    """Rayleigh test of the moon ages: do they bunch at one phase?"""
+    res = A.rayleigh_test([a / A.SYNODIC_DAYS * 360.0 for a in ages])
+    if res is None:
+        return ""
+    r, mean_deg, p = res
+    return (f": clustering R = {r:.2f} around {moon_text(mean_deg / 360.0 * A.SYNODIC_DAYS)}, "
+            f"p = {_p_text(p)}")
 
 
 def _clock_axis(ax):
@@ -518,6 +588,8 @@ class PlotCell(QWidget):
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
                    "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
+            "moon": "New moon (dotted) and full moon (solid) lines. Only on Length over dates; "
+                    "the Moon phase plots put any kind against the moon phase.",
             "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "
                      "short wakes is on (Settings -> Plots -> Short wakes; otherwise they are "
                      "ordinary wakes and this is greyed out). Count per cycle counts them.",
@@ -671,7 +743,7 @@ class PlotCell(QWidget):
         self._band = self._drag = None
         self._hover_key = self._hover_text = self._sel_text = None
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
-                                                range_text, options)
+                                                range_text, options, self._moons())
         self.info_label.setText(self._base_info)
         self.log_check.setEnabled(self._hist is not None)
         if self.log_y:
@@ -687,6 +759,18 @@ class PlotCell(QWidget):
         self._apply_y()
         self._sync_buttons()
         self.canvas.draw()
+
+    def _moons(self) -> list[tuple[datetime, str]] | None:
+        """New / full moons (display time) over this Length over dates plot's
+        dates, when its Moon box is ticked."""
+        if (self.plot != SCATTER_DATES or "moon" not in self.kinds() or not self.layers
+                or not any(layer.xs for layer in self.layers)):
+            return None
+        xs = [x for layer in self.layers for x in layer.xs]
+        w = self.tab.window
+        a, b = w.display_tz.to_utc(min(xs)), w.display_tz.to_utc(max(xs))
+        return [(w.display_tz.from_utc(u), kind)
+                for u, kind in A.moon_events(a - timedelta(days=1), b + timedelta(days=1))]
 
     def _sync_buttons(self):
         self.set_range_button.setEnabled(not self.auto_check.isChecked())
@@ -985,6 +1069,8 @@ class PlotCell(QWidget):
         return (i, None) if y <= max(c[i] for c in counts) else None
 
     def _bin_range_text(self, x0: float, x1: float) -> str:
+        if self.plot in MOON_PLOTS:
+            return f"moon day {x0:.1f} \u2013 {x1:.1f}"
         if self.plot == HIST_COUNT:
             lo, hi = math.ceil(x0), math.floor(x1)
             return f"{lo} per cycle" if lo == hi else f"{lo} \u2013 {hi} per cycle"
@@ -1167,7 +1253,7 @@ class PlotCell(QWidget):
             rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
         elif self.plot == HIST_DURATION:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
-        elif self.plot == HIST_COUNT:
+        elif self.plot in (HIST_COUNT, SCATTER_MOON, HIST_MOON):
             rng = self._bin_range_text(x0, x1)
         else:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)}"

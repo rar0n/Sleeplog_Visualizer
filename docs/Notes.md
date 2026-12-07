@@ -279,3 +279,10 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Setting renamed **Ignore short wakes (merge them into the sleep)** (key still `merge_wakes`); the .33 "Count short wakes as sleep" option is gone (always counts as sleep).
 - Plots: **Short wakes** checkbox (like Naps; greyed out unless Ignore short wakes is on) on all plots except where they don't fit; new colors Short wakes / Moving average (short wakes), a Short wakes row in Moving average lines.
 - New plot **Count per cycle histogram**: how many naps and/or short wakes start in each cycle (main sleep onset to the next; spans outside Non-24 days are gaps). One bar per whole count; a bar selection selects those cycles (Select in chart works).
+
+## Moon phases (2026.12.08.1, phase 6)
+- Computed in-app (analysis.moon_elongation): low-precision Sun and Moon longitudes (Meeus, main terms), about 0.3 degrees, so new/full moon times within about an hour (checked against published 2026 dates). moon_events() finds new / quarter / full moons by bisection.
+- **Chart → side panel → Overlays → Moon phases** (remembered): ○ new moon and ● full moon at their times. Color: Moon phases in the chart's color table. The side panel group is now called Overlays.
+- **Plots**: **Length vs. moon phase** (scatter: any kind's length against the moon phase at its start; info: circular-linear correlation r and p per kind) and **Moon phase histogram** (how many sleeps/wakes/... start in each of 16 phase bins; info: Rayleigh test, i.e. do they bunch at one phase, R, around which phase, p). Non-24 day length works on both. **Moon** checkbox on Length over dates: full moon solid, new moon dotted lines (color Moon in the Plots table).
+- **Statistics**: row **Moon ↔ sleep length** (r of the main sleeps' lengths vs the moon phase at onset; tooltip: p, n, "likely more than chance" under p 0.05).
+- Versions now 2026.12.08.N (new day).

@@ -49,6 +49,11 @@ ROWS = [
      "Average time from falling asleep to falling asleep the next time (main sleeps)."),
     ("per_day", "Sleep per 24 h",
      "Total time asleep (naps included, merged short wakes left out), divided by the logged days."),
+    ("moon", "Moon ↔ sleep length",
+     "Circular-linear correlation r (0 = none, 1 = fully tied) between the main sleeps' "
+     "lengths and the moon phase at their onsets. Hover the value for its p value: under "
+     "0.05 is usually taken as more than chance. More in the Plots tab: Length vs. moon "
+     "phase and Moon phase histogram."),
     ("tau", "Day length (τ)",
      "Estimated day length: a straight line fitted through the times you fell asleep "
      "(main sleeps), over real time. Over 24 h means a drift later each day."),
@@ -77,6 +82,10 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
         v["brief_mean"] = (A.fmt_hm(sm.brief_wakes.mean), _spread_tip("Short wake", sm.brief_wakes))
     if sm.asleep is not None:
         v["asleep_mean"] = (A.fmt_hm(sm.asleep.mean), _spread_tip("Time asleep", sm.asleep))
+    if sm.moon_corr is not None:
+        r, p, n = sm.moon_corr
+        verdict = "likely more than chance" if p < 0.05 else "consistent with chance"
+        v["moon"] = (f"r {r:.2f}", f"r = {r:.3f}, p = {p:.3g}, {n} sleeps: {verdict}.")
     if sm.per_cycle is not None:
         v["per_cycle"] = (A.fmt_hm(sm.per_cycle.mean), _spread_tip("Sleep per cycle", sm.per_cycle))
     return v
