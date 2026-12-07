@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.10 Analysis scatter plots: length vs. time falling asleep / waking up,
+                length over dates with a 7-day average.
 - 2026.12.07.9  Display time zone note explains fixed offset vs. DST zone correctly.
 - 2026.12.07.8  Crosshair label: "(local)" dropped.
 - 2026.12.07.7  Crosshair label option: local clock time (DST included) instead of the axis time.
@@ -29,8 +31,6 @@ Planned
 - Color rows for trend line and prediction are pre-defined (themes.COLOR_TABLES,
   in_use=False); they appear in Settings when those features land.
 - Analysis phases (decided 2026-12-07):
-  3 Analysis plots: scatter of time falling asleep / waking vs duration, duration over
-    dates (a plot type for the grid cells).
   4 Normalized Non-24 chart: a toggle on the same chart, rows tau long; tau set by hand
     as H:MM:SS.fff (e.g. 24:39:35.244) or copied from the measured day length.
   5 Overlays: trend line through sleep onsets, prediction as faint blocks, with a

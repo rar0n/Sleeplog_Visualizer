@@ -145,3 +145,10 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
   - a faint **tint** over the parts of the chart where local time is summer time (Settings → Chart → Summer time (DST) → **DST tint opacity**, 12% by default, 0% = off; color: **DST tint** in the chart color table);
   - a dashed **marker with +1h / −1h** where local time changes (color: **DST change**, the former "DST label"). This replaces the old "DST" text, which was tied to the Display zone and so never showed with the default fixed UTC+1.
 - Crosshair label (2026.12.07.7): Settings → Chart → Crosshair → **Crosshair label: local clock time** (shared, off by default). Off: the label shows the chart's own clock, matching the hour axis (`2026-07-01 22:00 UTC+1`). On: it shows the moment as the local clock read it, summer time included (`2026-07-01 23:00 UTC+2 DST`), an hour off the axis in summer.
+
+## Scatter plots (2026.12.07.10)
+New plot types in the Analysis grid:
+- **Length vs. time falling asleep**: the clock time you fell asleep against how long that sleep lasted (Sleep), or how long you had been awake before it (Wake).
+- **Length vs. time waking up**: the clock time you woke up against how long that sleep lasted (Sleep), or how long you stayed awake after it (Wake).
+- **Length over dates**: each sleep's or wake's length over time, with a 7-day moving average line.
+All use main sleeps (naps left out when Ignore naps is on) and follow the Data range.

@@ -11,6 +11,11 @@ Plots so far (draw_plot):
     ignored) or wake periods last, in 30-minute bins, with mean and median.
   - Time of day histogram: when you fall asleep (Sleep) or wake up (Wake),
     in 30-minute bins over the 24 h clock (display time zone).
+  - Length vs. time falling asleep / waking up: scatter of the clock time
+    of that moment against the length of the sleep (Sleep) or of the time
+    awake right before falling asleep / right after waking up (Wake).
+  - Length over dates: each sleep's or wake's length over time, with a
+    7-day moving average line.
 
 The tab redraws only while it is visible (on showing, log, selection or
 setting changes). Each cell's Plot / Sleep-Wake choice is working state,
@@ -22,6 +27,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
 from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 from PySide6.QtWidgets import (
@@ -33,7 +39,11 @@ import analysis as A
 if TYPE_CHECKING:
     from main_window import MainWindow
 
-PLOTS = ["Duration histogram", "Time of day histogram"]
+SCATTER_ASLEEP = "Length vs. time falling asleep"
+SCATTER_WAKING = "Length vs. time waking up"
+SCATTER_DATES = "Length over dates"
+PLOTS = ["Duration histogram", "Time of day histogram", SCATTER_ASLEEP, SCATTER_WAKING,
+         SCATTER_DATES]
 KINDS = ["Sleep", "Wake"]
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
@@ -42,6 +52,56 @@ GRID_MAX = 8
 def default_cell(i: int) -> list[str]:
     """Choice for a new cell i, varied so a fresh 2x2 grid isn't four copies."""
     return [PLOTS[i % len(PLOTS)], KINDS[(i // len(PLOTS)) % len(KINDS)]]
+
+
+def _clock_axis(set_lim, set_ticks, set_labels):
+    set_lim(0, 24)
+    set_ticks(range(0, 25, 3))
+    set_labels([f"{h:02d}" for h in range(0, 25, 3)])
+
+
+def _count_axis(ax, c, label_pt):
+    ax.set_ylabel("Count", color=c["text"], fontsize=label_pt)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+
+
+def _clock_vs_duration(result: A.LogAnalysis, sleep: bool, at_onset: bool, start, end):
+    """(clock hour, hours) points. The moment is falling asleep (at_onset)
+    or waking up, of each main sleep in range; the length is that sleep's,
+    or for Wake the time awake right before falling asleep / right after
+    waking up."""
+    mains = result.main_sleeps
+    points = []
+    for j, s in enumerate(mains):
+        if not A.in_range(s.start, start, end):
+            continue
+        moment = s.start if at_onset else s.end
+        if sleep:
+            hours = s.hours
+        else:
+            k = j - 1 if at_onset else j  # wakes[k] runs from mains[k] to mains[k+1]
+            if not (0 <= k < len(result.wakes)):
+                continue
+            hours = result.wakes[k].hours
+        points.append((A.clock_hours(moment), hours))
+    return points
+
+
+def _moving_average(xs: list[datetime], ys: list[float], days: float) -> list[float]:
+    """Centered moving average over a time window of `days`."""
+    half = timedelta(days=days / 2)
+    out = []
+    lo = hi = 0
+    total = 0.0
+    for x in xs:
+        while hi < len(xs) and xs[hi] <= x + half:
+            total += ys[hi]
+            hi += 1
+        while xs[lo] < x - half:
+            total -= ys[lo]
+            lo += 1
+        out.append(total / (hi - lo))
+    return out
 
 
 def draw_plot(fig: Figure, ax, plot: str, sleep: bool, result: A.LogAnalysis | None,
@@ -72,13 +132,46 @@ def draw_plot(fig: Figure, ax, plot: str, sleep: bool, result: A.LogAnalysis | N
         values = [A.clock_hours(p.start if sleep else p.end) for p in result.main_sleeps
                   if A.in_range(p.start, start, end)]
         ax.hist(values, bins=[h / 2 for h in range(49)], color=color, edgecolor=c["background"])
-        ax.set_xlim(0, 24)
-        ax.set_xticks(range(0, 25, 3))
-        ax.set_xticklabels([f"{h:02d}" for h in range(0, 25, 3)])
+        _clock_axis(ax.set_xlim, ax.set_xticks, ax.set_xticklabels)
         ax.set_xlabel("Falling asleep, time of day" if sleep else "Waking up, time of day",
                       color=c["text"], fontsize=label_pt)
         title = f"{'Falling asleep' if sleep else 'Waking up'}: time of day"
         info = f"{len(values)} {'sleeps' if sleep else 'wake-ups'}"
+        _count_axis(ax, c, label_pt)
+    elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
+        at_onset = plot == SCATTER_ASLEEP
+        points = _clock_vs_duration(result, sleep, at_onset, start, end)
+        values = points
+        if points:
+            ax.scatter([x for x, _ in points], [y for _, y in points], s=12, color=color,
+                       alpha=0.7, edgecolors="none")
+        _clock_axis(ax.set_xlim, ax.set_xticks, ax.set_xticklabels)
+        moment = "falling asleep" if at_onset else "waking up"
+        ax.set_xlabel(f"Time of {moment}", color=c["text"], fontsize=label_pt)
+        ax.set_ylabel(f"{what} length, hours", color=c["text"], fontsize=label_pt)
+        point = "sleep onset" if at_onset else "wake-up time"
+        if sleep:
+            title = f"Sleep length vs. {point}"
+        else:
+            title = f"Wake {'before' if at_onset else 'after'} vs. {point}"
+        info = f"{len(points)} points"
+    elif plot == SCATTER_DATES:
+        periods = result.main_sleeps if sleep else result.wakes
+        periods = [p for p in periods if A.in_range(p.start, start, end)]
+        values = periods
+        if periods:
+            xs = [p.start for p in periods]
+            ys = [p.hours for p in periods]
+            ax.scatter(xs, ys, s=10, color=color, alpha=0.6, edgecolors="none")
+            ax.plot(xs, _moving_average(xs, ys, 7.0), color=c["text"], linewidth=1.2)
+            ax.xaxis.set_major_locator(AutoDateLocator(maxticks=8))
+            ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
+        ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
+        ax.set_ylabel(f"{what} length, hours", color=c["text"], fontsize=label_pt)
+        title = f"{what} length over time"
+        sp = A.Spread.of([p.hours for p in periods])
+        info = (f"{sp.n} values, mean {A.fmt_hm(sp.mean)}; line: 7-day average"
+                if sp.n else "")
     else:
         periods = result.main_sleeps if sleep else result.wakes
         values = [p.hours for p in periods if A.in_range(p.start, start, end)]
@@ -95,9 +188,8 @@ def draw_plot(fig: Figure, ax, plot: str, sleep: bool, result: A.LogAnalysis | N
         for value, style in ((sp.mean, "-"), (sp.median, "--")):
             if value is not None:
                 ax.axvline(value, color=c["text"], linestyle=style, linewidth=1)
+        _count_axis(ax, c, label_pt)
 
-    ax.set_ylabel("Count", color=c["text"], fontsize=label_pt)
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_title(f"{title} ({range_text})", color=c["text"], fontsize=title_pt)
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
@@ -123,7 +215,10 @@ class PlotCell(QWidget):
         row = QHBoxLayout()
         self.plot_combo = QComboBox()
         self.plot_combo.addItems(PLOTS)
-        self.plot_combo.setToolTip("Which analysis this plot shows.")
+        self.plot_combo.setToolTip(
+            "Which analysis this plot shows. The scatter plots put the clock time of falling "
+            "asleep or waking up against the length of that sleep, or (Wake) of the time "
+            "awake right before falling asleep / right after waking up.")
         self.kind_combo = QComboBox()
         self.kind_combo.addItems(KINDS)
         self.kind_combo.setToolTip(

@@ -8,7 +8,7 @@ constants.py           -    23 - app name/version/window title, Settings page ti
 chart_tab.py           -   200 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   116 - Statistics block of the Chart tab's side panel (All | Selection columns)
 analysis.py            -   261 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, formatting
-analysis_tab.py        -   299 - Analysis tab: data range, grid of plots (each with its own picker)
+analysis_tab.py        -   394 - Analysis tab: data range, grid of plots (each with its own picker), histograms and scatter plots
 chart_widget.py        -   543 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   102 - Data tab: editable table with Add Row / Delete Selected Row, selection synced with the chart
 table_model.py         -   279 - Qt table model and delegates (date picker, multi-line notes) for the Data tab
