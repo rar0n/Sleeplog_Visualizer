@@ -216,6 +216,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._drag_anchor: int | None = None
         self._selection_artist = None
         self._ts: list[datetime] = []  # display-time timestamps of the last render
+        self._display_tz: TimezoneSettings | None = None
+        self.label_opacity = 0.8
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -236,11 +238,14 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.mpl_connect("button_press_event", self._on_click)
         self.mpl_connect("button_release_event", self._on_release)
 
-    def set_colors(self, colors: dict[str, str], selection_opacity: float = 0.3):
-        """Set chart colors (keys as in DEFAULT_CHART_COLORS) and the
-        selection fill's opacity (0..1). Takes effect on the next render()."""
+    def set_colors(self, colors: dict[str, str], selection_opacity: float = 0.3,
+                   label_opacity: float = 0.8):
+        """Set chart colors (keys as in DEFAULT_CHART_COLORS), the selection
+        fill's opacity and the crosshair label background's opacity (0..1).
+        Takes effect on the next render()."""
         self.colors = {**DEFAULT_CHART_COLORS, **colors}
         self.selection_opacity = min(max(selection_opacity, 0.0), 1.0)
+        self.label_opacity = min(max(label_opacity, 0.0), 1.0)
         self.fig.set_facecolor(self.colors["background"])
 
     def _selection_props(self) -> dict:
@@ -366,10 +371,28 @@ class ActogramCanvas(FigureCanvasQTAgg):
         row_start, target, *_ = found
         self._crosshair_line.set_xdata([event.xdata, event.xdata])
         self._crosshair_line.set_visible(True)
+        # Keep the label inside the chart near its left/right ends.
+        frac = event.xdata / max(self._last_total_hours, 1e-9)
+        self._crosshair_text.set_horizontalalignment(
+            "left" if frac < 0.08 else ("right" if frac > 0.92 else "center"))
         self._crosshair_text.set_position((event.xdata, -0.8))
-        self._crosshair_text.set_text(target.strftime("%Y-%m-%d %H:%M"))
+        self._crosshair_text.set_text(f"{target:%Y-%m-%d %H:%M} {self._zone_text(target)}")
         self._crosshair_text.set_visible(True)
         self._blit_overlays()
+
+    def _zone_text(self, t: datetime) -> str:
+        """The display zone's UTC offset at `t`, e.g. "UTC+1" or "UTC+2 DST"."""
+        tz = self._display_tz
+        if tz is None:
+            return ""
+        try:
+            minutes = int(tz.utc_offset(t).total_seconds() // 60)
+            dst = tz.is_dst(t)
+        except Exception:  # an odd zone setting must not break hovering
+            return tz.label()
+        sign = "+" if minutes >= 0 else "-"
+        h, m = divmod(abs(minutes), 60)
+        return f"UTC{sign}{h}" + (f":{m:02d}" if m else "") + (" DST" if dst else "")
 
     def _hide_crosshair(self):
         if self._bg is None or self._crosshair_line is None:
@@ -474,6 +497,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         gap_frac = min(0.4, 1.5 / max(row_height_px, 1))
         bar_half_height = (1.0 - gap_frac) / 2.0
         self._bar_half_height = bar_half_height
+        self._display_tz = display_tz
         self._ts = list(display_log.timestamps)
 
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
@@ -532,8 +556,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # them out of this normal draw so the background snapshot below is
         # clean, then we blit them in on top for cheap hover updates.
         self._crosshair_line = ax.axvline(0, color=c["crosshair"], linewidth=1, animated=True, visible=False)
-        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair"], fontsize=8,
+        self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair_label_text"], fontsize=8,
                                         ha="center", va="bottom", animated=True, visible=False, clip_on=False)
+        self._crosshair_text.set_bbox(dict(
+            boxstyle="round,pad=0.3", edgecolor="none",
+            facecolor=to_rgba(c["crosshair_label_bg"], self.label_opacity)))
 
         self._selection_artist = PolyCollection([], animated=True, **self._selection_props())
         ax.add_collection(self._selection_artist, autolim=False)

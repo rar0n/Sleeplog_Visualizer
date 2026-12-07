@@ -241,9 +241,20 @@ class SettingsTab(QWidget):
         selection_layout.addWidget(italic_note(
             "The selection's colors (edge and fill) are in the chart's color table."))
 
+        crosshair_group = QGroupBox("")
+        crosshair_layout = QVBoxLayout(crosshair_group)
+        self._look_spin(
+            crosshair_layout, "crosshair_label_opacity_pct", "Crosshair label opacity", 0, 100, "%",
+            "How opaque the background behind the crosshair's time label is (0% = no "
+            "background). Per theme.",
+            self._on_selection_opacity)
+        crosshair_layout.addWidget(italic_note(
+            "The label's text and background colors are in the chart's color table."))
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
+            grid.block("Crosshair", crosshair_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 
@@ -415,8 +426,11 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self._changed()
 
-    def _on_selection_opacity(self, value: int):
-        self.window.settings.set_look_value("selection_opacity_pct", int(value))
+    def _on_selection_opacity(self, *_):
+        """Selection or crosshair label opacity (both chart-only)."""
+        s = self.window.settings
+        for key in ("selection_opacity_pct", "crosshair_label_opacity_pct"):
+            s.set_look_value(key, int(self.look_spins[key].value()))
         self.window.apply_chart_colors()
         self._changed()
 

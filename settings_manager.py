@@ -68,6 +68,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   disabled_fade_pct:    how far disabled controls fade toward the window
 #                         background (themes.apply_ui_theme)
 #   selection_opacity_pct: opacity of the chart's selection fill
+#   crosshair_label_opacity_pct: opacity of the crosshair time label's background
 #   trend_line_width_px:  trend lines over the chart (feature coming; no
 #                         Settings control until then)
 #   colors:               color overrides {"group.key": "#rrggbb"} on top of
@@ -76,6 +77,7 @@ BUILTIN_LOOK = {
     "row_height_px": 24,
     "disabled_fade_pct": 50,
     "selection_opacity_pct": 30,
+    "crosshair_label_opacity_pct": 80,
     "trend_line_width_px": 1.5,
     "colors": {},
 }

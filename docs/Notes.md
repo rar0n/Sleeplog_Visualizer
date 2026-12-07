@@ -132,3 +132,9 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 ### Analysis tab grid
 - Settings → Analysis → **Plot grid**: rows and columns, 1 to 8 each (shared by all themes).
 - Each plot has its own Plot and Sleep/Wake pickers (remembered between sessions); the **Data** range on top is shared. Fonts get smaller in bigger grids.
+
+## Crosshair label (2026.12.07.5)
+- The time label above the hover line has a background now, and shows the display time zone's offset at that moment, e.g. `2026-01-07 06:00 UTC+1` (`UTC+2 DST` in summer when the display zone has DST).
+- Colors: Settings → Chart → Colors → **Crosshair label** (text Fg, background Bg). The line itself keeps its own **Crosshair** color.
+- Settings → Chart → Crosshair → **Crosshair label opacity** (80% by default, per theme; 0% = no background).
+- Near the left and right ends the label is aligned so it stays inside the chart.

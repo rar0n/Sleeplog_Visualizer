@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.5  Crosshair time label: background (Fg/Bg colors, opacity setting), shows
+                the display zone's UTC offset (and DST) at that time.
 - 2026.12.07.4  Block selection on the chart (whole blocks, all double-plot copies,
                 stays visible; Esc / Clear selection), synced with the Data table;
                 Analysis tab as a grid of plots (Settings -> Analysis -> Plot grid,

@@ -5,6 +5,7 @@
       "row_height_px": 24,
       "disabled_fade_pct": 50,
       "selection_opacity_pct": 30,
+      "crosshair_label_opacity_pct": 80,
       "trend_line_width_px": 1.5,
       "colors": {}
     },
@@ -12,6 +13,7 @@
       "row_height_px": 24,
       "disabled_fade_pct": 50,
       "selection_opacity_pct": 30,
+      "crosshair_label_opacity_pct": 80,
       "trend_line_width_px": 1.5,
       "colors": {}
     }
