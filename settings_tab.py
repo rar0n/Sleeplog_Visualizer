@@ -449,7 +449,8 @@ class SettingsTab(QWidget):
         lines_group = QGroupBox("")
         lines_layout = QVBoxLayout(lines_group)
         lines_row, lines_grid = _boxed_grid()
-        for r, (kind, name) in enumerate((("sleep", "Sleep"), ("wake", "Wake"))):
+        for r, (kind, name) in enumerate((("sleep", "Sleep"), ("wake", "Wake"),
+                                          ("n24", "Non-24 day length"))):
             lines_grid.addWidget(QLabel(f"{name}:"), r, 0)
             combo = self._look_combo(
                 f"ma_{kind}_style", LINE_STYLES,
@@ -470,10 +471,11 @@ class SettingsTab(QWidget):
             "Width of one histogram bar (bin). Per theme.", self._on_plot_look, live=False)
         self.look_spins["hist_bin_minutes"].setSingleStep(5)
         overlap_row = QHBoxLayout()
-        overlap_label = QLabel("Sleep + Wake:")
-        overlap_tip = ("How Sleep + Wake histograms share a bin. Overlapped: the shorter bar "
-                       "of each bin is drawn in front, so both heights show. Side by side: "
-                       "each bin is split into two half-width bars. Per theme.")
+        overlap_label = QLabel("Several kinds:")
+        overlap_tip = ("How histograms with more than one kind (Sleep, Wake, Non-24 day length) "
+                       "share a bin. Overlapped: shorter bars are drawn in front of taller ones, "
+                       "so every height shows. Side by side: each bin is split into narrower "
+                       "bars, one per kind. Per theme.")
         overlap_label.setToolTip(overlap_tip)
         overlap_row.addWidget(overlap_label)
         overlap_row.addWidget(self._look_combo("hist_overlap", OVERLAP_STYLES, overlap_tip))

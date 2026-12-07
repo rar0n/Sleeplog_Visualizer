@@ -77,10 +77,10 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #                         grids step it down)
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
 #   dst_tint_opacity_pct: opacity of the chart's summer-time (DST) tint
-#   ma_sleep/wake_style, _width: the Analysis moving average lines ("solid",
+#   ma_sleep/wake/n24_style, _width: the Analysis moving average lines ("solid",
 #                         "dashed", "dotted", "dashdot"; width in points)
 #   hist_bin_minutes:     histogram bin width
-#   hist_overlap:         Sleep + Wake histograms: "front" (overlapped, the
+#   hist_overlap:         histograms with several kinds: "front" (overlapped, the
 #                         shorter bar of each bin in front) or "side" (side by side)
 #   hist_front_opacity_pct: opacity of the front bar when overlapped
 #   bar_info_opacity_pct: opacity of the histograms' bar info boxes
@@ -100,8 +100,10 @@ BUILTIN_LOOK = {
     "dst_tint_opacity_pct": 12,
     "ma_sleep_style": "solid",
     "ma_wake_style": "dashed",
+    "ma_n24_style": "dashdot",
     "ma_sleep_width": 1.5,
     "ma_wake_width": 1.5,
+    "ma_n24_width": 1.5,
     "hist_bin_minutes": 30,
     "hist_overlap": "front",
     "hist_front_opacity_pct": 100,

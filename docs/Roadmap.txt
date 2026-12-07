@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.25 Plots: Sleep / Wake / Non-24 day length checkboxes; Non-24 day length with
+                moving average on Length over dates and in the Duration histogram.
 - 2026.12.07.24 Non-24 anchor time + chart right-click Set anchor; Settings: GUI after Time
                 Zones, spin box/slider rows aligned; Sleep table Clear all.
 - 2026.12.07.23 Crosshair label kept within the chart's left/right edges.

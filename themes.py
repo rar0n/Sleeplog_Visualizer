@@ -92,6 +92,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "wake": "#d6a75b",
             "ma_sleep": "#c9d6f5",
             "ma_wake": "#f5e2bd",
+            "n24": "#6cc27a",
+            "ma_n24": "#c4f0cb",
             "hover": "#ffffff",
             "hover_info_text": "#e6e6e6",
             "hover_info_bg": "#000000",
@@ -147,6 +149,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "wake": "#c08020",
             "ma_sleep": "#132a66",
             "ma_wake": "#6a4208",
+            "n24": "#2e8b46",
+            "ma_n24": "#1d5e2e",
             "hover": "#000000",
             "hover_info_text": "#1e1e1e",
             "hover_info_bg": "#ffffff",
@@ -235,6 +239,12 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "The moving average line through the sleep points of Length over dates."),
         ColorRow("Moving average (wake)", "plot.ma_wake", None,
                  "The moving average line through the wake points of Length over dates."),
+        ColorRow("Non-24 day length", None, "plot.n24",
+                 "Points and bars for the Non-24 day length (one main sleep's onset to the "
+                 "next)."),
+        ColorRow("Moving average (Non-24)", "plot.ma_n24", None,
+                 "The moving average line through the Non-24 day length points of Length "
+                 "over dates: the day length over time."),
         ColorRow("Hover", None, "plot.hover",
                  "Histogram bars under the pointer are tinted toward this color, by the "
                  "Hover tint setting."),

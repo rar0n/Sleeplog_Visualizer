@@ -3,7 +3,7 @@ AnalysisTab: a grid of analysis plots (rows x columns from Settings ->
 Analysis -> Plot grid, 1x1 up to 8x8). The Data range (All / Selection /
 Last N days) and a "Link x axes" checkbox (a copy of the setting) on top
 are shared by every plot; each plot cell (PlotCell) has its own Plot and
-Show (Sleep / Wake / Sleep + Wake) pickers and a Reset view button above
+Show checkboxes (Sleep / Wake / Non-24 day length, any combination) and a Reset view button above
 its canvas, and Auto range / Set range plus a stats line below. Numbers
 come from MainWindow.analysis() (analysis.py), colors from the theme's
 "plot" group, the look (bin width, lines, points) from the theme's look.
@@ -18,9 +18,11 @@ Plots (plot_layers + draw_plot):
     awake right before falling asleep / right after waking up (Wake).
   - Length over dates: each sleep's or wake's length over time, with a
     moving average line (Settings -> Analysis -> Moving average).
-"Sleep + Wake" draws both on the same axes; histograms then either overlap
-(the shorter bar of each bin in front, so both heights show) or sit side by
-side, per the theme's Histograms setting.
+Several kinds ticked are drawn on the same axes; histograms then either
+overlap (shorter bars in front, so every height shows) or sit side by side,
+per the theme's Histograms setting. "Non-24 day length" (main sleep onset
+to the next) is offered on Length over dates (its moving average is the
+day length over time) and the Duration histogram.
 
 Mouse, in a plot:
   - Left-drag selects: in the plot an x range (on histograms snapped
@@ -87,8 +89,10 @@ TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_DATES: "date"}
-KIND_SLEEP, KIND_WAKE, KIND_BOTH = "Sleep", "Wake", "Sleep + Wake"
-KINDS = [KIND_SLEEP, KIND_WAKE, KIND_BOTH]
+# What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
+KIND_NAMES = {"sleep": "Sleep", "wake": "Wake", "n24": "Non-24 day length"}
+# Plots the Non-24 day length (main sleep onset to the next) fits on.
+N24_PLOTS = {SCATTER_DATES, HIST_DURATION}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
 ZOOM_STEP = 0.8  # view size factor per wheel notch (zooming in)
@@ -97,17 +101,31 @@ DASHES = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}
 
 def default_cell(i: int) -> list[str]:
     """Choice for a new cell i, varied so a fresh 2x2 grid isn't four copies."""
-    return [PLOTS[i % len(PLOTS)], KINDS[(i // len(PLOTS)) % 2]]
+    return [PLOTS[i % len(PLOTS)], ("Sleep", "Wake")[(i // len(PLOTS)) % 2]]
+
+
+def parse_kinds(text: str) -> list[str]:
+    """Saved kinds ("Sleep+Wake+Non-24 day length"; older files: "Sleep",
+    "Wake" or "Sleep + Wake") as layer kinds in KIND_NAMES order."""
+    names = {part.strip() for part in str(text).split("+")}
+    kinds = [k for k, name in KIND_NAMES.items() if name in names]
+    return kinds or ["sleep"]
 
 
 @dataclass
 class Layer:
-    """One kind's data in a plot: x values (hours, clock hours or dates),
-    y values for scatters, and the period behind each point."""
-    sleep: bool
+    """One kind's data in a plot ("sleep", "wake" or "n24": the Non-24 day
+    length, from a main sleep's onset to the next one's): x values (hours,
+    clock hours or dates), y values for scatters, and the period behind
+    each point."""
+    kind: str
     xs: list = field(default_factory=list)
     ys: list[float] = field(default_factory=list)
     periods: list[A.Period] = field(default_factory=list)
+
+    @property
+    def sleep(self) -> bool:
+        return self.kind == "sleep"
 
     def xnums(self) -> list[float]:
         """x as plain numbers (dates as matplotlib date numbers)."""
@@ -121,7 +139,7 @@ def _clock_vs_duration(result: A.LogAnalysis, sleep: bool, at_onset: bool, start
     sleep in range, against that sleep's length, or for Wake the time
     awake right before falling asleep / right after waking up."""
     mains = result.main_sleeps
-    layer = Layer(sleep)
+    layer = Layer("sleep" if sleep else "wake")
     for j, s in enumerate(mains):
         if not A.in_range(s.start, start, end):
             continue
@@ -139,24 +157,50 @@ def _clock_vs_duration(result: A.LogAnalysis, sleep: bool, at_onset: bool, start
     return layer
 
 
-def plot_layers(plot: str, kind: str, result: A.LogAnalysis, start, end) -> list[Layer]:
-    kinds = [True] if kind == KIND_SLEEP else [False] if kind == KIND_WAKE else [True, False]
+N24_GAP_HOURS = (12.0, 48.0)  # onset-to-onset spans outside this are gaps, not days
+
+
+def n24_periods(result: A.LogAnalysis, start, end) -> list[A.Period]:
+    """Non-24 days: from each main sleep's onset to the next one's (in
+    range by its start), leaving out spans too short or long to be a day
+    (a missing night, a gap in the log)."""
+    mains = result.main_sleeps
+    lo, hi = N24_GAP_HOURS
+    out = []
+    for a, b in zip(mains, mains[1:]):
+        if not A.in_range(a.start, start, end):
+            continue
+        day = A.Period("n24", a.start_utc, b.start_utc, a.start, b.start, a.pair_index,
+                       a.cycle_index)
+        if lo <= day.hours <= hi:
+            out.append(day)
+    return out
+
+
+def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end) -> list[Layer]:
+    """The layers of `kinds` that `plot` can show (Non-24 only on N24_PLOTS);
+    Sleep if none of them fits."""
+    kinds = [k for k in kinds if k != "n24" or plot in N24_PLOTS] or ["sleep"]
     layers = []
-    for sleep in kinds:
+    for kind in kinds:
+        sleep = kind == "sleep"
         if plot == HIST_CLOCK:
             mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
-            layers.append(Layer(sleep, [A.clock_hours(p.start if sleep else p.end) for p in mains],
+            layers.append(Layer(kind, [A.clock_hours(p.start if sleep else p.end) for p in mains],
                                 periods=mains))
         elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
             layers.append(_clock_vs_duration(result, sleep, plot == SCATTER_ASLEEP, start, end))
         else:
-            periods = [p for p in (result.main_sleeps if sleep else result.wakes)
-                       if A.in_range(p.start, start, end)]
+            if kind == "n24":
+                periods = n24_periods(result, start, end)
+            else:
+                periods = [p for p in (result.main_sleeps if sleep else result.wakes)
+                           if A.in_range(p.start, start, end)]
             if plot == SCATTER_DATES:
-                layers.append(Layer(sleep, [p.start for p in periods], [p.hours for p in periods],
+                layers.append(Layer(kind, [p.start for p in periods], [p.hours for p in periods],
                                     periods))
             else:
-                layers.append(Layer(sleep, [p.hours for p in periods], periods=periods))
+                layers.append(Layer(kind, [p.hours for p in periods], periods=periods))
     return layers
 
 
@@ -178,6 +222,8 @@ def moving_average(xs: list[datetime], ys: list[float], days: float) -> list[flo
 
 
 def _layer_name(layer: Layer, plot: str) -> str:
+    if layer.kind == "n24":
+        return "Non-24 days"
     if plot == HIST_CLOCK:
         return "falling asleep" if layer.sleep else "waking up"
     if plot == SCATTER_ASLEEP and not layer.sleep:
@@ -241,14 +287,19 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         return "", None
 
     both = len(layers) > 1
-    what = "Sleep and wake" if both else ("Sleep" if layers[0].sleep else "Wake")
+    words = {"sleep": "sleep", "wake": "wake", "n24": "Non-24 day"}
+    parts = [words[layer.kind] for layer in layers]
+    what = (", ".join(parts[:-1]) + " and " + parts[-1]) if both else parts[0]
+    what = what[0].upper() + what[1:]
     infos = []
     hist = None
 
     def color(layer: Layer) -> str:
-        return c["sleep"] if layer.sleep else c["wake"]
+        return c[layer.kind]
 
     def label(layer: Layer) -> str:
+        if layer.kind == "n24":
+            return KIND_NAMES["n24"]
         return _layer_name(layer, plot).capitalize()
 
     if plot in HISTOGRAMS:
@@ -260,19 +311,21 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         if not both:
             ax.bar(lefts, counts[0], widths, color=color(layers[0]), **bar_kw)
         elif o.get("hist_overlap", "front") == "side":
+            n = len(layers)
             for i, layer in enumerate(layers):
-                ax.bar(lefts + i * widths / 2, counts[i], widths / 2, color=color(layer), **bar_kw)
+                ax.bar(lefts + i * widths / n, counts[i], widths / n, color=color(layer), **bar_kw)
         else:
-            # Taller bar of each bin behind, shorter in front: both heights show.
+            # Per bin, the tallest bar at the back and each shorter one in
+            # front of it: every height shows. Container r holds the r-th
+            # tallest bar of each bin.
             front_alpha = o.get("hist_front_opacity_pct", 100) / 100.0
-            a, b = counts
-            a_front = a <= b
-            ax.bar(lefts, np.maximum(a, b), widths,
-                   color=[color(layers[1]) if f else color(layers[0]) for f in a_front],
-                   zorder=2, **bar_kw)
-            ax.bar(lefts, np.minimum(a, b), widths,
-                   color=[color(layers[0]) if f else color(layers[1]) for f in a_front],
-                   alpha=front_alpha, zorder=3, **bar_kw)
+            stack = np.array(counts)                    # layers x bins
+            order = np.argsort(-stack, axis=0, kind="stable")  # tallest first
+            for r in range(len(layers)):
+                idx = order[r]
+                heights = stack[idx, np.arange(stack.shape[1])]
+                ax.bar(lefts, heights, widths, color=[color(layers[j]) for j in idx],
+                       alpha=1.0 if r == 0 else front_alpha, zorder=2 + r, **bar_kw)
         for layer in layers:
             sp = A.Spread.of(layer.xs)
             if plot == HIST_CLOCK:
@@ -291,7 +344,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             title = ("Falling asleep and waking up" if both else label(layers[0])) + ": time of day"
         else:
             ax.set_xlim(0, edges[-1])
-            ax.set_xlabel(f"{what} length, hours", color=c["text"], fontsize=label_pt)
+            ax.set_xlabel("Length, hours", color=c["text"], fontsize=label_pt)
             title = f"{what} length"
         ax.set_ylabel("Count", color=c["text"], fontsize=label_pt)
         ax.yaxis.set_major_locator(MaxNLocator(integer=True))
@@ -315,7 +368,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             title = f"{label(layers[0])} vs. {point}"
     else:  # SCATTER_DATES
         for layer in layers:
-            kind = "sleep" if layer.sleep else "wake"
+            kind = layer.kind
             if layer.xs:
                 ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
                            alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
@@ -349,7 +402,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 color=c["text"], transform=ax.transAxes, fontsize=label_pt)
         return "No data in this range.", hist
     info = "; ".join(infos)
-    if o.naps_note and any(layer.sleep for layer in layers):
+    if o.naps_note and any(layer.kind in ("sleep", "n24") for layer in layers):
         info += f"; {o.naps_note}"
     return info, hist
 
@@ -379,20 +432,30 @@ class PlotCell(QWidget):
             "asleep or waking up against the length of that sleep, or (Wake) of the time "
             "awake right before falling asleep / right after waking up. In the plot: drag to "
             "select, wheel to zoom, right-drag to pan, right-click for the menu.")
-        self.kind_combo = QComboBox()
-        self.kind_combo.addItems(KINDS)
-        self.kind_combo.setToolTip(
-            "Sleep: sleeps (main sleeps when naps are ignored). Wake: the times awake "
-            "between main sleeps. Sleep + Wake: both on the same axes.")
+        tips = {
+            "sleep": "Sleeps (main sleeps when naps are ignored).",
+            "wake": "The times awake between main sleeps.",
+            "n24": "Non-24 day length: from one main sleep's onset to the next (spans under "
+                   "12 or over 48 hours are left out as gaps). On Length over dates its "
+                   "moving average line is the day length over time. Only on Length over "
+                   "dates and the Duration histogram.",
+        }
         if choice and choice[0] in PLOTS:
             self.plot_combo.setCurrentText(choice[0])
-        if len(choice) > 1 and choice[1] in KINDS:
-            self.kind_combo.setCurrentText(choice[1])
+        chosen = parse_kinds(choice[1]) if len(choice) > 1 else ["sleep"]
+        self.kind_checks: dict[str, QCheckBox] = {}
+        for kind, name in KIND_NAMES.items():
+            check = QCheckBox(name)
+            check.setToolTip(tips[kind] + " Tick several to show them on the same axes.")
+            check.setChecked(kind in chosen)
+            check.toggled.connect(lambda on, k=kind: self._on_kind(k, on))
+            self.kind_checks[kind] = check
         self.reset_button = QPushButton("Reset view")
         self.reset_button.setToolTip("Show the whole plot again (undo zooming and panning).")
         self.reset_button.clicked.connect(lambda: self.reset_view(propagate=True))
         row.addWidget(self.plot_combo)
-        row.addWidget(self.kind_combo)
+        for check in self.kind_checks.values():
+            row.addWidget(check)
         row.addStretch(1)
         row.addWidget(self.reset_button)
         layout.addLayout(row)
@@ -425,7 +488,7 @@ class PlotCell(QWidget):
         layout.addLayout(bottom)
 
         self.plot_combo.currentIndexChanged.connect(self._on_choice)
-        self.kind_combo.currentIndexChanged.connect(self._on_choice)
+        self._sync_n24_enabled()
 
         self.layers: list[Layer] | None = None
         self._options: PlotOptions | None = None
@@ -453,7 +516,32 @@ class PlotCell(QWidget):
         self._sync_buttons()
 
     def choice(self) -> list[str]:
-        return [self.plot_combo.currentText(), self.kind_combo.currentText()]
+        """[plot, kinds]: what is saved per cell (kinds as "Sleep+Wake+...")."""
+        return [self.plot_combo.currentText(), "+".join(KIND_NAMES[k] for k in self.kinds())]
+
+    def kinds(self) -> list[str]:
+        return [k for k, check in self.kind_checks.items() if check.isChecked()]
+
+    def _on_kind(self, kind: str, on: bool):
+        if not on and not self.kinds():
+            # At least one kind stays ticked.
+            check = self.kind_checks[kind]
+            check.blockSignals(True)
+            check.setChecked(True)
+            check.blockSignals(False)
+            return
+        self.tab.cell_choice_changed(self)
+
+    def _sync_n24_enabled(self):
+        """Non-24 only where it fits; if it was the only kind ticked, Sleep
+        gets ticked too, so the boxes match what is drawn."""
+        fits = self.plot in N24_PLOTS
+        self.kind_checks["n24"].setEnabled(fits)
+        if not fits and self.kinds() == ["n24"]:
+            check = self.kind_checks["sleep"]
+            check.blockSignals(True)
+            check.setChecked(True)
+            check.blockSignals(False)
 
     @property
     def plot(self) -> str:
@@ -473,7 +561,8 @@ class PlotCell(QWidget):
             self.xlim = None  # another plot type: start from the whole view
             self.ylim = None
         self._drawn_plot = self.plot
-        self.layers = (plot_layers(self.plot, self.kind_combo.currentText(), result, start, end)
+        self._sync_n24_enabled()
+        self.layers = (plot_layers(self.plot, self.kinds(), result, start, end)
                        if result is not None else None)
         self._options = options
         self.span = self.yspan = None  # other data: the old range may mean nothing now
@@ -766,7 +855,8 @@ class PlotCell(QWidget):
         side = (len(counts) > 1 and self._options is not None
                 and self._options.get("hist_overlap", "front") == "side")
         if side:
-            j = 0 if x < (edges[i] + edges[i + 1]) / 2 else 1
+            n = len(counts)
+            j = min(int((x - edges[i]) / max(edges[i + 1] - edges[i], 1e-12) * n), n - 1)
             return (i, j) if y <= counts[j][i] else None
         return (i, None) if y <= max(c[i] for c in counts) else None
 
