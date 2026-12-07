@@ -452,13 +452,19 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_line.set_xdata([event.xdata, event.xdata])
         self._crosshair_line.set_visible(True)
         # Keep the label inside the chart near its left/right ends.
-        frac = event.xdata / max(self._last_total_hours, 1e-9)
         box = self._crosshair_box
-        box.box_alignment = (0.0 if frac < 0.08 else (1.0 if frac > 0.92 else 0.5), 0.0)
-        box.xy = box.xybox = (event.xdata, -0.8)
         self._crosshair_text.set_text(self._crosshair_label(target))
         if self._crosshair_n24 is not None:
             self._crosshair_n24.set_text(self._n24_label(event.xdata))
+        # Centered on the line, but slid along so the whole label stays
+        # within the chart's left and right edges.
+        box.box_alignment = (0.5, 0.0)
+        box.xy = box.xybox = (event.xdata, -0.8)
+        half = box.get_window_extent(self.get_renderer()).width / 2.0
+        px = self.ax.transData.transform((event.xdata, -0.8))[0]
+        lo, hi = self.ax.bbox.x0 + half, self.ax.bbox.x1 - half
+        px = (lo + hi) / 2.0 if lo > hi else min(max(px, lo), hi)
+        box.xybox = (float(self.ax.transData.inverted().transform((px, 0))[0]), -0.8)
         box.set_visible(True)
         self._blit_overlays()
 
