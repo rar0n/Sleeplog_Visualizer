@@ -64,6 +64,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "mid": "#444444",
             "dark": "#1a1a1a",
             "light": "#505050",
+            "scrollbar_groove": "#1A1A1A",
+            "scrollbar_handle": "#E8E8E8",
         },
         "chart": {
             "background": "#181818",
@@ -121,6 +123,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "mid": "#b8b8b8",
             "dark": "#a0a0a0",
             "light": "#ffffff",
+            "scrollbar_groove": "#D8D8D8",
+            "scrollbar_handle": "#7A7A7A",
         },
         "chart": {
             "background": "#ffffff",
@@ -182,6 +186,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "Text and background of input fields, lists and tables."),
         ColorRow("Table (alternate rows)", None, "ui.alternate_base",
                  "Background of every other row in tables that alternate row colors."),
+        ColorRow("Scrollbar", "ui.scrollbar_handle", "ui.scrollbar_groove",
+                 "The chart's and the Sleep table's scrollbars: handle (Fg) and track (Bg). "
+                 "The selection markers in them use the chart's Selection edge color."),
         ColorRow("Buttons", "ui.button_text", "ui.button",
                  "Text and face of buttons, combo boxes and tabs. Disabled ones fade toward "
                  "the window background (Disabled fade)."),

@@ -88,6 +88,10 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   scatter_size, scatter_opacity_pct: scatter plot points (size in points^2)
 #   trend_line_width_px:  trend lines over the chart (feature coming; no
 #                         Settings control until then)
+#   scrollbar_*:          the chart's and Sleep table's scrollbars (marker_scrollbar,
+#                         ported from DirComp): handle style plain/fisheye/circle,
+#                         handle opacity, track opacity (dims the markers, max
+#                         90), marker luminance difference threshold (0 = off)
 #   colors:               color overrides {"group.key": "#rrggbb"} on top of
 #                         themes.BUILTIN_THEMES (see themes.py's checklist)
 BUILTIN_LOOK = {
@@ -112,6 +116,10 @@ BUILTIN_LOOK = {
     "scatter_size": 12,
     "scatter_opacity_pct": 70,
     "trend_line_width_px": 1.5,
+    "scrollbar_handle_style": "fisheye",
+    "scrollbar_handle_opacity_pct": 78,
+    "scrollbar_track_opacity_pct": 0,
+    "scrollbar_marker_luma": 0,
     "colors": {},
 }
 

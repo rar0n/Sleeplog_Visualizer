@@ -14,9 +14,9 @@ from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
+    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -25,6 +25,7 @@ from chart_widget import (
     ActogramCanvas, ChartConfig, build_rows, tau_first_row_start, to_display_log,
     effective_row_height_px, compute_visible_rows,
 )
+from marker_scrollbar import MarkerScrollBar
 from settings_page import group_block
 from stats_panel import StatsPanel
 
@@ -104,7 +105,9 @@ class ChartTab(QWidget):
         self._display_log_cache = None
         self._display_log_cache_key = None
 
-        self.vscroll = QScrollBar(Qt.Vertical)
+        # Ported from DirComp: a tick per row that holds part of the selection.
+        self.vscroll = MarkerScrollBar(orientation=Qt.Vertical)
+        self._marker_key = None
         self.vscroll.valueChanged.connect(self.refresh)
         chart_row.addWidget(self.vscroll)
 
@@ -224,11 +227,48 @@ class ChartTab(QWidget):
         w.analysis_tab.range_combo.setCurrentText("Selection")
         w.tabs.setCurrentWidget(w.analysis_tab)
 
+    def update_markers(self, rows=None, force: bool = True):
+        """Scrollbar ticks at the chart rows that show part of the selection
+        (rows: build_rows() output, built here if not given)."""
+        w = self.window
+        sel = self.canvas.selection
+        if not w.log.timestamps or not sel:
+            self.vscroll.set_markers([], 0)
+            self._marker_key = None
+            return
+        config = self._config()
+        key = (sel, w.log_revision, config, id(w.log), w.theme["chart"]["selection_edge"])
+        if not force and key == self._marker_key:
+            return
+        self._marker_key = key
+        if rows is None:
+            rows = build_rows(self._cached_display_log(), config)
+        ts = self._cached_display_log().timestamps
+        spans = sorted((ts[a], ts[b + 1]) for a, b in sel if 0 <= a <= b < len(ts) - 1)
+        row_len = timedelta(hours=config.day_length_hours * config.days_per_line)
+        color = QColor(w.theme["chart"]["selection_edge"])
+        n = len(rows)
+        markers = []
+        j = 0
+        for i, (row_start, _segs) in enumerate(rows):
+            row_end = row_start + row_len
+            while j < len(spans) and spans[j][1] <= row_start:
+                j += 1
+            # A row is marked if any span starting before its end reaches into it.
+            k = j
+            while k < len(spans) and spans[k][0] < row_end:
+                if spans[k][1] > row_start:
+                    markers.append((i / max(n - 1, 1), color))
+                    break
+                k += 1
+        self.vscroll.set_markers(markers, n)
+
     def show_selection(self, selection, scroll: bool = False):
         """Show the window's selection (block ranges) on the chart and in
         the label; `scroll` brings its first row into view."""
         self.canvas.set_selection(selection)
         selection = self.canvas.selection
+        self.update_markers()
         self.clear_button.setEnabled(selection is not None)
         times = A.selection_times(self.window.analysis(), selection) if selection else None
         if selection is None or times is None:
@@ -387,6 +427,7 @@ class ChartTab(QWidget):
         config = self._config()
         display_log = self._cached_display_log()
         rows = build_rows(display_log, config)
+        self.update_markers(rows, force=False)
 
         row_px = effective_row_height_px(self.window.settings.row_height_px, config.days_per_line)
         visible = compute_visible_rows(self.canvas.height(), row_px, self.canvas.font_pt)

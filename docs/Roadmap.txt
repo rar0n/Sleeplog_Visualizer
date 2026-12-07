@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.27 Multi-range selection (chart Ctrl+drag, Sleep table rows, Select in chart from
+                any plot); scrollbar selection markers from DirComp + 4 Scrollbars settings.
 - 2026.12.07.26 Histogram Log count axis; Non-24 shortest/longest day settings (72 h default).
 - 2026.12.07.25 Plots: Sleep / Wake / Non-24 day length checkboxes; Non-24 day length with
                 moving average on Length over dates and in the Duration histogram.
@@ -57,11 +59,6 @@ Done
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
 
 Planned
-- Proposed 2026-12-07 (Ragnar asked, waiting on answers): multi-select in the chart
-  (Ctrl+drag adds), "Select in chart" from any plot's selection (bins/points -> blocks,
-  scroll to the first, stay on the tab), Sleep table multi-row; scrollbar selection
-  markers ported from DirComp (custom_widgets _ThemedScrollBar /
-  _SelectionMarkerScrollBar, handle magnifier + 4 settings).
 - Color rows for trend line and prediction are pre-defined (themes.COLOR_TABLES,
   in_use=False); they appear in Settings when those features land.
 - Analysis phases (decided 2026-12-07):

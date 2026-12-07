@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (
 
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorTable
+from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
 from custom_widgets import (
     SliderDoubleSpinBox, SliderSpinBox, SpinSlider, align_spin_sliders, spin_slider_inline,
 )
@@ -241,8 +242,9 @@ class SettingsTab(QWidget):
         self.recording_block.changed.connect(self._on_time_zones)
         self.display_block.changed.connect(self._on_time_zones)
 
-        # Per-theme widgets, filled by _look_spin() / _color_block().
+        # Per-theme widgets, filled by _look_spin() / _look_combo() / _color_block().
         self.look_spins: dict[str, SliderSpinBox] = {}
+        self.look_combos: dict[str, QComboBox] = {}
         self.color_tables: list[ColorTable] = []
 
         # ---- GUI ----
@@ -255,9 +257,47 @@ class SettingsTab(QWidget):
             self._on_disabled_fade, live=False)
         disabled_layout.addWidget(italic_note(
             "Disabled controls use their normal colors, faded toward the window background."))
+        # Scrollbars of the chart and the Sleep table (marker_scrollbar,
+        # ported from DirComp, with its settings). Per theme.
+        sb_group = QGroupBox("")
+        sb_layout = QVBoxLayout(sb_group)
+        style_row = QHBoxLayout()
+        style_tip = ("How the scrollbar handle shows the selection markers under it, when the "
+                     "handle is longer than the rows it stands for (long logs). Plain: markers "
+                     "stay at their track position. Fisheye: the rows around the middle of the "
+                     "view are spread out over the handle, tapering off toward its edges. "
+                     "Circle: the same window with a quarter-circle curve. Per theme.")
+        style_label = QLabel("Handle style:")
+        style_label.setToolTip(style_tip)
+        self.scrollbar_style_combo = self._look_combo(
+            "scrollbar_handle_style", SCROLLBAR_HANDLE_STYLES, style_tip)
+        self.scrollbar_style_combo.currentIndexChanged.disconnect()
+        self.scrollbar_style_combo.currentIndexChanged.connect(self._on_scrollbar_look)
+        style_row.addWidget(style_label)
+        style_row.addWidget(self.scrollbar_style_combo)
+        style_row.addStretch(1)
+        sb_layout.addLayout(style_row)
+        self._look_spin(
+            sb_layout, "scrollbar_handle_opacity_pct", "Handle opacity", 0, 100, "%",
+            "How opaque the scrollbar handle is over the selection markers under it (100% "
+            "hides them). Per theme.", self._on_scrollbar_look)
+        self._look_spin(
+            sb_layout, "scrollbar_track_opacity_pct", "Track opacity", 0, 90, "%",
+            "How much the track fades the selection markers drawn in it (0% = solid). At "
+            "most 90%, so markers never vanish. Per theme.", self._on_scrollbar_look)
+        self._look_spin(
+            sb_layout, "scrollbar_marker_luma", "Marker \u0394 luminance thr.", 0, 255, "",
+            "Keeps markers visible: if a marker, as it is seen, differs in luminance from the "
+            "track by less than this (0..255), its luminance is inverted (or black/white is "
+            "used). 0 = off. Per theme.", self._on_scrollbar_look)
+        sb_layout.addWidget(italic_note(
+            "Chart and Sleep table: a tick per selected row. Colors: Scrollbar in the GUI "
+            "colors table; markers use the chart's Selection edge color."))
+
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
-            grid.block("Disabled controls", disabled_group, "half"))
+            grid.block("Disabled controls", disabled_group, "half"),
+            grid.block("Scrollbars", sb_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
 
         # ---- Chart ----
@@ -445,7 +485,6 @@ class SettingsTab(QWidget):
 
         # Per-theme plot look: moving average lines, histograms, scatter points.
         self.look_doubles: dict[str, SliderDoubleSpinBox] = {}
-        self.look_combos: dict[str, QComboBox] = {}
         lines_group = QGroupBox("")
         lines_layout = QVBoxLayout(lines_group)
         lines_row, lines_grid = _boxed_grid()
@@ -753,6 +792,15 @@ class SettingsTab(QWidget):
     def on_tau_anchor_set(self):
         """The chart's right-click menu set the anchor: show it, mark unsaved."""
         self._sync_tau_widgets()
+        self._changed()
+
+    def _on_scrollbar_look(self, *_):
+        s = self.window.settings
+        for key in ("scrollbar_handle_opacity_pct", "scrollbar_track_opacity_pct",
+                    "scrollbar_marker_luma"):
+            s.set_look_value(key, int(self.look_spins[key].value()))
+        s.set_look_value("scrollbar_handle_style", self.scrollbar_style_combo.currentData())
+        self.window.apply_scrollbars()
         self._changed()
 
     def _on_save_positions(self, checked: bool):

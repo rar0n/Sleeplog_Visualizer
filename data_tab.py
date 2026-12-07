@@ -15,12 +15,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
-from PySide6.QtGui import QAction
+from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget,
 )
 
 from analysis import normalize_selection
+from marker_scrollbar import MarkerScrollBar
 from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
 
 if TYPE_CHECKING:
@@ -59,6 +60,8 @@ class DataTab(QWidget):
         self.table.setWordWrap(True)
         self.model.dataChanged.connect(self._on_data_changed)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        # Ported from DirComp: a tick per selected row in the scrollbar.
+        self.table.setVerticalScrollBar(MarkerScrollBar(orientation=Qt.Vertical))
         self._syncing_selection = False
         self.table.selectionModel().selectionChanged.connect(self._on_table_selection)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -67,7 +70,18 @@ class DataTab(QWidget):
 
     # ---------- selection, shared with the chart ----------
 
+    def update_markers(self):
+        """Scrollbar ticks at the selected rows."""
+        bar = self.table.verticalScrollBar()
+        if not isinstance(bar, MarkerScrollBar):
+            return
+        n = self.model.rowCount()
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()})
+        color = QColor(self.window.theme["chart"]["selection_edge"])
+        bar.set_markers([(r / max(n - 1, 1), color) for r in rows], n)
+
     def _on_table_selection(self, *_):
+        self.update_markers()
         if self._syncing_selection:
             return
         self.window.set_selection(self._selected_blocks(), source=self)
@@ -136,6 +150,7 @@ class DataTab(QWidget):
         """Point the table at the window's current log (after load/import)."""
         self.model.set_log(self.window.log)
         self.table.resizeRowsToContents()
+        self.update_markers()
         self.table.scrollToBottom()
 
     def on_add_row(self):
@@ -157,6 +172,7 @@ class DataTab(QWidget):
         if box.exec() != QMessageBox.Yes:
             return
         self.model.clear_all()
+        self.update_markers()
         self.window.on_log_changed()
 
     def on_delete_row(self):

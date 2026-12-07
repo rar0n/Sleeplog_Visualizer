@@ -21,6 +21,7 @@ from data_tab import DataTab
 from save_load_tab import SaveLoadTab
 from settings_manager import AppSettings
 from settings_tab import SettingsTab
+from marker_scrollbar import apply_scrollbar_theme
 from themes import apply_ui_theme, resolve_theme
 
 
@@ -84,6 +85,17 @@ class MainWindow(QMainWindow):
         self.apply_chart_colors()
         self.apply_plot_colors()
 
+    def apply_scrollbars(self):
+        """The chart's and Sleep table's marker scrollbars: theme colors,
+        look (handle style, opacities, luminance threshold) and markers."""
+        s = self.settings
+        apply_scrollbar_theme(
+            self.theme["ui"], int(s.look_value("scrollbar_handle_opacity_pct")),
+            int(s.look_value("scrollbar_track_opacity_pct")),
+            int(s.look_value("scrollbar_marker_luma")), str(s.look_value("scrollbar_handle_style")))
+        self.chart_tab.update_markers()
+        self.data_tab.update_markers()
+
     def apply_plot_colors(self):
         """Only the analysis plots' colors."""
         s = self.settings
@@ -101,6 +113,7 @@ class MainWindow(QMainWindow):
             s.look_value("crosshair_label_opacity_pct") / 100.0,
             s.look_value("dst_tint_opacity_pct") / 100.0)
         self.chart_tab.refresh()
+        self.apply_scrollbars()  # theme colors, and the markers use the selection color
 
     def settings_color(self, dotted: str) -> str:
         """The active theme's color "group.key" (for the Settings swatches)."""
