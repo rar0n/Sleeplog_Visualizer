@@ -290,3 +290,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Moon markers and wave (2026.12.08.2)
 - Chart moon markers are drawn shapes (chart_widget.moon_marker_path): a dark disc (chart background) with an outline, the lit part filled in the Moon phases color, as seen from the northern hemisphere. **Settings → Chart → Moon phases → Markers** (shared): New and full moon / + first and last quarter (default) / All eight phases (crescents and gibbous moons too).
 - Length over dates, **Moon** checkbox: the Moon's lit fraction as a wave around the middle of the y axis, amplitude a quarter of the axis range (top = full, bottom = new), instead of vertical lines.
+
+## Moon wave height, one Moving average block (2026.12.08.3)
+- **Settings → Plots → Moon wave → Moon wave height** (per theme, 25%): the wave's height from new to full moon as a share of the y axis range (was fixed 50%).
+- **Settings → Plots → Moving average**: the old "Moving average" and "Moving average lines" blocks are one. The master checkbox **Moving average lines** is on top; the days and the per-kind line style/width rows are indented under it and greyed out when it is off.

@@ -503,9 +503,9 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         title = f"{what} length over time"
         if moons:
             # The Moon's lit fraction as a wave around the middle of the y
-            # axis, a quarter of its range up (full) and down (new).
+            # axis, Moon wave height (share of the range) from new to full.
             lo, hi = ax.get_ylim()
-            mid, amp = (lo + hi) / 2.0, (hi - lo) / 4.0
+            mid, amp = (lo + hi) / 2.0, (hi - lo) * o.get("moon_wave_pct", 25) / 200.0
             times, lit = moons
             ax.plot(times, [mid + amp * (2.0 * f - 1.0) for f in lit], color=c["moon"],
                     linewidth=1.2, alpha=0.9, zorder=1, label=KIND_NAMES["moon"])
@@ -594,7 +594,7 @@ class PlotCell(QWidget):
                    "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
             "moon": "The Moon's phase as a wave around the middle of the y axis: top = full "
-                    "moon, bottom = new moon (a quarter of the axis range up and down). "
+                    "moon, bottom = new moon (height: Settings -> Plots -> Moon wave). "
                     "Only on Length over dates; "
                     "the Moon phase plots put any kind against the moon phase.",
             "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "

@@ -120,6 +120,7 @@ BUILTIN_LOOK = {
     "hover_tint_pct": 40,
     "scatter_size": 12,
     "scatter_opacity_pct": 70,
+    "moon_wave_pct": 25,
     "trend_line_width_px": 1.5,
     "trend_line_style": "dashed",
     "prediction_opacity_pct": 70,

@@ -601,22 +601,61 @@ class SettingsTab(QWidget):
         # Per-theme plot look: moving average lines, histograms, scatter points.
         lines_group = QGroupBox("")
         lines_layout = QVBoxLayout(lines_group)
+        self.ma_check = QCheckBox("Moving average lines")
+        self.ma_check.setChecked(bool(s.moving_average_enabled))
+        self.ma_check.setToolTip(
+            "Draw a moving average line through the points of the \"Length over dates\" "
+            "plots. Shared by all themes.")
+        self.ma_check.toggled.connect(self._on_moving_average)
+        lines_layout.addWidget(self.ma_check)
+        self.ma_spin = SliderSpinBox()
+        self.ma_spin.setRange(2, 90)
+        self.ma_spin.setSuffix(" days")
+        self.ma_spin.setValue(int(s.moving_average_days))
+        ma_tip = ("How many days the moving average spans, centered on each point. "
+                  "Shared by all themes.")
+        self.ma_spin.setToolTip(ma_tip)
+        ma_slider = SpinSlider(self.ma_spin, live=False)
+        self.ma_title = QLabel("Moving average: days")
+        self.ma_title.setToolTip(ma_tip)
+        ma_line = QHBoxLayout()
+        ma_line.addSpacing(20)  # dependent option, indented under its checkbox
+        ma_line.addWidget(spin_slider_inline(self.ma_title, self.ma_spin, ma_slider, indent=20))
+        ma_line.addStretch(1)
+        lines_layout.addLayout(ma_line)
+        self.ma_spin.valueChanged.connect(self._on_moving_average)
         lines_row, lines_grid = _boxed_grid()
+        self.ma_line_widgets: list[QWidget] = []
         for r, (kind, name) in enumerate((("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
                                           ("brief", "Short wakes"),
                                           ("n24", "Non-24 day length"))):
-            lines_grid.addWidget(QLabel(f"{name}:"), r, 0)
+            row_label = QLabel(f"{name}:")
+            lines_grid.addWidget(row_label, r, 0)
+            self.ma_line_widgets.append(row_label)
             combo = self._look_combo(
                 f"ma_{kind}_style", LINE_STYLES,
                 f"Line style of the {name.lower()} moving average line. Per theme.")
             lines_grid.addWidget(combo, r, 1)
+            self.ma_line_widgets.append(combo)
             width = self._look_double(
                 f"ma_{kind}_width", 0.5, 6.0, 0.5, " pt",
                 f"Thickness of the {name.lower()} moving average line. Per theme.")
             lines_grid.addWidget(width, r, 2)
+            self.ma_line_widgets.append(width)
+        lines_row.insertSpacing(0, 20)  # dependent on the checkbox: indented like the days
         lines_layout.addLayout(lines_row)
         lines_layout.addWidget(italic_note(
-            "Their colors are in the Plots colors table."))
+            "On Length over dates. Their colors are in the Plots colors table."))
+        self._sync_ma_enabled()
+
+        moon_plot_group = QGroupBox("")
+        moon_plot_layout = QVBoxLayout(moon_plot_group)
+        self._look_spin(
+            moon_plot_layout, "moon_wave_pct", "Moon wave height", 0, 100, "%",
+            "Height of the moon phase wave on Length over dates (Moon checkbox), from new "
+            "moon at the bottom to full moon at the top, as a share of the y axis range; "
+            "centered on the axis. Per theme.", self._on_plot_look)
+        moon_plot_layout.addWidget(italic_note("Color: Moon in the Plots colors table."))
 
         hist_group = QGroupBox("")
         hist_layout = QVBoxLayout(hist_group)
@@ -715,38 +754,12 @@ class SettingsTab(QWidget):
         n24_layout.addWidget(italic_note(
             "Spans outside these count as gaps in the log, not days."))
 
-        ma_group = QGroupBox("")
-        ma_layout = QVBoxLayout(ma_group)
-        self.ma_check = QCheckBox("Moving average line")
-        self.ma_check.setChecked(bool(s.moving_average_enabled))
-        self.ma_check.setToolTip(
-            "Draw a moving average line through the points of the \"Length over dates\" "
-            "plots. Shared by all themes.")
-        self.ma_check.toggled.connect(self._on_moving_average)
-        ma_layout.addWidget(self.ma_check)
-        self.ma_spin = SliderSpinBox()
-        self.ma_spin.setRange(2, 90)
-        self.ma_spin.setSuffix(" days")
-        self.ma_spin.setValue(int(s.moving_average_days))
-        ma_tip = ("How many days the moving average spans, centered on each point. "
-                  "Shared by all themes.")
-        self.ma_spin.setToolTip(ma_tip)
-        ma_slider = SpinSlider(self.ma_spin, live=False)
-        self.ma_title = QLabel("Moving average: days")
-        self.ma_title.setToolTip(ma_tip)
-        ma_line = QHBoxLayout()
-        ma_line.addSpacing(20)  # dependent option, indented under its checkbox
-        ma_line.addWidget(spin_slider_inline(self.ma_title, self.ma_spin, ma_slider, indent=20))
-        ma_line.addStretch(1)
-        ma_layout.addLayout(ma_line)
-        self.ma_spin.valueChanged.connect(self._on_moving_average)
-        self._sync_ma_enabled()
 
         analysis_blocks = [grid.block("Naps", naps_group, "half"),
                            grid.block("Short wakes", merge_group, "half"),
-                           grid.block("Moving average", ma_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
-                           grid.block("Moving average lines", lines_group, "half"),
+                           grid.block("Moving average", lines_group, "half"),
+                           grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Plot grid", plot_grid_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
@@ -980,7 +993,7 @@ class SettingsTab(QWidget):
         s = self.window.settings
         for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
                     "hover_tint_pct", "plot_font_pt", "scatter_size",
-                    "scatter_opacity_pct"):
+                    "scatter_opacity_pct", "moon_wave_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         for key, spin in self.look_doubles.items():
             s.set_look_value(key, float(spin.value()))
@@ -998,6 +1011,8 @@ class SettingsTab(QWidget):
         on = self.ma_check.isChecked()
         self.ma_spin.setEnabled(on)
         self.ma_title.setEnabled(on)
+        for widget in getattr(self, "ma_line_widgets", ()):
+            widget.setEnabled(on)
 
     def _on_moon_markers(self, *_):
         self.window.settings.moon_markers = self.moon_combo.currentData()
