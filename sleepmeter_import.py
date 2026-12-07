@@ -11,7 +11,7 @@ Parsing is carried over from the standalone sleeplogconverter.py:
     so a record is split on at most 10 commas.
   - Datetimes are "yyyy-MM-dd HH:mm" followed by a UTC offset. The log
     stores local wall-clock time, so the offset is not stored; it is only
-    collected (tz_samples) to check the Sleep logged timezone against, and
+    collected (tz_samples) to check the Records time zone against, and
     to offer a zone that fits the file (suggest_timezone).
   - Holes are "start-end|start-end" in minutes after sleep time; each hole
     becomes an extra wake/re-sleep pair inside the same sleep cycle.
@@ -60,7 +60,7 @@ class SleepmeterResult:
     warnings: list[str] = field(default_factory=list)
     # (local wall-clock time, UTC offset the phone recorded with it) for the
     # sleep, wake and bedtime of every imported record. Used to offer the
-    # file's time zone as the Sleep logged timezone (see suggest_timezone).
+    # file's time zone as the Records time zone (see suggest_timezone).
     tz_samples: list[tuple[datetime, timedelta]] = field(default_factory=list)
 
 

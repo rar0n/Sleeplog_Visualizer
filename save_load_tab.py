@@ -255,11 +255,11 @@ class SaveLoadTab(QWidget):
         wrong = count_mismatches(current, samples)
         offsets = describe_offsets(samples)
         if not wrong:
-            self.log_message(f"Time zone: the file's offsets ({offsets}) match the Sleep logged "
-                             f"timezone, {self._tz_text(current)}.")
+            self.log_message(f"Time zone: the file's offsets ({offsets}) match the Records "
+                             f"time zone, {self._tz_text(current)}.")
             return
         suggested = suggest_timezone(samples, current)
-        intro = (f"{name} was recorded at {offsets}. The Sleep logged timezone in Settings, "
+        intro = (f"{name} was recorded at {offsets}. The Records (the sleep logs) time zone in Settings, "
                  f"{self._tz_text(current)}, disagrees with {wrong} of its {len(samples)} times.")
         if suggested is None:
             self.log_message(f"Time zone: {intro} No single time zone fits the whole file "
@@ -286,7 +286,7 @@ class SaveLoadTab(QWidget):
         self.window.apply_time_zones()
         settings_tab.sync_from_settings()
         settings_tab._changed()
-        self.log_message(f"Time zone: Sleep logged timezone set to {self._tz_text(suggested)}. "
+        self.log_message(f"Time zone: Records time zone set to {self._tz_text(suggested)}. "
                          f"Save Settings to keep it.")
 
     # ---------- actions ----------

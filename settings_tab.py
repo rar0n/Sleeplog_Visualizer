@@ -5,7 +5,7 @@ room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left).
-  Time Zones:      Sleep logged timezone | Display (fixed order).
+  Time Zones:      Records (the sleep logs) | Display (fixed order).
                    (Internally "recording_tz", the settings key.)
   Chart:           Rows.
 
@@ -54,7 +54,7 @@ def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
 
 
 class TimezoneBlock(QGroupBox):
-    """The controls of one time zone (Sleep logged or Display). Emits
+    """The controls of one time zone (Records or Display). Emits
     `changed` on every user edit; get_settings()/set_settings() read and
     write a TimezoneSettings."""
 
@@ -204,7 +204,7 @@ class SettingsTab(QWidget):
             "an hour at DST changes.",
             "chart and table")
         tz_frame, _ = frame_with_flow(
-            grid.block("Sleep logged timezone", self.recording_block, "half"),
+            grid.block("Records (the sleep logs)", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
