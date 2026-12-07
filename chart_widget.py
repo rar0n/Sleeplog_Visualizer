@@ -38,7 +38,10 @@ Interaction:
     timestamps[k] -> timestamps[k+1]. Every row that shows part of it gets
     the marker, so double-plotted copies light up too. A click without
     dragging selects that one block; a click outside the logged data, or
-    Esc, clears it. Drawn as a blitted overlay, like the crosshair.
+    Esc, clears it. Ctrl+drag (or Ctrl+click) adds a range to the selection;
+    Ctrl+click on a selected block takes that block out. The selection is a
+    tuple of (first, last) ranges (analysis.Selection). Drawn as a blitted
+    overlay, like the crosshair.
   - Hover: a full-height crosshair + date/time readout (above the plot
     area, so the whole figure is blitted), using matplotlib's
     blitting so it's cheap on every mouse-move even with a large log (we
@@ -61,7 +64,7 @@ from matplotlib.collections import PolyCollection
 from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
 from PySide6.QtCore import Qt as _Qt
 
-from analysis import fmt_hms
+from analysis import fmt_hms, normalize_selection
 from data_model import SleepLog
 from themes import BUILTIN_THEMES, DEFAULT_THEME
 from timezone_settings import TimezoneSettings
@@ -282,8 +285,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.ax = self.fig.add_subplot(111)
         self._selection_callback = None
         # Selected blocks as (first, last) entry indices, or None.
-        self.selection: tuple[int, int] | None = None
+        # (first, last) block ranges, sorted and merged (analysis.Selection).
+        self.selection: tuple[tuple[int, int], ...] | None = None
         self._drag_anchor: int | None = None
+        self._drag_base = None  # Ctrl+drag: the ranges kept besides the dragged one
         self._selection_artist = None
         self._ts: list[datetime] = []  # display-time timestamps of the last render
         self._display_tz: TimezoneSettings | None = None
@@ -355,12 +360,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
     def set_selection_callback(self, callback):
         """callback(selection) after the user changed the selection with the
-        mouse or Esc: (first, last) entry indices, or None when cleared."""
+        mouse or Esc: (first, last) block ranges, or None when cleared."""
         self._selection_callback = callback
 
-    def set_selection(self, selection: tuple[int, int] | None):
-        """Show `selection` (entry indices) without calling the callback."""
-        self.selection = selection
+    def set_selection(self, selection):
+        """Show `selection` (block ranges) without calling the callback."""
+        self.selection = normalize_selection(selection)
         self._blit_overlays()
 
     def _emit_selection(self):
@@ -439,7 +444,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 # Past either end of the log: stop at its first/last block.
                 k = 0 if target < self._ts[0] else len(self._ts) - 2
             if k is not None:
-                sel = (min(self._drag_anchor, k), max(self._drag_anchor, k))
+                dragged = (min(self._drag_anchor, k), max(self._drag_anchor, k))
+                sel = normalize_selection(list(self._drag_base or ()) + [dragged])
                 if sel != self.selection:
                     self.selection = sel
         if event.inaxes != self.ax or self._bg is None or self._crosshair_line is None:
@@ -546,21 +552,21 @@ class ActogramCanvas(FigureCanvasQTAgg):
         """One rectangle per visible row that shows part of the selection."""
         if self.selection is None or len(self._ts) < 2:
             return []
-        first, last = self.selection
-        if not (0 <= first <= last < len(self._ts) - 1):
-            return []
-        sel_start, sel_end = self._ts[first], self._ts[last + 1]
         total = self._last_total_hours
         half = getattr(self, "_bar_half_height", 0.45)
         rects = []
-        for y, (row_start, _segs) in enumerate(self._last_rows):
-            row_end = row_start + timedelta(hours=total)
-            a, b = max(sel_start, row_start), min(sel_end, row_end)
-            if a >= b:
+        for first, last in self.selection:
+            if not (0 <= first <= last < len(self._ts) - 1):
                 continue
-            x0 = (a - row_start).total_seconds() / 3600.0
-            x1 = (b - row_start).total_seconds() / 3600.0
-            rects.append([(x0, y - half), (x1, y - half), (x1, y + half), (x0, y + half)])
+            sel_start, sel_end = self._ts[first], self._ts[last + 1]
+            for y, (row_start, _segs) in enumerate(self._last_rows):
+                row_end = row_start + timedelta(hours=total)
+                a, b = max(sel_start, row_start), min(sel_end, row_end)
+                if a >= b:
+                    continue
+                x0 = (a - row_start).total_seconds() / 3600.0
+                x1 = (b - row_start).total_seconds() / 3600.0
+                rects.append([(x0, y - half), (x1, y - half), (x1, y + half), (x0, y + half)])
         return rects
 
     def _blit_overlays(self):
@@ -583,8 +589,29 @@ class ActogramCanvas(FigureCanvasQTAgg):
         if event.button == 1:
             target = self._target_at(event)
             k = self._block_at(target) if target is not None else None
+            ctrl = bool(event.guiEvent is not None
+                        and event.guiEvent.modifiers() & _Qt.ControlModifier)
+            if ctrl and k is not None and self.selection:
+                # Ctrl: add a range. Ctrl+click on a selected block takes it out.
+                inside = next((r for r in self.selection if r[0] <= k <= r[1]), None)
+                if inside is not None and self._drag_anchor is None:
+                    rest = [r for r in self.selection if r != inside]
+                    if inside[0] < k:
+                        rest.append((inside[0], k - 1))
+                    if k < inside[1]:
+                        rest.append((k + 1, inside[1]))
+                    self.selection = normalize_selection(rest)
+                    self._blit_overlays()
+                    self._emit_selection()
+                    return
+                self._drag_base = self.selection
+            else:
+                self._drag_base = None
             self._drag_anchor = k
-            self.selection = None if k is None else (k, k)
+            if k is None:
+                self.selection = None
+            else:
+                self.selection = normalize_selection(list(self._drag_base or ()) + [(k, k)])
             self._blit_overlays()
             if k is None:
                 self._emit_selection()  # cleared
@@ -609,6 +636,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
     def _on_release(self, event):
         if event.button == 1 and self._drag_anchor is not None:
             self._drag_anchor = None
+            self._drag_base = None
             self._emit_selection()
 
     # ---------- rendering ----------

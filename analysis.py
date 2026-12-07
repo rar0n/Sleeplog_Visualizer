@@ -147,7 +147,69 @@ class Summary:
     day_length: float | None     # tau estimate, hours
 
 
-def in_range(p_start: datetime, start: datetime | None, end: datetime | None) -> bool:
+# ---------- selections: one or more block ranges ----------
+
+# A selection: sorted, non-overlapping, non-touching (first, last) block
+# ranges (block k = log entry k to k+1). Several ranges come from Ctrl+drag
+# in the chart, scattered table rows, or a plot's "Select in chart".
+Selection = tuple[tuple[int, int], ...]
+
+
+def normalize_selection(sel) -> Selection | None:
+    """A selection from one (first, last) pair or any iterable of them:
+    sorted, with overlapping or adjacent ranges merged; None if empty."""
+    if sel is None:
+        return None
+    if len(sel) == 2 and all(isinstance(v, int) for v in sel):
+        sel = [sel]
+    ranges = sorted((min(a, b), max(a, b)) for a, b in sel)
+    out: list[list[int]] = []
+    for a, b in ranges:
+        if out and a <= out[-1][1] + 1:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return tuple((a, b) for a, b in out) or None
+
+
+def selection_blocks(sel: Selection | None) -> int:
+    return sum(b - a + 1 for a, b in sel) if sel else 0
+
+
+@dataclass(frozen=True)
+class TimeRanges:
+    """Display-time spans [start, end): where a selection lies. Passed as
+    `start` (with end None) wherever a (start, end) range is taken, so
+    in_range() and everything built on it handle several spans."""
+    spans: tuple[tuple[datetime, datetime], ...]
+
+    def index_of(self, t: datetime) -> int | None:
+        for i, (a, b) in enumerate(self.spans):
+            if a <= t < b:
+                return i
+        return None
+
+    @property
+    def first(self) -> datetime:
+        return self.spans[0][0]
+
+    @property
+    def last(self) -> datetime:
+        return self.spans[-1][1]
+
+
+def selection_times(a: "LogAnalysis", sel: Selection | None) -> TimeRanges | None:
+    """The display-time spans of a selection's ranges (None if none fit)."""
+    if not sel:
+        return None
+    spans = tuple(r for r in (block_range(a, f, l) for f, l in sel) if r is not None)
+    return TimeRanges(spans) if spans else None
+
+
+def in_range(p_start: datetime, start, end: datetime | None) -> bool:
+    """Is `p_start` in [start, end)? `start` may also be a TimeRanges."""
+    if isinstance(start, TimeRanges):
+        return start.index_of(p_start) is not None
     return (start is None or p_start >= start) and (end is None or p_start < end)
 
 
@@ -159,8 +221,10 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     cycles = None
     if a.cycles is not None:
         cycles = Spread.of([c.sleep_hours for c in a.cycles if in_range(c.start, start, end)])
-    onsets = [s.start_utc for s in main]
-    lengths = [(b - x).total_seconds() / 3600.0 for x, b in zip(onsets, onsets[1:])]
+    # Onset to next onset, only within one span of a multi-range selection.
+    span = start.index_of if isinstance(start, TimeRanges) else (lambda _t: 0)
+    lengths = [(b.start_utc - x.start_utc).total_seconds() / 3600.0
+               for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)]
 
     first = sleeps[0].start if sleeps else None
     last = sleeps[-1].end if sleeps else None
@@ -179,10 +243,10 @@ def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, dateti
     return a.times[first], a.times[last + 1]
 
 
-def summarize_blocks(a: LogAnalysis, first: int, last: int) -> Summary | None:
-    """Stats for a chart selection: the periods that start inside it."""
-    rng = block_range(a, first, last)
-    return summarize(a, *rng) if rng else None
+def summarize_blocks(a: LogAnalysis, sel: Selection | None) -> Summary | None:
+    """Stats for a selection: the periods that start inside its ranges."""
+    times = selection_times(a, sel)
+    return summarize(a, times) if times else None
 
 
 def clock_hours(dt: datetime) -> float:

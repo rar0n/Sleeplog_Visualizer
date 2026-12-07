@@ -78,7 +78,7 @@ class ChartTab(QWidget):
         controls.addWidget(self.tau_edit)
         self.tau_measured_button = QPushButton("Use measured")
         self.tau_measured_button.setToolTip(
-            "Fill in the day length measured from the main sleeps' onsets: of the selection "
+            "Fill in the day length measured from the main sleeps' onsets: of the selection (from its first to its last day) "
             "if there is one, else of all data (the Statistics panel's \"Day length (τ)\").")
         self.tau_measured_button.clicked.connect(self._on_tau_measured)
         controls.addWidget(self.tau_measured_button)
@@ -224,21 +224,25 @@ class ChartTab(QWidget):
         w.analysis_tab.range_combo.setCurrentText("Selection")
         w.tabs.setCurrentWidget(w.analysis_tab)
 
-    def show_selection(self, selection: tuple[int, int] | None, scroll: bool = False):
-        """Show the window's selection (entry indices) on the chart and in
+    def show_selection(self, selection, scroll: bool = False):
+        """Show the window's selection (block ranges) on the chart and in
         the label; `scroll` brings its first row into view."""
         self.canvas.set_selection(selection)
+        selection = self.canvas.selection
         self.clear_button.setEnabled(selection is not None)
-        rng = A.block_range(self.window.analysis(), *selection) if selection else None
-        if selection is None or rng is None:
-            self.selection_label.setText("Drag over the chart to select.")
+        times = A.selection_times(self.window.analysis(), selection) if selection else None
+        if selection is None or times is None:
+            self.selection_label.setText("Drag over the chart to select (Ctrl+drag adds).")
             return
-        first, last = selection
-        blocks = last - first + 1
-        sleeps = sum(1 for k in range(first, last + 1) if k % 2 == 0)
+        blocks = A.selection_blocks(selection)
+        sleeps = sum(1 for a, b in selection for k in range(a, b + 1) if k % 2 == 0)
+        ranges = len(selection)
+        where = (f"{times.first:%Y.%m.%d %H:%M} \u2192 {times.last:%Y.%m.%d %H:%M}" if ranges == 1
+                 else f"{ranges} ranges, {times.first:%Y.%m.%d} \u2192 {times.last:%Y.%m.%d}")
         self.selection_label.setText(
-            f"Selected: {rng[0]:%Y.%m.%d %H:%M} \u2192 {rng[1]:%Y.%m.%d %H:%M}  "
+            f"Selected: {where}  "
             f"({blocks} block{'s' if blocks != 1 else ''}, {sleeps} sleep{'s' if sleeps != 1 else ''})")
+        rng = (times.first, times.last)
         if scroll:
             rows = build_rows(self._cached_display_log(), self._config())
             start = rng[0]
@@ -281,10 +285,7 @@ class ChartTab(QWidget):
             self.stats_panel.show_summaries(None, None, w.settings.ignore_naps)
             return
         result = w.analysis()
-        selection = None
-        if w.selection is not None:
-            first, last = w.selection
-            selection = A.summarize_blocks(result, first, last)
+        selection = A.summarize_blocks(result, w.selection) if w.selection else None
         self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps)
 
     def day_length(self) -> float:
@@ -319,7 +320,7 @@ class ChartTab(QWidget):
         if not w.log.timestamps:
             return None
         a = w.analysis()
-        rng = w.selected_range
+        rng = w.selected_range  # several ranges: from the first to the last
         mains = [p for p in a.main_sleeps if rng is None or A.in_range(p.start, *rng)]
         tau = A.estimate_day_length(mains)
         if tau is None and rng is not None:

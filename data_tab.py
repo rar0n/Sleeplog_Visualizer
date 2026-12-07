@@ -3,8 +3,9 @@ DataTab: the editable table of sleep/wake pairs (table_model.SleepTableModel)
 with Add Row / Delete Selected Row. Edits go straight into the window's
 SleepLog; the chart is refreshed through MainWindow.on_log_changed.
 
-Selection: selecting table rows (one contiguous range) makes those pairs'
-sleeps and the wakes between them the current selection (stats panel,
+Selection: selecting table rows (Ctrl/Shift+click for several runs of
+rows) makes those pairs' sleeps and the wakes between them the current
+selection (one block range per run of rows) (stats panel,
 Analysis "Selection" range). The chart only marks it when asked, from the
 right-click menu (MainWindow.show_selection_in); the chart's menu does the
 same the other way, marking the rows of the pairs its selection touches.
@@ -19,6 +20,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget,
 )
 
+from analysis import normalize_selection
 from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
 
 if TYPE_CHECKING:
@@ -56,7 +58,7 @@ class DataTab(QWidget):
             self.table.setItemDelegateForColumn(col, DateDelegate(self.table))
         self.table.setWordWrap(True)
         self.model.dataChanged.connect(self._on_data_changed)
-        self.table.setSelectionMode(QAbstractItemView.ContiguousSelection)
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self._syncing_selection = False
         self.table.selectionModel().selectionChanged.connect(self._on_table_selection)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -74,7 +76,13 @@ class DataTab(QWidget):
         pairs = self.model.row_count_pairs()
         rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
                        if i.row() < pairs})
-        return (2 * rows[0], 2 * rows[-1]) if rows else None
+        runs: list[list[int]] = []
+        for r in rows:  # runs of consecutive rows -> one block range each
+            if runs and r == runs[-1][1] + 1:
+                runs[-1][1] = r
+            else:
+                runs.append([r, r])
+        return tuple((2 * a, 2 * b) for a, b in runs) or None
 
     def _context_menu(self, pos):
         sel = self._selected_blocks()
@@ -103,11 +111,13 @@ class DataTab(QWidget):
             if selection is None:
                 sm.clearSelection()
                 return
-            r0, r1 = selection[0] // 2, selection[1] // 2
+            selection = normalize_selection(selection)
             last_col = self.model.columnCount() - 1
-            sel = QItemSelection(self.model.index(r0, 0), self.model.index(r1, last_col))
+            sel = QItemSelection()
+            for first, last in selection:
+                sel.select(self.model.index(first // 2, 0), self.model.index(last // 2, last_col))
             sm.select(sel, QItemSelectionModel.ClearAndSelect)
-            self.table.scrollTo(self.model.index(r0, 0))
+            self.table.scrollTo(self.model.index(selection[0][0] // 2, 0))
         finally:
             self._syncing_selection = False
 

@@ -36,10 +36,10 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
         self.recording_tz = self.settings.recording_tz()
         self.display_tz = self.settings.display_tz()
-        # The selection: (first, last) block indices (block k = log entry k
-        # to k+1), shared by the chart, the table, the stats and the
-        # Analysis tab. One range only. See set_selection().
-        self.selection: tuple[int, int] | None = None
+        # The selection: one or more (first, last) block index ranges (block
+        # k = log entry k to k+1; analysis.Selection), shared by the chart,
+        # the table, the stats and the Plots tab. See set_selection().
+        self.selection: A.Selection | None = None
         self._selection_entry_count = 0
         self._selection_log_id = 0
         # Bumped on every log change; keys the chart's and analysis caches.
@@ -152,20 +152,26 @@ class MainWindow(QMainWindow):
         self.on_log_changed()
 
     @property
+    def selected_times(self) -> A.TimeRanges | None:
+        """The selection's display-time spans, or None."""
+        return A.selection_times(self.analysis(), self.selection) if self.selection else None
+
+    @property
     def selected_range(self) -> tuple[datetime, datetime] | None:
-        """The selection as a display-time range, or None."""
-        if self.selection is None:
-            return None
-        return A.block_range(self.analysis(), *self.selection)
+        """From the selection's first start to its last end, or None."""
+        times = self.selected_times
+        return (times.first, times.last) if times else None
 
-    def _valid_selection(self, selection):
+    def _valid_selection(self, selection) -> A.Selection | None:
+        """Normalized (analysis.normalize_selection), ranges outside the log dropped."""
+        sel = A.normalize_selection(selection)
+        if sel is None:
+            return None
         n = len(self.log.timestamps)
-        if selection is not None and not (0 <= selection[0] <= selection[1] < n - 1):
-            return None
-        return selection
+        return tuple(r for r in sel if 0 <= r[0] <= r[1] < n - 1) or None
 
-    def set_selection(self, selection: tuple[int, int] | None, source=None):
-        """Make blocks first..last the current selection (what the stats
+    def set_selection(self, selection, source=None):
+        """Make `selection` (a (first, last) block range or several) the current selection (what the stats
         panel and the Analysis tab's Selection range use). `source` is the
         view it was made in (chart_tab or data_tab), which already shows it;
         the other view is left alone (show_selection_in() crosses over, from
@@ -192,7 +198,7 @@ class MainWindow(QMainWindow):
             box.blockSignals(False)
         self.settings_tab._changed()
 
-    def show_selection_in(self, selection: tuple[int, int] | None, where: str, go: bool = False):
+    def show_selection_in(self, selection, where: str, go: bool = False):
         """Right-click menus: mark `selection` in the chart or the Sleep table
         ("chart" / "table") and scroll it into view; it becomes the current
         selection. `go` also switches to that tab."""

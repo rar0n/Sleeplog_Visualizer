@@ -35,8 +35,10 @@ Mouse, in a plot:
     axis, or with Ctrl, along y (which turns Auto range off).
   - Right-drag pans (x, and y when Auto range is off). A right-click that
     moves no more than the Right-drag tolerance opens the menu on release:
-    on the timeline plot (Length over dates) the selection can be shown in
-    the chart or the Sleep table; Reset view; Clear plot selection.
+    Select in chart / Select in Sleep table (every sleep, wake or Non-24
+    day behind the selected bars or points, as one or more block ranges;
+    replaces the selection there and scrolls to the first; stays on this
+    tab); Zoom to selection; Reset view; Clear plot selection.
   - Auto range on: y follows what's visible. Off: y stays put, and Set
     range fits it once. Reset view shows everything again.
   - Link x axes: zooming, panning and x selections in one plot do the
@@ -1086,20 +1088,22 @@ class PlotCell(QWidget):
                          + (f", mean length {A.fmt_hm(sp.mean)}" if sp.n else ""))
         return f"Selected {rng}: " + "; ".join(parts)
 
-    def span_blocks(self) -> tuple[int, int] | None:
-        """On the timeline: the selected range as chart blocks (first, last),
-        from the first selected period's start to the last one's end."""
-        if self.plot not in TIMELINE_PLOTS or self.span is None or self.layers is None:
+    def span_blocks(self):
+        """The plot selection as chart blocks: the blocks of every period
+        behind a selected bar or point (a sleep, a wake, or for a Non-24
+        day its sleep and the wake after it), merged into ranges
+        (analysis.Selection), or None."""
+        if self.span is None or self.layers is None or self.span[1] <= self.span[0]:
             return None
         periods = [layer.periods[i] for layer in self.layers for i in self._in_span(layer)]
-        if not periods:
-            return None
         times = self.tab.window.analysis().times
-        first = min(bisect_left(times, p.start) for p in periods)
-        last = max(bisect_right(times, p.end) - 1 for p in periods) - 1
-        if not (0 <= first <= last < len(times) - 1):
-            return None
-        return first, last
+        ranges = []
+        for p in periods:
+            first = bisect_left(times, p.start)
+            last = bisect_right(times, p.end) - 2  # the block ending at p.end
+            if 0 <= first <= last < len(times) - 1:
+                ranges.append((first, last))
+        return A.normalize_selection(ranges)
 
     def _zoom_to_selection(self):
         span, yspan = self.span, self.yspan
@@ -1113,16 +1117,15 @@ class PlotCell(QWidget):
         menu = QMenu(self)
         blocks = self.span_blocks()
         window = self.tab.window
-        for text, where in (("Show selection in chart", "chart"),
-                            ("Show selection in Sleep table", "table")):
+        n = len(blocks) if blocks else 0
+        for text, where in ((f"Select in chart ({n} range{'s' if n != 1 else ''})", "chart"),
+                            ("Select in Sleep table", "table")):
+            # Replaces the selection there and scrolls to its first range;
+            # stays on this tab.
             act = QAction(text, menu)
             act.setEnabled(blocks is not None)
             act.triggered.connect(lambda _=False, w=where: window.show_selection_in(blocks, w))
             menu.addAction(act)
-        if self.plot not in TIMELINE_PLOTS:
-            note = QAction("(only Length over dates maps to log entries)", menu)
-            note.setEnabled(False)
-            menu.addAction(note)
         menu.addSeparator()
         zoom = QAction("Zoom to selection", menu)
         zoom.setEnabled(self.span is not None)
@@ -1272,9 +1275,12 @@ class AnalysisTab(QWidget):
         """(start, end, description) of the chosen data range, display time."""
         choice = self.range_combo.currentText()
         if choice == RANGE_SELECTION:
-            rng = self.window.selected_range
-            if rng:
-                return rng[0], rng[1], f"selection {rng[0]:%Y.%m.%d} – {rng[1]:%Y.%m.%d}"
+            times = self.window.selected_times
+            if times:
+                n = len(times.spans)
+                text = (f"selection {times.first:%Y.%m.%d} – {times.last:%Y.%m.%d}" if n == 1
+                        else f"selection, {n} ranges {times.first:%Y.%m.%d} – {times.last:%Y.%m.%d}")
+                return times, None, text  # a TimeRanges works as `start` (analysis.in_range)
             return None, None, "all data, nothing selected"
         if choice == RANGE_LAST and result.sleeps:
             end = result.sleeps[-1].end
