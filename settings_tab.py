@@ -301,8 +301,9 @@ class SettingsTab(QWidget):
         tick_row = QHBoxLayout()
         tick_tip = ("Hour ticks of the normalized (Non-24) chart. Mars-style: each day is split "
                     "into 24 stretched or compressed hours, ticks at 00/06/12/18. Non-24 "
-                    "wrap-around: ticks every 6 real hours from the day's start, so a long day "
-                    "shows 24 before it wraps to 00. Shared by all themes.")
+                    "wrap-around: the same quarter-day ticks, labelled with the real time since "
+                    "the day's start (e.g. 06:09 12:19 18:29 for a 24:39 day); the right edge "
+                    "shows the day length. Shared by all themes.")
         tick_label = QLabel("Hour ticks:")
         tick_label.setToolTip(tick_tip)
         self.tau_tick_combo = QComboBox()

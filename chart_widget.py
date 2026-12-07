@@ -138,37 +138,35 @@ class ChartConfig:
     # so a schedule with this period stands straight.
     day_length_hours: float = 24.0
     # Normalized chart ticks: "mars" (quarters labelled 00/06/12/18) or "wrap"
-    # (every 6 real hours from the day's start: 00 06 12 18 24 ..., then 00).
+    # (the same quarters, labelled in real hours since the day's start).
     tick_style: str = "mars"
 
 
 def hour_ticks(day_len: float, days: int, style: str = "mars") -> tuple[list[float], list[str]]:
     """x positions and labels of the hour ticks for `days` days of `day_len`
-    hours. "mars" (and any 24 h day): quarters labelled 00/06/12/18. "wrap":
-    every 6 real hours from each day's start (00 06 12 18 24 ...); a day
-    boundary right after a "24" tick goes unlabelled."""
+    hours: one at every quarter day. "mars" (and any 24 h day): labelled
+    00/06/12/18. "wrap": labelled with the real hours since the day's start
+    (e.g. 06:09 12:19 18:29 for a 24:39:36 day); day boundaries are 00, and the
+    right edge shows the day length (e.g. 24:39)."""
+    n = days * 4
+    ticks = [q * day_len / 4.0 for q in range(n + 1)]
     if style != "wrap" or abs(day_len - 24.0) < 1e-9:
-        ticks = [q * day_len / 4.0 for q in range(days * 4 + 1)]
-        return ticks, [f"{(q * 6) % 24:02d}" for q in range(days * 4 + 1)]
-    ticks, labels = [], []
-    for d in range(days + 1):
-        start = d * day_len
-        if d:
-            # The day boundary: "00", unlabelled if the last tick ("24") is
-            # so close that the labels would collide (its heavy line stays).
-            ticks.append(start)
-            labels.append("00" if start - ticks[-2] >= 1.5 else "")
-        if d == days:
-            break
-        if not d:
-            ticks.append(0.0)
+        return ticks, [f"{(q * 6) % 24:02d}" for q in range(n + 1)]
+    labels = []
+    for q in range(n + 1):
+        if q == n:
+            labels.append(_hh_mm(day_len))
+        elif q % 4 == 0:
             labels.append("00")
-        h = 6
-        while h < day_len - 0.2:
-            ticks.append(start + h)
-            labels.append(f"{h:02d}")
-            h += 6
+        else:
+            labels.append(_hh_mm((q % 4) * day_len / 4.0))
     return ticks, labels
+
+
+def _hh_mm(hours: float) -> str:
+    """Clock-style (seconds dropped, as a clock would show it): 6.165 -> "06:09"."""
+    minutes = int(math.floor(hours * 60 + 1e-6))
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
 def tau_first_row_start(first_ts: datetime, day_len: float, anchor: datetime | None) -> datetime:
