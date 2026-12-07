@@ -117,3 +117,18 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 
 ### Other
 - The chart now also redraws after a table edit that changes a time without changing the number of entries (it used to keep the old picture until something else changed).
+
+
+## Block selection, plot grid (2026.12.07.4)
+
+### Selection
+- Press inside a sleep or wake block on the chart and drag: the selection runs from the start of the block you pressed in to the end of the block under the cursor, whole blocks only, and is drawn live while dragging. Every row that shows part of it is marked, so the double-plotted copies light up too. It stays visible after you let go.
+- A click without dragging selects that one block. Clicking outside the logged data, **Esc** in the chart, or **Clear selection** clears it.
+- The label above the chart shows the selected range and how many blocks and sleeps it holds; the Statistics panel's Selection column and the Analysis tab's "Selection" data range follow it.
+- Synced with the Data table: a chart selection selects the rows of the pairs it touches; selecting rows in the table (one contiguous range) selects those sleeps and the wakes between them on the chart, and scrolls the chart there.
+- Replaces the old row-span drag. The selection is cleared when entries are added or removed, or another log is loaded.
+- Fix: the crosshair's time label above the chart could leave stale copies behind (it was drawn outside the area being refreshed).
+
+### Analysis tab grid
+- Settings → Analysis → **Plot grid**: rows and columns, 1 to 8 each (shared by all themes).
+- Each plot has its own Plot and Sleep/Wake pickers (remembered between sessions); the **Data** range on top is shared. Fonts get smaller in bigger grids.

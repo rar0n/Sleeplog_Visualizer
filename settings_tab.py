@@ -8,7 +8,7 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
   Time Zones:      Recording | Display (fixed order).
   Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
-  Analysis:        Naps (shared), Colors (analysis plot color table).
+  Analysis:        Naps, Plot grid (both shared), Colors (analysis plot color table).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
 Everything but the Theme choice, the time zones and the nap options is per theme (the
@@ -291,7 +291,33 @@ class SettingsTab(QWidget):
         naps_layout.addWidget(italic_note(
             "Stats per cycle (your blank-line groups) always include naps."))
         self._sync_nap_enabled()
-        analysis_blocks = [grid.block("Naps", naps_group, "half")]
+
+        plot_grid_group = QGroupBox("")
+        plot_grid_layout = QVBoxLayout(plot_grid_group)
+        self.grid_spins: dict[str, SliderSpinBox] = {}
+        for key, label, tip in (
+                ("analysis_grid_rows", "Plot grid: rows",
+                 "How many rows of plots the Analysis tab shows. Shared by all themes."),
+                ("analysis_grid_cols", "Plot grid: columns",
+                 "How many plots side by side the Analysis tab shows. Shared by all themes.")):
+            spin = SliderSpinBox()
+            spin.setRange(1, 8)
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip)
+            slider = SpinSlider(spin, live=False)
+            title = QLabel(label)
+            title.setToolTip(tip)
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(title, spin, slider))
+            line.addStretch(1)
+            plot_grid_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_plot_grid)
+            self.grid_spins[key] = spin
+        plot_grid_layout.addWidget(italic_note(
+            "Each plot picks its own analysis in the Analysis tab; the Data range there "
+            "is shared."))
+        analysis_blocks = [grid.block("Naps", naps_group, "half"),
+                           grid.block("Plot grid", plot_grid_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Analysis plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Analysis plots"), "half"))
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
@@ -424,6 +450,13 @@ class SettingsTab(QWidget):
         self.window.apply_analysis_options()
         self._changed()
 
+    def _on_plot_grid(self, *_):
+        s = self.window.settings
+        for key, spin in self.grid_spins.items():
+            setattr(s, key, int(spin.value()))
+        self.window.analysis_tab.rebuild_grid()
+        self._changed()
+
     def _refresh_color_tables(self):
         for table in self.color_tables:
             table.refresh()
@@ -463,6 +496,14 @@ class SettingsTab(QWidget):
         self.nap_spin.setValue(int(s.nap_max_minutes))  # the slider follows
         self.nap_spin.blockSignals(False)
         self._sync_nap_enabled()
+        grid_changed = False
+        for key, spin in self.grid_spins.items():
+            grid_changed |= spin.value() != int(getattr(s, key))
+            spin.blockSignals(True)
+            spin.setValue(int(getattr(s, key)))
+            spin.blockSignals(False)
+        if grid_changed:
+            self.window.analysis_tab.rebuild_grid()
         self._sync_look_widgets()
 
     # ---------- buttons ----------

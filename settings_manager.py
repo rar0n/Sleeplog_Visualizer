@@ -14,7 +14,7 @@ Files, both next to main.py (portable, no OS config folder):
 
 What is shared and what is per theme:
   - Shared by all themes: the theme choice, both time zones and the
-    analysis options (Ignore naps, nap limit) (functional settings), the
+    analysis options (Ignore naps, nap limit, plot grid size) (functional settings), the
     window size, and the working state below.
   - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
     fade, selection opacity, trend line width, and the color overrides
@@ -28,10 +28,12 @@ at start and by Load Settings. Reload Defaults leaves it alone (global).
 
 Working state, saved quietly (no Save Settings needed) and never together
 with unsaved Settings-tab edits (save_quiet only rewrites these keys in the
-file): last_log_path, days_per_line (Chart tab / Ctrl+wheel), and the
-Sleepmeter FE import options (Save / Load tab).
+file): last_log_path, days_per_line (Chart tab / Ctrl+wheel), the
+Sleepmeter FE import options (Save / Load tab), and each Analysis plot's
+Plot / Sleep-Wake choice (analysis_cells).
 
-Not saved at all: the chart's scroll position and range selection.
+Not saved at all: the chart's scroll position, the selection, and the
+Analysis tab's data range.
 
 Making default_settings.json from a user file: set things up in the app,
 Save Settings, then copy sleeplog_settings.json to default_settings.json
@@ -78,7 +80,8 @@ BUILTIN_LOOK = {
     "colors": {},
 }
 
-QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes")
+QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
+              "analysis_cells")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -110,6 +113,11 @@ class AppSettings:
     # and are left out of the main-sleep stats when ignore_naps is on.
     ignore_naps: bool = True
     nap_max_minutes: int = 120
+    # Analysis tab plot grid (global): rows x columns, 1..8 each.
+    analysis_grid_rows: int = 1
+    analysis_grid_cols: int = 1
+    # Working state: each Analysis plot cell's [plot, "Sleep"/"Wake"].
+    analysis_cells: list = field(default_factory=list)
 
     days_per_line: int = 2
     last_log_path: str | None = None

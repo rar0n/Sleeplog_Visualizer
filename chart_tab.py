@@ -1,7 +1,8 @@
 """
 ChartTab: the actogram chart page. Left: Days per line, the chart canvas
 (chart_widget.ActogramCanvas) with its own scrollbar, wheel scrolling and
-Ctrl+wheel zoom, range selection and the click-info line. Right: a side
+Ctrl+wheel zoom, block selection (see chart_widget) with its label and
+Clear button, and the click-info line. Right: a side
 panel (in a splitter, so it can be narrowed or collapsed) with the
 Statistics block (stats_panel.StatsPanel) for all data and the selection.
 Reads the log, time zones, analysis and chart settings from the MainWindow
@@ -14,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -56,11 +57,15 @@ class ChartTab(QWidget):
         controls.addStretch()
         self.selection_label = QLabel("")
         controls.addWidget(self.selection_label)
+        self.clear_button = QPushButton("Clear selection")
+        self.clear_button.setToolTip("Clear the selection (or press Esc in the chart).")
+        self.clear_button.clicked.connect(lambda: self.window.set_selection(None))
+        controls.addWidget(self.clear_button)
         layout.addLayout(controls)
 
         chart_row = QHBoxLayout()
         self.canvas = ActogramCanvas()
-        self.canvas.enable_range_selection(self.on_range_selected)
+        self.canvas.set_selection_callback(lambda sel: self.window.set_selection(sel, source=self))
         self.canvas.set_wheel_callback(self.on_wheel)
         self.canvas.set_resize_callback(self.refresh)
         self.canvas.set_click_callback(self.on_chart_click)
@@ -127,19 +132,30 @@ class ChartTab(QWidget):
             rows_per_notch = 3
             self.vscroll.setValue(self.vscroll.value() - int(steps * rows_per_notch))
 
-    def on_range_selected(self, y_min, y_max):
-        row_start = int(round(min(y_min, y_max)))
-        row_end = int(round(max(y_min, y_max)))
-        display_log = self._cached_display_log()
-        rows = build_rows(display_log, self._config())
-        offset = self.vscroll.value()
-        r0 = min(max(row_start + offset, 0), len(rows) - 1)
-        r1 = min(max(row_end + offset, 0), len(rows) - 1)
-        d0 = rows[r0][0]
-        d1 = rows[r1][0] + timedelta(days=self.window.settings.days_per_line)
-        self.window.selected_range = (d0, d1)
-        self.selection_label.setText(f"Selected: {d0.strftime('%Y.%m.%d')} \u2192 {d1.strftime('%Y.%m.%d')}")
-        self.refresh_stats()
+    def show_selection(self, selection: tuple[int, int] | None, scroll: bool = False):
+        """Show the window's selection (entry indices) on the chart and in
+        the label; `scroll` brings its first row into view."""
+        self.canvas.set_selection(selection)
+        self.clear_button.setEnabled(selection is not None)
+        rng = self.window.selected_range
+        if selection is None or rng is None:
+            self.selection_label.setText("Drag over the chart to select.")
+            return
+        first, last = selection
+        blocks = last - first + 1
+        sleeps = sum(1 for k in range(first, last + 1) if k % 2 == 0)
+        self.selection_label.setText(
+            f"Selected: {rng[0]:%Y.%m.%d %H:%M} \u2192 {rng[1]:%Y.%m.%d %H:%M}  "
+            f"({blocks} block{'s' if blocks != 1 else ''}, {sleeps} sleep{'s' if sleeps != 1 else ''})")
+        if scroll:
+            rows = build_rows(self._cached_display_log(), self._config())
+            start = rng[0]
+            for i, (row_start, _segs) in enumerate(rows):
+                if row_start + timedelta(days=1) > start:
+                    top = self.vscroll.value()
+                    if not (top <= i < top + self.vscroll.pageStep()):
+                        self.vscroll.setValue(max(i - 2, 0))
+                    break
 
     def refresh_stats(self):
         """Statistics for all data and the selection (MainWindow.analysis())."""
@@ -148,7 +164,10 @@ class ChartTab(QWidget):
             self.stats_panel.show_summaries(None, None, w.settings.ignore_naps)
             return
         result = w.analysis()
-        selection = A.summarize(result, *w.selected_range) if w.selected_range else None
+        selection = None
+        if w.selection is not None:
+            first, last = w.selection
+            selection = A.summarize_blocks(result, first, last)
         self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps)
 
     def _config(self) -> ChartConfig:

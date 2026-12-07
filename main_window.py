@@ -35,7 +35,12 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
         self.recording_tz = self.settings.recording_tz()
         self.display_tz = self.settings.display_tz()
-        self.selected_range: tuple[datetime, datetime] | None = None
+        # The selection: (first, last) block indices (block k = log entry k
+        # to k+1), shared by the chart, the table, the stats and the
+        # Analysis tab. One range only. See set_selection().
+        self.selection: tuple[int, int] | None = None
+        self._selection_entry_count = 0
+        self._selection_log_id = 0
         # Bumped on every log change; keys the chart's and analysis caches.
         self.log_revision = 0
         self._analysis: A.LogAnalysis | None = None
@@ -140,6 +145,28 @@ class MainWindow(QMainWindow):
         self.apply_time_zones()
         self.on_log_changed()
 
+    @property
+    def selected_range(self) -> tuple[datetime, datetime] | None:
+        """The selection as a display-time range, or None."""
+        if self.selection is None:
+            return None
+        return A.block_range(self.analysis(), *self.selection)
+
+    def set_selection(self, selection: tuple[int, int] | None, source=None):
+        """Select blocks first..last (or clear with None) everywhere. `source`
+        is the view the change came from (it already shows it)."""
+        n = len(self.log.timestamps)
+        if selection is not None and not (0 <= selection[0] <= selection[1] < n - 1):
+            selection = None
+        self.selection = selection
+        self._selection_entry_count = n
+        self._selection_log_id = id(self.log)
+        self.chart_tab.show_selection(selection, scroll=source is self.data_tab)
+        if source is not self.data_tab:
+            self.data_tab.show_selection(selection)
+        self.chart_tab.refresh_stats()
+        self.analysis_tab.on_selection_changed()
+
     def analysis(self) -> A.LogAnalysis:
         """The log's analysis (periods, naps, cycles), cached until the log,
         a time zone or the nap options change."""
@@ -160,6 +187,13 @@ class MainWindow(QMainWindow):
     def on_log_changed(self):
         self.log_revision += 1
         self.chart_tab.refresh()
+        if self.selection is not None and (len(self.log.timestamps) != self._selection_entry_count
+                                           or id(self.log) != self._selection_log_id):
+            # Another log, or entries added or removed: the indices no
+            # longer mean the same blocks.
+            self.set_selection(None)
+        else:
+            self.chart_tab.show_selection(self.selection)
         self.chart_tab.refresh_stats()
         self.analysis_tab.refresh()
 

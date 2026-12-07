@@ -2,12 +2,20 @@
 DataTab: the editable table of sleep/wake pairs (table_model.SleepTableModel)
 with Add Row / Delete Selected Row. Edits go straight into the window's
 SleepLog; the chart is refreshed through MainWindow.on_log_changed.
+
+Selection is shared with the chart (MainWindow.set_selection): selecting
+table rows (one contiguous range) selects those pairs' sleeps and the wakes
+between them on the chart; a chart selection selects the rows of the pairs
+it touches.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QHBoxLayout, QHeaderView, QPushButton, QTableView, QVBoxLayout, QWidget
+from PySide6.QtCore import QItemSelection, QItemSelectionModel
+from PySide6.QtWidgets import (
+    QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableView, QVBoxLayout, QWidget,
+)
 
 from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
 
@@ -40,7 +48,37 @@ class DataTab(QWidget):
             self.table.setItemDelegateForColumn(col, DateDelegate(self.table))
         self.table.setWordWrap(True)
         self.model.dataChanged.connect(self._on_data_changed)
+        self.table.setSelectionMode(QAbstractItemView.ContiguousSelection)
+        self._syncing_selection = False
+        self.table.selectionModel().selectionChanged.connect(self._on_table_selection)
         layout.addWidget(self.table)
+
+    # ---------- selection, shared with the chart ----------
+
+    def _on_table_selection(self, *_):
+        if self._syncing_selection:
+            return
+        pairs = self.model.row_count_pairs()
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
+                       if i.row() < pairs})
+        selection = (2 * rows[0], 2 * rows[-1]) if rows else None
+        self.window.set_selection(selection, source=self)
+
+    def show_selection(self, selection):
+        """Select the rows of the pairs that `selection` (block indices) touches."""
+        sm = self.table.selectionModel()
+        self._syncing_selection = True
+        try:
+            if selection is None:
+                sm.clearSelection()
+                return
+            r0, r1 = selection[0] // 2, selection[1] // 2
+            last_col = self.model.columnCount() - 1
+            sel = QItemSelection(self.model.index(r0, 0), self.model.index(r1, last_col))
+            sm.select(sel, QItemSelectionModel.ClearAndSelect)
+            self.table.scrollTo(self.model.index(r0, 0))
+        finally:
+            self._syncing_selection = False
 
     def _on_data_changed(self, *_):
         self.table.resizeRowsToContents()

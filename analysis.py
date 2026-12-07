@@ -20,7 +20,8 @@ change inside a sleep is counted right). Clock times and range filtering use
 the display time zone, like the chart.
 
 summarize(analysis, start, end) gives the stats for all data or for a range
-(display time; a period counts when it starts inside the range).
+(display time; a period counts when it starts inside the range);
+summarize_blocks() does the same for a chart selection (entry indices).
 
 Day length (tau): the sleep onsets of the main sleeps, as hours of the day,
 unwrapped (each one moved by whole days to stay within 12 h of the one
@@ -69,6 +70,7 @@ class LogAnalysis:
     naps: list[Period] = field(default_factory=list)
     wakes: list[Period] = field(default_factory=list)
     cycles: list[Cycle] | None = None
+    times: list[datetime] = field(default_factory=list)  # every entry, display time
     ignore_naps: bool = False
     nap_max_minutes: int = 0
 
@@ -91,7 +93,7 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
         pair_cycle.append(group if has_groups else None)
 
     nap_limit_h = nap_max_minutes / 60.0
-    result = LogAnalysis(ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes)
+    result = LogAnalysis(times=disp, ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes)
     for p in range(len(ts) // 2):
         a, b = 2 * p, 2 * p + 1
         hours = (utc[b] - utc[a]).total_seconds() / 3600.0
@@ -167,6 +169,20 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
                    Spread.of(lengths), per_day, estimate_day_length(main))
+
+
+def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, datetime] | None:
+    """Display-time range of the blocks first..last (block k = entry k to
+    entry k+1), or None if out of range."""
+    if not (0 <= first <= last < len(a.times) - 1):
+        return None
+    return a.times[first], a.times[last + 1]
+
+
+def summarize_blocks(a: LogAnalysis, first: int, last: int) -> Summary | None:
+    """Stats for a chart selection: the periods that start inside it."""
+    rng = block_range(a, first, last)
+    return summarize(a, *rng) if rng else None
 
 
 def clock_hours(dt: datetime) -> float:

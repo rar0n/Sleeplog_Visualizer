@@ -23,7 +23,16 @@ Row sizing:
 
 Interaction:
   - Click: reports the sleep/wake segment under the cursor via a callback.
-  - Hover: a full-height crosshair + date/time readout, using matplotlib's
+  - Selection: press inside a sleep or wake block and drag; the selection
+    runs from the start of the block pressed in to the end of the block the
+    cursor is in (or the other way round when dragging backwards), whole
+    blocks only. It is kept as log entry indices (first, last): block k is
+    timestamps[k] -> timestamps[k+1]. Every row that shows part of it gets
+    the marker, so double-plotted copies light up too. A click without
+    dragging selects that one block; a click outside the logged data, or
+    Esc, clears it. Drawn as a blitted overlay, like the crosshair.
+  - Hover: a full-height crosshair + date/time readout (above the plot
+    area, so the whole figure is blitted), using matplotlib's
     blitting so it's cheap on every mouse-move even with a large log (we
     only redraw two small overlay artists, not the whole chart).
 
@@ -39,7 +48,7 @@ from datetime import datetime, timedelta
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.widgets import SpanSelector
+from matplotlib.collections import PolyCollection
 from PySide6.QtCore import Qt as _Qt
 
 from data_model import SleepLog
@@ -201,8 +210,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
         super().__init__(self.fig)
         self.setParent(parent)
         self.ax = self.fig.add_subplot(111)
-        self._span_selector: SpanSelector | None = None
-        self._on_range_selected_cb = None
+        self._selection_callback = None
+        # Selected blocks as (first, last) entry indices, or None.
+        self.selection: tuple[int, int] | None = None
+        self._drag_anchor: int | None = None
+        self._selection_artist = None
+        self._ts: list[datetime] = []  # display-time timestamps of the last render
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -221,6 +234,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.mpl_connect("motion_notify_event", self._on_motion)
         self.mpl_connect("figure_leave_event", lambda _e: self._hide_crosshair())
         self.mpl_connect("button_press_event", self._on_click)
+        self.mpl_connect("button_release_event", self._on_release)
 
     def set_colors(self, colors: dict[str, str], selection_opacity: float = 0.3):
         """Set chart colors (keys as in DEFAULT_CHART_COLORS) and the
@@ -228,15 +242,13 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.colors = {**DEFAULT_CHART_COLORS, **colors}
         self.selection_opacity = min(max(selection_opacity, 0.0), 1.0)
         self.fig.set_facecolor(self.colors["background"])
-        if self._span_selector is not None:
-            self._span_selector.set_props(**self._selection_props())
 
     def _selection_props(self) -> dict:
         """The selection marker: translucent fill, opaque edge."""
         return dict(
-            facecolor=to_rgba(self.colors["selection"], self.selection_opacity),
-            edgecolor=self.colors["selection_edge"],
-            linewidth=1.0,
+            facecolors=[to_rgba(self.colors["selection"], self.selection_opacity)],
+            edgecolors=[self.colors["selection_edge"]],
+            linewidths=1.0,
         )
 
     # ---------- callbacks ----------
@@ -255,20 +267,39 @@ class ActogramCanvas(FigureCanvasQTAgg):
         """callback(info_text: str) called when the user clicks inside the chart."""
         self._click_callback = callback
 
-    def enable_range_selection(self, callback):
-        """callback(row_index_start, row_index_end) called on drag-select over rows."""
-        self._on_range_selected_cb = callback
-        self._span_selector = SpanSelector(
-            self.ax,
-            self._on_span_select,
-            "vertical",
-            useblit=True,
-            props=self._selection_props(),
-        )
+    def set_selection_callback(self, callback):
+        """callback(selection) after the user changed the selection with the
+        mouse or Esc: (first, last) entry indices, or None when cleared."""
+        self._selection_callback = callback
 
-    def _on_span_select(self, ymin, ymax):
-        if self._on_range_selected_cb:
-            self._on_range_selected_cb(ymin, ymax)
+    def set_selection(self, selection: tuple[int, int] | None):
+        """Show `selection` (entry indices) without calling the callback."""
+        self.selection = selection
+        self._blit_overlays()
+
+    def _emit_selection(self):
+        if self._selection_callback is not None:
+            self._selection_callback(self.selection)
+
+    def _block_at(self, target: datetime) -> int | None:
+        """Index k of the block ts[k] <= target < ts[k+1], or None outside the log."""
+        ts = self._ts
+        if len(ts) < 2 or target < ts[0] or target >= ts[-1]:
+            return None
+        lo, hi = 0, len(ts) - 2
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if ts[mid] <= target:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    def _target_at(self, event) -> datetime | None:
+        if event.inaxes != self.ax or event.xdata is None:
+            return None
+        found = self._find_row_and_segment(event.xdata, event.ydata)
+        return None if found is None else found[1]
 
     # ---------- Qt events ----------
 
@@ -285,6 +316,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
         super().resizeEvent(event)
         if self._resize_callback is not None:
             self._resize_callback()
+
+    def keyPressEvent(self, event):
+        if event.key() == _Qt.Key_Escape and self.selection is not None:
+            self._drag_anchor = None
+            self.selection = None
+            self._blit_overlays()
+            self._emit_selection()
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
     def leaveEvent(self, event):
         self._hide_crosshair()
@@ -305,6 +346,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
         return row_start, target, None, None, None
 
     def _on_motion(self, event):
+        if self._drag_anchor is not None:
+            target = self._target_at(event)
+            k = self._block_at(target) if target is not None else None
+            if k is None and target is not None and self._ts:
+                # Past either end of the log: stop at its first/last block.
+                k = 0 if target < self._ts[0] else len(self._ts) - 2
+            if k is not None:
+                sel = (min(self._drag_anchor, k), max(self._drag_anchor, k))
+                if sel != self.selection:
+                    self.selection = sel
         if event.inaxes != self.ax or self._bg is None or self._crosshair_line is None:
             self._hide_crosshair()
             return
@@ -313,29 +364,69 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._hide_crosshair()
             return
         row_start, target, *_ = found
-
-        self.restore_region(self._bg)
         self._crosshair_line.set_xdata([event.xdata, event.xdata])
         self._crosshair_line.set_visible(True)
         self._crosshair_text.set_position((event.xdata, -0.8))
         self._crosshair_text.set_text(target.strftime("%Y-%m-%d %H:%M"))
         self._crosshair_text.set_visible(True)
-        self.ax.draw_artist(self._crosshair_line)
-        self.ax.draw_artist(self._crosshair_text)
-        self.blit(self.ax.bbox)
+        self._blit_overlays()
 
     def _hide_crosshair(self):
         if self._bg is None or self._crosshair_line is None:
             return
         if not self._crosshair_line.get_visible():
             return
-        self.restore_region(self._bg)
         self._crosshair_line.set_visible(False)
         self._crosshair_text.set_visible(False)
-        self.blit(self.ax.bbox)
+        self._blit_overlays()
+
+    def _selection_rects(self) -> list[list[tuple[float, float]]]:
+        """One rectangle per visible row that shows part of the selection."""
+        if self.selection is None or len(self._ts) < 2:
+            return []
+        first, last = self.selection
+        if not (0 <= first <= last < len(self._ts) - 1):
+            return []
+        sel_start, sel_end = self._ts[first], self._ts[last + 1]
+        total = self._last_total_hours
+        half = getattr(self, "_bar_half_height", 0.45)
+        rects = []
+        for y, (row_start, _segs) in enumerate(self._last_rows):
+            row_end = row_start + timedelta(hours=total)
+            a, b = max(sel_start, row_start), min(sel_end, row_end)
+            if a >= b:
+                continue
+            x0 = (a - row_start).total_seconds() / 3600.0
+            x1 = (b - row_start).total_seconds() / 3600.0
+            rects.append([(x0, y - half), (x1, y - half), (x1, y + half), (x0, y + half)])
+        return rects
+
+    def _blit_overlays(self):
+        """Redraw the blitted overlays (selection, crosshair) on the saved
+        chart picture -- cheap, no full redraw."""
+        if self._bg is None:
+            return
+        self.restore_region(self._bg)
+        if self._selection_artist is not None:
+            self._selection_artist.set_verts(self._selection_rects())
+            self.ax.draw_artist(self._selection_artist)
+        if self._crosshair_line is not None and self._crosshair_line.get_visible():
+            self.ax.draw_artist(self._crosshair_line)
+            self.ax.draw_artist(self._crosshair_text)
+        self.blit(self.fig.bbox)
 
     def _on_click(self, event):
-        if event.inaxes != self.ax or self._click_callback is None:
+        if event.inaxes != self.ax:
+            return
+        if event.button == 1:
+            target = self._target_at(event)
+            k = self._block_at(target) if target is not None else None
+            self._drag_anchor = k
+            self.selection = None if k is None else (k, k)
+            self._blit_overlays()
+            if k is None:
+                self._emit_selection()  # cleared
+        if self._click_callback is None:
             return
         found = self._find_row_and_segment(event.xdata, event.ydata)
         if found is None:
@@ -352,6 +443,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
             f"{label}: {seg_start.strftime('%Y-%m-%d %H:%M')} \u2192 "
             f"{seg_end.strftime('%Y-%m-%d %H:%M')}  (duration {h}:{m:02d})"
         )
+
+    def _on_release(self, event):
+        if event.button == 1 and self._drag_anchor is not None:
+            self._drag_anchor = None
+            self._emit_selection()
 
     # ---------- rendering ----------
 
@@ -377,6 +473,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # instead of scaling proportionally with the row.
         gap_frac = min(0.4, 1.5 / max(row_height_px, 1))
         bar_half_height = (1.0 - gap_frac) / 2.0
+        self._bar_half_height = bar_half_height
+        self._ts = list(display_log.timestamps)
 
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
         self._last_rows = []
@@ -437,5 +535,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_text = ax.text(0, -0.8, "", color=c["crosshair"], fontsize=8,
                                         ha="center", va="bottom", animated=True, visible=False, clip_on=False)
 
+        self._selection_artist = PolyCollection([], animated=True, **self._selection_props())
+        ax.add_collection(self._selection_artist, autolim=False)
+
         self.draw()
-        self._bg = self.copy_from_bbox(ax.bbox)
+        self._bg = self.copy_from_bbox(self.fig.bbox)
+        self._blit_overlays()
