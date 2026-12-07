@@ -112,8 +112,9 @@ its block's width (`_fit_table_to_width`). Group borders get their own
 
 This is the part Ragnar most wants in every app. The whole tab is one
 `QScrollArea` (`setWidgetResizable(True)`, no frame), and the Save Settings /
-Load Settings / Reload Defaults row with its status line sits **below** the
-scroll area, always visible. Remember the scroll position across rebuilds.
+Load Settings / Reload Defaults row sits **below** the scroll area, always
+visible: buttons at the lower left, the status line to their right on the
+same line (not a line of its own). Remember the scroll position across rebuilds.
 
 ### 3.1 Title levels and frames
 Three levels, made by helpers (`_settings_section` / `_settings_subsection` /

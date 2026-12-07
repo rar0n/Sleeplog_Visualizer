@@ -522,8 +522,7 @@ class SettingsTab(QWidget):
 
         # ---- Save / Load / Reload Defaults, always visible ----
         bar = QHBoxLayout()
-        bar.setContentsMargins(12, 6, 12, 0)
-        bar.addStretch(1)
+        bar.setContentsMargins(12, 6, 12, 8)
         save_btn = QPushButton("Save Settings")
         save_btn.setToolTip(f"Save every setting to {SETTINGS_PATH.name} in the program folder.")
         save_btn.clicked.connect(self.save_settings)
@@ -539,15 +538,15 @@ class SettingsTab(QWidget):
         reset_btn.clicked.connect(self.reload_defaults)
         for b in (save_btn, load_btn, reset_btn):
             bar.addWidget(b)
-        bar.addStretch(1)
-        outer.addLayout(bar)
         # True while there are changes not written by Save Settings (asked
         # about on close, see MainWindow.closeEvent).
         self.dirty = False
+        # The status line sits right of the buttons, not on a line of its own.
         self.status_label = QLabel("")
-        self.status_label.setAlignment(Qt.AlignCenter)
-        self.status_label.setContentsMargins(12, 2, 12, 8)
-        outer.addWidget(self.status_label)
+        self.status_label.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        self.status_label.setContentsMargins(10, 0, 0, 0)
+        bar.addWidget(self.status_label, stretch=1)
+        outer.addLayout(bar)
 
     # ---------- building helpers ----------
 
