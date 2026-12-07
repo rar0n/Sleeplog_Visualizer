@@ -10,7 +10,7 @@ it is given.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 import analysis as A
 from chart_widget import (
-    ActogramCanvas, ChartConfig, build_rows, to_display_log,
+    ActogramCanvas, ChartConfig, build_rows, tau_first_row_start, to_display_log,
     effective_row_height_px, compute_visible_rows,
 )
 from settings_page import group_block
@@ -268,8 +268,20 @@ class ChartTab(QWidget):
         return float(s.tau_hours) if s.tau_mode and s.tau_hours else 24.0
 
     def _config(self) -> ChartConfig:
-        return ChartConfig(days_per_line=self.window.settings.days_per_line,
-                           day_length_hours=self.day_length())
+        s = self.window.settings
+        day_len = self.day_length()
+        first = None
+        if abs(day_len - 24.0) > 1e-9 and s.tau_anchor == "date" and self.window.log.timestamps:
+            ts0 = self._cached_display_log().timestamps[0]
+            try:
+                d = date.fromisoformat(s.tau_anchor_date)
+            except ValueError:
+                d = None
+            if d is not None:
+                anchor = datetime.combine(d, time(0), tzinfo=ts0.tzinfo)
+                first = tau_first_row_start(ts0, day_len, anchor)
+        return ChartConfig(days_per_line=s.days_per_line, day_length_hours=day_len,
+                           first_row_start=first, tick_style=s.tau_tick_style)
 
     # ---------- normalized (Non-24) chart ----------
 

@@ -32,9 +32,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QDate, Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -53,6 +53,8 @@ if TYPE_CHECKING:
 LINE_STYLES = [("solid", "Solid"), ("dashed", "Dashed"), ("dotted", "Dotted"),
                ("dashdot", "Dash-dot")]
 OVERLAP_STYLES = [("front", "Overlapped, shorter in front"), ("side", "Side by side")]
+TAU_TICK_STYLES = [("mars", "Mars-style (24 stretched hours)"),
+                   ("wrap", "Non-24 wrap-around (real hours)")]
 
 
 def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
@@ -294,11 +296,57 @@ class SettingsTab(QWidget):
             "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "
             "show where local time is on summer time."))
 
+        tau_group = QGroupBox("")
+        tau_layout = QVBoxLayout(tau_group)
+        tick_row = QHBoxLayout()
+        tick_tip = ("Hour ticks of the normalized (Non-24) chart. Mars-style: each day is split "
+                    "into 24 stretched or compressed hours, ticks at 00/06/12/18. Non-24 "
+                    "wrap-around: ticks every 6 real hours from the day's start, so a long day "
+                    "shows 24 before it wraps to 00. Shared by all themes.")
+        tick_label = QLabel("Hour ticks:")
+        tick_label.setToolTip(tick_tip)
+        self.tau_tick_combo = QComboBox()
+        for value, text in TAU_TICK_STYLES:
+            self.tau_tick_combo.addItem(text, value)
+        self.tau_tick_combo.setCurrentIndex(max(self.tau_tick_combo.findData(s.tau_tick_style), 0))
+        self.tau_tick_combo.setToolTip(tick_tip)
+        self.tau_tick_combo.currentIndexChanged.connect(self._on_tau_options)
+        tick_row.addWidget(tick_label)
+        tick_row.addWidget(self.tau_tick_combo)
+        tick_row.addStretch(1)
+        tau_layout.addLayout(tick_row)
+        anchor_tip = ("Where the normalized chart's days are counted from. Start of log: "
+                      "00:00 (Display zone) on the log's first day. Anchor date: 00:00 on the "
+                      "chosen date; days run from there in steps of the day length, also "
+                      "backwards. Shared by all themes.")
+        self.tau_anchor_log = QRadioButton("Days start at the start of the log")
+        self.tau_anchor_date_radio = QRadioButton("Days anchored to 00:00 on:")
+        self.tau_anchor_group = QButtonGroup(self)
+        for radio in (self.tau_anchor_log, self.tau_anchor_date_radio):
+            radio.setToolTip(anchor_tip)
+            self.tau_anchor_group.addButton(radio)
+        self.tau_anchor_date_edit = QDateEdit()
+        self.tau_anchor_date_edit.setCalendarPopup(True)
+        self.tau_anchor_date_edit.setDisplayFormat("yyyy.MM.dd")
+        self.tau_anchor_date_edit.setToolTip(anchor_tip)
+        tau_layout.addWidget(self.tau_anchor_log)
+        anchor_row = QHBoxLayout()
+        anchor_row.addWidget(self.tau_anchor_date_radio)
+        anchor_row.addWidget(self.tau_anchor_date_edit)
+        anchor_row.addStretch(1)
+        tau_layout.addLayout(anchor_row)
+        self._sync_tau_widgets()
+        self.tau_anchor_log.toggled.connect(self._on_tau_options)
+        self.tau_anchor_date_edit.dateChanged.connect(self._on_tau_options)
+        tau_layout.addWidget(italic_note(
+            "Turn the normalized chart on and set its day length on the Chart tab."))
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
             grid.block("Crosshair", crosshair_group, "half"),
             grid.block("Summer time (DST)", dst_group, "half"),
+            grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 
@@ -621,6 +669,35 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self._changed()
 
+    def _sync_tau_widgets(self):
+        """Show the normalized chart options of window.settings (no handlers)."""
+        s = self.window.settings
+        widgets = (self.tau_tick_combo, self.tau_anchor_log, self.tau_anchor_date_radio,
+                   self.tau_anchor_date_edit)
+        for w in widgets:
+            w.blockSignals(True)
+        self.tau_tick_combo.setCurrentIndex(max(self.tau_tick_combo.findData(s.tau_tick_style), 0))
+        by_date = s.tau_anchor == "date"
+        (self.tau_anchor_date_radio if by_date else self.tau_anchor_log).setChecked(True)
+        when = QDate.fromString(s.tau_anchor_date or "", "yyyy-MM-dd")
+        if not when.isValid():
+            log = self.window.log
+            first = log.timestamps[0] if log.timestamps else None
+            when = QDate(first.year, first.month, first.day) if first else QDate.currentDate()
+        self.tau_anchor_date_edit.setDate(when)
+        self.tau_anchor_date_edit.setEnabled(by_date)
+        for w in widgets:
+            w.blockSignals(False)
+
+    def _on_tau_options(self, *_):
+        s = self.window.settings
+        s.tau_tick_style = self.tau_tick_combo.currentData()
+        s.tau_anchor = "date" if self.tau_anchor_date_radio.isChecked() else "log_start"
+        s.tau_anchor_date = self.tau_anchor_date_edit.date().toString("yyyy-MM-dd")
+        self.tau_anchor_date_edit.setEnabled(s.tau_anchor == "date")
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_save_positions(self, checked: bool):
         self.window.settings.save_view_positions = bool(checked)
         self._changed()
@@ -774,6 +851,7 @@ class SettingsTab(QWidget):
         self.ma_spin.setValue(int(s.moving_average_days))
         self.ma_spin.blockSignals(False)
         self._sync_ma_enabled()
+        self._sync_tau_widgets()
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)

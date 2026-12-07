@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.19 Normalized chart: Mars-style / Non-24 wrap-around hour ticks; days from the
+                log start or anchored to a date.
 - 2026.12.07.18 Phase 4: normalized (Non-24) chart toggle with day length (H:MM:SS.fff)
                 and Use measured.
 - 2026.12.07.17 Settings: Save / Load / Reload Defaults at the lower left, status line beside them.

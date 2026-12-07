@@ -175,6 +175,14 @@ class AppSettings:
     # in hours (0 = not set yet: "Use measured" fills it in on first use).
     tau_mode: bool = False
     tau_hours: float = 0.0
+    # Normalized chart (global settings): hour ticks "mars" (each day split
+    # into 24 stretched/compressed hours: 00/06/12/18) or "wrap" (real hours
+    # since the day's start, which can pass 24 before wrapping to 00); and
+    # where the days are counted from: "log_start" (00:00 on the log's first
+    # day) or "date" (00:00 on tau_anchor_date, "YYYY-MM-DD").
+    tau_tick_style: str = "mars"
+    tau_anchor: str = "log_start"
+    tau_anchor_date: str = ""
     chart_top_row_start: str = ""   # ISO time of the chart's top row's start
     table_top_row: int = -1         # Sleep table's top visible row
 

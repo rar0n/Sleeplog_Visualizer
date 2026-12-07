@@ -218,3 +218,8 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Use measured**: the day length from the main sleeps' onsets (as in Statistics → Day length (τ)), of the selection if there is one, else of all data. The first time the mode is turned on with no length set, it starts from the measured one.
 - Mode and length are working state (kept on close). Switching keeps the top row's time in view.
 - Row dates are the date each row starts; with a day longer than 24 h a date is skipped now and then.
+
+## Normalized chart: hour ticks and day anchor (2026.12.07.19)
+- **Settings → Chart → Normalized (Non-24) chart** (shared by all themes):
+  - **Hour ticks**: *Mars-style* (default): each day split into 24 stretched/compressed hours, ticks at 00/06/12/18. *Non-24 wrap-around*: ticks every 6 real hours from the day's start, so a 24:39 day shows 00 06 12 18 24 and then wraps to 00 (that boundary label is left out when it would collide with "24"; its heavy line stays).
+  - **Days start at the start of the log** (default: 00:00, Display zone, on the log's first day) or **Days anchored to 00:00 on** a date: days run from that date in steps of the day length, backwards too, so the first row is the last day start at or before the log's first day.
