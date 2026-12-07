@@ -34,7 +34,7 @@ from __future__ import annotations
 import math
 import statistics
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from timezone_settings import TimezoneSettings
 
@@ -292,6 +292,57 @@ def _slope(xs: list[float], ys: list[float]) -> float | None:
     if sxx <= 0:
         return None
     return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+
+
+@dataclass(frozen=True)
+class OnsetTrend:
+    """A straight line through main-sleep onsets: onset k (k = 0 for the
+    last sleep of the fit) is at ref + k * tau_hours, display time."""
+    ref: datetime            # fitted onset of the fit's last sleep
+    tau_hours: float         # fitted day length (onset to onset)
+    sleep_hours: float       # mean main-sleep length in the fit
+    first_k: int             # k of the fit's first sleep (<= 0)
+    points: int              # sleeps in the fit
+
+    def onset(self, k: int) -> datetime:
+        return self.ref + timedelta(hours=k * self.tau_hours)
+
+    def onsets_until(self, end: datetime) -> list[datetime]:
+        """Fitted onsets from the fit's first sleep up to `end`."""
+        out = []
+        k = self.first_k
+        while True:
+            t = self.onset(k)
+            if t > end:
+                return out
+            out.append(t)
+            k += 1
+
+
+def onset_trend(main_sleeps: list[Period], min_points: int = 4) -> OnsetTrend | None:
+    """Least-squares line through the onsets of `main_sleeps`, each numbered
+    by the days (cycles) since the first, so a missed sleep (a gap in the
+    log) skips a number instead of bending the line. None with too few
+    sleeps or a day length outside DAY_LENGTH_RANGE."""
+    if len(main_sleeps) < min_points:
+        return None
+    guess = estimate_day_length(main_sleeps, min_points) or 24.0
+    t0 = main_sleeps[0].start
+    ks, hs = [0], [0.0]
+    for prev, s in zip(main_sleeps, main_sleeps[1:]):
+        dt = (s.start - prev.start).total_seconds() / 3600.0
+        hs.append((s.start - t0).total_seconds() / 3600.0)
+        ks.append(ks[-1] + max(1, round(dt / guess)))
+    tau = _slope([float(k) for k in ks], hs)
+    lo, hi = DAY_LENGTH_RANGE
+    if tau is None or not lo <= tau <= hi:
+        return None
+    n = len(ks)
+    intercept = sum(hs) / n - tau * sum(ks) / n
+    last_k = ks[-1]
+    ref = t0 + timedelta(hours=intercept + tau * last_k)
+    sleep = sum(s.hours for s in main_sleeps) / n
+    return OnsetTrend(ref, tau, sleep, -last_k, n)
 
 
 # ---------- formatting ----------

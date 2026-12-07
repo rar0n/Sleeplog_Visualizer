@@ -54,13 +54,13 @@ Built on matplotlib's `broken_barh`, which takes exactly this kind of
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
-from matplotlib.collections import PolyCollection
+from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
 from PySide6.QtCore import Qt as _Qt
 
@@ -144,6 +144,9 @@ class ChartConfig:
     # Normalized chart ticks: "mars" (quarters labelled 00/06/12/18) or "wrap"
     # (the same quarters, labelled in real hours since the day's start).
     tick_style: str = "mars"
+    # Rows go on past the log's end up to this time (the prediction), else
+    # they stop at the row holding the last entry.
+    extend_until: datetime | None = None
 
 
 def hour_ticks(day_len: float, days: int, style: str = "mars") -> tuple[list[float], list[str]]:
@@ -206,6 +209,8 @@ def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[date
 
     first_start = config.first_row_start or _beginning_of_day(log.timestamps[0])
     last_time = log.timestamps[-1]
+    if config.extend_until is not None and config.extend_until > last_time:
+        last_time = config.extend_until
 
     rows: list[tuple[datetime, list[tuple[datetime, datetime]]]] = []
     row_start = first_start
@@ -273,6 +278,37 @@ def segment_state(log, seg_start: datetime) -> str:
     return "asleep" if lo % 2 == 0 else "awake"
 
 
+@dataclass
+class ChartOverlay:
+    """Drawn over the chart's bars: a trend line through `onsets` (each
+    joined to the next, one row down) and faint predicted sleep blocks."""
+    onsets: list[datetime] = field(default_factory=list)
+    predictions: list[tuple[datetime, datetime]] = field(default_factory=list)
+    line_width: float = 1.5
+    line_style: str = "dashed"
+    prediction_opacity: float = 0.5
+
+
+def trend_segments(onsets: list[datetime], row_starts: list[datetime], day: timedelta,
+                   total_hours: float) -> list[list[tuple[float, float]]]:
+    """Line segments (x hours, y row) of the trend line for the rows
+    starting at `row_starts` (y = 0, 1, ...). Each onset is joined to the
+    next one in the row below, so the line keeps its slope across the
+    chart (one parallel copy per day shown on a row)."""
+    if len(onsets) < 2 or not row_starts:
+        return []
+    starts = [row_starts[0] - day] + list(row_starts)
+    segs = []
+    for y, rs in enumerate(starts, start=-1):
+        below = rs + day
+        for a, b in zip(onsets, onsets[1:]):
+            xa = (a - rs).total_seconds() / 3600.0
+            xb = (b - below).total_seconds() / 3600.0
+            if (0.0 <= xa <= total_hours) or (0.0 <= xb <= total_hours):
+                segs.append([(xa, y), (xb, y + 1)])
+    return segs
+
+
 class ActogramCanvas(FigureCanvasQTAgg):
     """Qt widget wrapping the matplotlib figure. Embed this directly in a layout."""
 
@@ -298,6 +334,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.dst_tint_opacity = 0.12
         # Crosshair label: local clock time instead of the axis time.
         self.show_local_time = False
+        self.overlay: ChartOverlay | None = None  # trend line / prediction
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -658,6 +695,28 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._bg = None
         self.draw_idle()
 
+    def _draw_overlay(self, rows, day: timedelta, total_hours: float, bar_half_height: float):
+        """Predicted sleep blocks and the trend line (self.overlay)."""
+        ov, c = self.overlay, self.colors
+        if ov is None or not rows:
+            return
+        if ov.predictions and ov.prediction_opacity > 0:
+            color = to_rgba(c["prediction"], ov.prediction_opacity)
+            span = timedelta(hours=total_hours)
+            for y, (rs, _segs) in enumerate(rows):
+                re = rs + span
+                bars = [((max(a, rs) - rs).total_seconds() / 3600.0,
+                         (min(b, re) - max(a, rs)).total_seconds() / 3600.0)
+                        for a, b in ov.predictions if a < re and b > rs]
+                if bars:
+                    self.ax.broken_barh(bars, (y - bar_half_height, 2 * bar_half_height),
+                                        facecolors=color, edgecolors="none", zorder=2)
+        segs = trend_segments(ov.onsets, [rs for rs, _ in rows], day, total_hours)
+        if segs:
+            self.ax.add_collection(LineCollection(
+                segs, colors=c["trend_line"], linewidths=ov.line_width,
+                linestyles=ov.line_style, zorder=5), autolim=False)
+
     def render(self, display_log, display_tz: TimezoneSettings,
                config: ChartConfig, row_offset: int, row_count: int, row_height_px: int,
                local_tz: TimezoneSettings | None = None):
@@ -730,6 +789,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
                             linestyle=(0, (2, 1)), zorder=4)
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
                             color=c["dst_label"], fontsize=fs(7), zorder=4)
+
+        self._draw_overlay(rows, timedelta(hours=day_len), total_hours, bar_half_height)
 
         ax.set_xlim(0, total_hours)
         ticks, labels = hour_ticks(day_len, dpl, config.tick_style)

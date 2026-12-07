@@ -255,10 +255,11 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Selection", "chart.selection_edge", "chart.selection",
                  "Selection marker: edge (Fg) and fill (Bg). The fill's translucency is "
                  "the Selection opacity setting."),
-        ColorRow("Trend line", "chart.trend_line", None, "Trend lines drawn over the chart.",
-                 in_use=False),
-        ColorRow("Prediction", None, "chart.prediction", "Predicted sleep blocks.",
-                 in_use=False),
+        ColorRow("Trend line", "chart.trend_line", None,
+                 "The trend line through the main sleeps' onsets (Chart tab side panel)."),
+        ColorRow("Prediction", None, "chart.prediction",
+                 "Predicted sleep blocks past the log's end. Their translucency is the "
+                 "Prediction opacity setting."),
     ],
     "Plots": [
         ColorRow("Plot area", "plot.text", "plot.background",

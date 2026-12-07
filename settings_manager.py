@@ -86,8 +86,9 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   bar_info_opacity_pct: opacity of the histograms' bar info boxes
 #   hover_tint_pct:       how far hovered histogram bars blend toward plot.hover
 #   scatter_size, scatter_opacity_pct: scatter plot points (size in points^2)
-#   trend_line_width_px:  trend lines over the chart (feature coming; no
-#                         Settings control until then)
+#   trend_line_width_px, trend_line_style: the chart's trend line (own
+#                         settings, apart from the plots' moving average lines)
+#   prediction_opacity_pct: the chart's predicted sleep blocks
 #   scrollbar_*:          the chart's and Sleep table's scrollbars (marker_scrollbar,
 #                         ported from DirComp): handle style plain/fisheye/circle,
 #                         handle opacity, track opacity (dims the markers, max
@@ -116,6 +117,8 @@ BUILTIN_LOOK = {
     "scatter_size": 12,
     "scatter_opacity_pct": 70,
     "trend_line_width_px": 1.5,
+    "trend_line_style": "dashed",
+    "prediction_opacity_pct": 70,
     "scrollbar_handle_style": "fisheye",
     "scrollbar_handle_opacity_pct": 78,
     "scrollbar_track_opacity_pct": 0,
@@ -125,7 +128,7 @@ BUILTIN_LOOK = {
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
-              "tau_mode", "tau_hours")
+              "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -189,6 +192,16 @@ class AppSettings:
     # in hours (0 = not set yet: "Use measured" fills it in on first use).
     tau_mode: bool = False
     tau_hours: float = 0.0
+    # Working state: the Chart tab's Trend line / Prediction checkboxes.
+    chart_trend_line: bool = False
+    chart_prediction: bool = False
+    # Chart trend line (global): fitted to the main sleeps of the last
+    # trend_fit_days days (0 = the whole log), or to the chart selection
+    # when there is one and trend_fit_selection is on; predicted sleep
+    # blocks for predict_days days past the log's end.
+    trend_fit_days: int = 14
+    trend_fit_selection: bool = True
+    predict_days: int = 7
     # Normalized chart (global settings): hour ticks "mars" (each day split
     # into 24 stretched/compressed hours: 00/06/12/18) or "wrap" (the same
     # quarter-day ticks labelled in real hours since the day's start); and

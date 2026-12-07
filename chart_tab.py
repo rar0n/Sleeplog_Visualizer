@@ -16,13 +16,13 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
+    QCheckBox, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
 import analysis as A
 from chart_widget import (
-    ActogramCanvas, ChartConfig, build_rows, tau_first_row_start, to_display_log,
+    ActogramCanvas, ChartConfig, ChartOverlay, build_rows, tau_first_row_start, to_display_log,
     effective_row_height_px, compute_visible_rows,
 )
 from marker_scrollbar import MarkerScrollBar
@@ -123,6 +123,7 @@ class ChartTab(QWidget):
         panel_layout.setContentsMargins(6, 0, 6, 6)
         self.stats_panel = StatsPanel()
         panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
+        panel_layout.addWidget(group_block("Trend line", self._build_trend_group()))
         panel_layout.addStretch(1)
         self.side_panel = QScrollArea()
         self.side_panel.setWidgetResizable(True)
@@ -135,6 +136,113 @@ class ChartTab(QWidget):
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setCollapsible(0, False)
         self._panel_sized = False
+
+    def _build_trend_group(self) -> QGroupBox:
+        s = self.window.settings
+        group = QGroupBox("")
+        box = QVBoxLayout(group)
+        self.trend_check = QCheckBox("Trend line")
+        self.trend_check.setToolTip(
+            "A straight line through the main sleeps' onsets (naps left out as set in "
+            "Settings → Plots → Naps), fitted to the selection or the last days "
+            "(Settings → Chart → Trend line and prediction). It is drawn over the fitted "
+            "sleeps and on through the prediction.")
+        self.trend_check.setChecked(bool(s.chart_trend_line))
+        self.trend_check.toggled.connect(self._on_trend_toggles)
+        self.predict_check = QCheckBox("Prediction")
+        self.predict_check.setToolTip(
+            "Faint sleep blocks past the log's end, where the trend line puts the next "
+            "onsets, each as long as the fitted sleeps on average. How many days: Settings "
+            "→ Chart → Trend line and prediction.")
+        self.predict_check.setChecked(bool(s.chart_prediction))
+        self.predict_check.toggled.connect(self._on_trend_toggles)
+        row = QHBoxLayout()
+        row.addWidget(self.trend_check)
+        row.addWidget(self.predict_check)
+        row.addStretch(1)
+        box.addLayout(row)
+        self.trend_label = QLabel("")
+        self.trend_label.setWordWrap(True)
+        box.addWidget(self.trend_label)
+        self._trend_cache_key = None
+        self._trend_cache = (None, "")
+        return group
+
+    def _on_trend_toggles(self, *_):
+        s = self.window.settings
+        s.chart_trend_line = self.trend_check.isChecked()
+        s.chart_prediction = self.predict_check.isChecked()
+        s.save_quiet(("chart_trend_line", "chart_prediction"))
+        top = self.top_row_start()
+        self.refresh()
+        self.scroll_to_row_start(top)
+
+    def trend(self) -> tuple[A.OnsetTrend | None, str]:
+        """The onset trend line (None if off or not enough sleeps) and a
+        line saying what it was fitted to."""
+        w, s = self.window, self.window.settings
+        if not (s.chart_trend_line or s.chart_prediction) or not w.log.timestamps:
+            return None, ""
+        chart_sel = self.canvas.selection
+        use_sel = bool(s.trend_fit_selection) and chart_sel is not None
+        key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, bool(s.ignore_naps),
+               int(s.nap_max_minutes), int(s.trend_fit_days),
+               chart_sel if use_sel else None)
+        if key == self._trend_cache_key:
+            return self._trend_cache
+        a = w.analysis()
+        mains = a.main_sleeps
+        if use_sel:
+            times = A.selection_times(a, chart_sel)
+            mains = [p for p in mains if times is not None and A.in_range(p.start, times, None)]
+            source = "the selection"
+        elif int(s.trend_fit_days) > 0 and mains:
+            since = mains[-1].start - timedelta(days=int(s.trend_fit_days))
+            mains = [p for p in mains if p.start >= since]
+            source = f"the last {int(s.trend_fit_days)} days"
+        else:
+            source = "the whole log"
+        trend = A.onset_trend(mains)
+        if trend is None:
+            text = f"Not enough main sleeps in {source} for a trend line (at least 4)."
+        else:
+            text = (f"Day length {A.fmt_hms(trend.tau_hours)} from {trend.points} sleeps in "
+                    f"{source}; mean sleep {A.fmt_hm(trend.sleep_hours)}.")
+            last = a.times[-1] if a.times else None
+            if last is not None:
+                nxt = next((t for t in (trend.onset(k) for k in range(0, 400)) if t > last), None)
+                if nxt is not None:
+                    text += f" Next onset ≈ {nxt:%Y.%m.%d %H:%M}."
+        self._trend_cache_key, self._trend_cache = key, (trend, text)
+        return trend, text
+
+    def _overlay(self) -> tuple[ChartOverlay | None, datetime | None]:
+        """What to draw over the chart, and how far the rows must go on."""
+        s = self.window.settings
+        trend, text = self.trend()
+        self.trend_label.setText(text)
+        if trend is None:
+            return None, None
+        last = self._cached_display_log().timestamps[-1]
+        end = last
+        predictions = []
+        if s.chart_prediction:
+            end = last + timedelta(days=int(s.predict_days))
+            dur = timedelta(hours=trend.sleep_hours)
+            k = 0
+            while True:
+                t = trend.onset(k)
+                if t > end:
+                    break
+                if t > last:
+                    predictions.append((t, t + dur))
+                k += 1
+        onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours)) if s.chart_trend_line else []
+        overlay = ChartOverlay(
+            onsets, predictions, float(s.look_value("trend_line_width_px")),
+            str(s.look_value("trend_line_style")),
+            int(s.look_value("prediction_opacity_pct")) / 100.0)
+        return overlay, (end if predictions else None)
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -268,6 +376,9 @@ class ChartTab(QWidget):
         the label; `scroll` brings its first row into view."""
         self.canvas.set_selection(selection)
         selection = self.canvas.selection
+        s = self.window.settings
+        if (s.chart_trend_line or s.chart_prediction) and s.trend_fit_selection:
+            self.refresh()  # the trend line is fitted to the selection
         self.update_markers()
         self.clear_button.setEnabled(selection is not None)
         times = A.selection_times(self.window.analysis(), selection) if selection else None
@@ -350,8 +461,11 @@ class ChartTab(QWidget):
             if d is not None:
                 anchor = datetime.combine(d, t, tzinfo=ts0.tzinfo)
                 first = tau_first_row_start(ts0, day_len, anchor)
+        overlay, extend = self._overlay()
+        self.canvas.overlay = overlay
         return ChartConfig(days_per_line=s.days_per_line, day_length_hours=day_len,
-                           first_row_start=first, tick_style=s.tau_tick_style)
+                           first_row_start=first, tick_style=s.tau_tick_style,
+                           extend_until=extend)
 
     # ---------- normalized (Non-24) chart ----------
 

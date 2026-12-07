@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.30 Phase 5: chart trend line through main-sleep onsets + predicted sleep blocks.
 - 2026.12.07.29 Settings → GUI → Button colors: general buttons + Save / Load / Reload Defaults.
 - 2026.12.07.28 Scrollbar marker color; color picker opens with the current color in focus.
 - 2026.12.07.27 Multi-range selection (chart Ctrl+drag, Sleep table rows, Select in chart from
@@ -61,12 +62,8 @@ Done
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
 
 Planned
-- Color rows for trend line and prediction are pre-defined (themes.COLOR_TABLES,
-  in_use=False); they appear in Settings when those features land.
 - Analysis phases (decided 2026-12-07):
-  5 Overlays: trend line through sleep onsets, prediction as faint blocks, with a
-    setting for the number of predicted days. Chart trend lines get their own style
-    settings (separate from the plot lines).
+  (5 trend line + prediction: done in 2026.12.07.30)
   6 Moon phase correlation (phase computed in-app).
   7 Periodogram (Lomb-Scargle / FFT), feeding predictions.
 - More chart types (Ragnar to describe); more plot types later.

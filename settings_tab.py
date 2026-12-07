@@ -245,6 +245,7 @@ class SettingsTab(QWidget):
         # Per-theme widgets, filled by _look_spin() / _look_combo() / _color_block().
         self.look_spins: dict[str, SliderSpinBox] = {}
         self.look_combos: dict[str, QComboBox] = {}
+        self.look_doubles: dict[str, SliderDoubleSpinBox] = {}
         self.color_tables: list[ColorTable] = []
 
         # ---- GUI ----
@@ -412,12 +413,67 @@ class SettingsTab(QWidget):
         tau_layout.addWidget(italic_note(
             "Turn the normalized chart on and set its day length on the Chart tab."))
 
+        # Trend line and prediction (phase 5): fit and prediction days are
+        # shared; the line's look and the prediction's opacity are per theme.
+        trend_group = QGroupBox("")
+        trend_layout = QVBoxLayout(trend_group)
+        self.trend_spins: dict[str, SliderSpinBox] = {}
+        for key, title, lo, hi, tip in (
+                ("trend_fit_days", "Fit to the last", 0, 365,
+                 "The trend line is fitted to the main sleeps of this many days before the "
+                 "log's last sleep. 0 = the whole log."),
+                ("predict_days", "Predicted days", 1, 90,
+                 "How many days past the log's end the prediction (and the trend line) "
+                 "goes on.")):
+            spin = SliderSpinBox()
+            spin.setRange(lo, hi)
+            spin.setSuffix(" d")
+            if key == "trend_fit_days":
+                spin.setSpecialValueText("whole log")
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            trend_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_trend_options)
+            self.trend_spins[key] = spin
+        self.trend_sel_check = QCheckBox("Fit to the chart selection when there is one")
+        self.trend_sel_check.setToolTip(
+            "On: with a chart selection, the trend line is fitted to the main sleeps in it "
+            "instead of the last days. Shared by all themes.")
+        self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
+        self.trend_sel_check.toggled.connect(self._on_trend_options)
+        trend_layout.addWidget(self.trend_sel_check)
+        style_line = QHBoxLayout()
+        style_label = QLabel("Line:")
+        style_tip = "Line style of the chart's trend line. Per theme."
+        style_label.setToolTip(style_tip)
+        style_line.addWidget(style_label)
+        style_line.addWidget(self._look_combo("trend_line_style", LINE_STYLES, style_tip,
+                                              self._on_trend_look))
+        style_line.addWidget(self._look_double(
+            "trend_line_width_px", 0.5, 6.0, 0.5, " pt",
+            "Thickness of the chart's trend line. Per theme.", self._on_trend_look))
+        style_line.addStretch(1)
+        trend_layout.addLayout(style_line)
+        self._look_spin(
+            trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
+            "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "
+            "theme.", self._on_trend_look)
+        trend_layout.addWidget(italic_note(
+            "Turn them on in the Chart tab's side panel. Colors: Trend line and Prediction "
+            "in the chart's color table."))
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
             grid.block("Crosshair", crosshair_group, "half"),
             grid.block("Summer time (DST)", dst_group, "half"),
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
+            grid.block("Trend line and prediction", trend_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 
@@ -485,7 +541,6 @@ class SettingsTab(QWidget):
             "is shared."))
 
         # Per-theme plot look: moving average lines, histograms, scatter points.
-        self.look_doubles: dict[str, SliderDoubleSpinBox] = {}
         lines_group = QGroupBox("")
         lines_layout = QVBoxLayout(lines_group)
         lines_row, lines_grid = _boxed_grid()
@@ -717,7 +772,7 @@ class SettingsTab(QWidget):
         return spin
 
     def _look_double(self, key: str, lo: float, hi: float, step: float, suffix: str,
-                     tooltip: str) -> SliderDoubleSpinBox:
+                     tooltip: str, handler=None) -> SliderDoubleSpinBox:
         """A per-theme decimal look value as a spin box (no slider: it shares
         its row with other controls)."""
         spin = SliderDoubleSpinBox()
@@ -727,11 +782,12 @@ class SettingsTab(QWidget):
         spin.setSuffix(suffix)
         spin.setValue(float(self.window.settings.look_value(key)))
         spin.setToolTip(tooltip)
-        spin.valueChanged.connect(self._on_plot_look)
+        spin.valueChanged.connect(handler or self._on_plot_look)
         self.look_doubles[key] = spin
         return spin
 
-    def _look_combo(self, key: str, options: list[tuple[str, str]], tooltip: str) -> QComboBox:
+    def _look_combo(self, key: str, options: list[tuple[str, str]], tooltip: str,
+                    handler=None) -> QComboBox:
         """A per-theme look value as a combo box of (value, label) options."""
         combo = QComboBox()
         for value, label in options:
@@ -739,7 +795,7 @@ class SettingsTab(QWidget):
         index = combo.findData(self.window.settings.look_value(key))
         combo.setCurrentIndex(max(index, 0))
         combo.setToolTip(tooltip)
-        combo.currentIndexChanged.connect(self._on_plot_look)
+        combo.currentIndexChanged.connect(handler or self._on_plot_look)
         self.look_combos[key] = combo
         return combo
 
@@ -883,6 +939,22 @@ class SettingsTab(QWidget):
         self.ma_spin.setEnabled(on)
         self.ma_title.setEnabled(on)
 
+    def _on_trend_options(self, *_):
+        s = self.window.settings
+        s.trend_fit_days = int(self.trend_spins["trend_fit_days"].value())
+        s.predict_days = int(self.trend_spins["predict_days"].value())
+        s.trend_fit_selection = self.trend_sel_check.isChecked()
+        self.window.chart_tab.refresh()
+        self._changed()
+
+    def _on_trend_look(self, *_):
+        s = self.window.settings
+        s.set_look_value("trend_line_style", self.look_combos["trend_line_style"].currentData())
+        s.set_look_value("trend_line_width_px", float(self.look_doubles["trend_line_width_px"].value()))
+        s.set_look_value("prediction_opacity_pct", int(self.look_spins["prediction_opacity_pct"].value()))
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_n24_limits(self, *_):
         s = self.window.settings
         s.n24_min_hours = int(self.n24_spins["n24_min_hours"].value())
@@ -975,10 +1047,13 @@ class SettingsTab(QWidget):
         self.ma_spin.blockSignals(False)
         self._sync_ma_enabled()
         self._sync_tau_widgets()
-        for key, spin in self.n24_spins.items():
+        for key, spin in {**self.n24_spins, **self.trend_spins}.items():
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
+        self.trend_sel_check.blockSignals(True)
+        self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
+        self.trend_sel_check.blockSignals(False)
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)
