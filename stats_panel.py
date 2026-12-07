@@ -1,0 +1,116 @@
+"""
+StatsPanel: the Statistics block in the Chart tab's side panel. A grid of
+rows (Sleep: mean, Wake: mean, Cycle length, Day length...) with one column
+for all data and one for the selection. Values come from
+analysis.summarize(); the median / SD / count of each row are in its
+tooltip, so the grid stays narrow.
+"""
+from __future__ import annotations
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QVBoxLayout
+
+import analysis as A
+from settings_page import italic_note
+
+DASH = "–"
+
+
+def _spread_tip(name: str, sp: A.Spread) -> str:
+    if not sp.n:
+        return f"{name}: no data."
+    parts = [f"{name}: {sp.n} values", f"mean {A.fmt_hm(sp.mean)}", f"median {A.fmt_hm(sp.median)}"]
+    if sp.sd is not None:
+        parts.append(f"SD {A.fmt_hm(sp.sd)}")
+    return ", ".join(parts) + " (h:mm)."
+
+
+# (row key, label, row tooltip). The rows "naps*" only show when naps are
+# ignored; "per_cycle" only when the log has blank-line groups.
+ROWS = [
+    ("span", "Days", "Days from the first to the last logged entry."),
+    ("sleep_n", "Sleeps", "Number of sleeps (main sleeps when naps are ignored)."),
+    ("sleep_mean", "Sleep: mean", "Average length of one sleep (main sleeps when naps are ignored)."),
+    ("sleep_median", "Sleep: median", "Middle value of the sleep lengths: half are shorter, half longer."),
+    ("per_cycle", "Sleep: per cycle",
+     "Average sleep per cycle, a cycle being one blank-line group in the log, naps included."),
+    ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Analysis)."),
+    ("naps_mean", "Nap: mean", "Average length of one nap."),
+    ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
+    ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
+    ("cycle_mean", "Cycle: mean",
+     "Average time from falling asleep to falling asleep the next time (main sleeps)."),
+    ("per_day", "Sleep per 24 h", "Total sleep, naps included, divided by the logged days."),
+    ("tau", "Day length (τ)",
+     "Estimated day length: a straight line fitted through the times you fell asleep "
+     "(main sleeps), over real time. Over 24 h means a drift later each day."),
+]
+
+
+def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
+    """{row key: (text, tooltip)} for one column."""
+    if sm is None:
+        return {}
+    v: dict[str, tuple[str, str]] = {
+        "span": (f"{sm.span_days:.1f}", A.fmt_span(sm.first, sm.last)),
+        "sleep_n": (str(sm.sleeps.n), ""),
+        "sleep_mean": (A.fmt_hm(sm.sleeps.mean), _spread_tip("Sleep", sm.sleeps)),
+        "sleep_median": (A.fmt_hm(sm.sleeps.median), _spread_tip("Sleep", sm.sleeps)),
+        "naps_n": (str(sm.naps.n), ""),
+        "naps_mean": (A.fmt_hm(sm.naps.mean), _spread_tip("Nap", sm.naps)),
+        "wake_mean": (A.fmt_hm(sm.wakes.mean), _spread_tip("Wake", sm.wakes)),
+        "wake_median": (A.fmt_hm(sm.wakes.median), _spread_tip("Wake", sm.wakes)),
+        "cycle_mean": (A.fmt_hm(sm.cycle_length.mean), _spread_tip("Cycle", sm.cycle_length)),
+        "per_day": (A.fmt_hm(sm.sleep_per_day), ""),
+        "tau": (A.fmt_hms(sm.day_length), A.fmt_hms(sm.day_length, 3)),
+    }
+    if sm.per_cycle is not None:
+        v["per_cycle"] = (A.fmt_hm(sm.per_cycle.mean), _spread_tip("Sleep per cycle", sm.per_cycle))
+    return v
+
+
+class StatsPanel(QGroupBox):
+    def __init__(self):
+        super().__init__("")
+        outer = QVBoxLayout(self)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(2)
+        for col, text in ((1, "All"), (2, "Selection")):
+            head = QLabel(f"<b>{text}</b>")
+            head.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            grid.addWidget(head, 0, col)
+        self._labels: dict[str, tuple[QLabel, QLabel, QLabel]] = {}
+        for r, (key, text, tip) in enumerate(ROWS, start=1):
+            name = QLabel(text)
+            name.setToolTip(tip)
+            cells = []
+            for col in (1, 2):
+                cell = QLabel(DASH)
+                cell.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                cell.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                grid.addWidget(cell, r, col)
+                cells.append(cell)
+            grid.addWidget(name, r, 0)
+            self._labels[key] = (name, cells[0], cells[1])
+        grid.setColumnStretch(0, 1)
+        outer.addLayout(grid)
+        self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
+        outer.addWidget(self.note)
+
+    def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
+                       ignore_naps: bool):
+        cols = (_values(all_data), _values(selection))
+        has_cycles = all_data is not None and all_data.per_cycle is not None
+        for key, (name, *cells) in self._labels.items():
+            visible = True
+            if key.startswith("naps"):
+                visible = ignore_naps
+            elif key == "per_cycle":
+                visible = has_cycles
+            for w in (name, *cells):
+                w.setVisible(visible)
+            for cell, values in zip(cells, cols):
+                text, tip = values.get(key, (DASH, ""))
+                cell.setText(text)
+                cell.setToolTip(tip)

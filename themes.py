@@ -6,7 +6,7 @@ A theme is a named set of colors in groups:
 
   - "ui":    the GUI (Qt palette roles, plus group borders and notes)
   - "chart": the actogram chart (bars, grid, text, selection, trend line...)
-  - "plot":  analysis plots (histograms, scatter plots; coming)
+  - "plot":  analysis plots (histograms, scatter plots)
 
 A color is named "group.key" (e.g. "chart.asleep"). Built-in values live in
 BUILTIN_THEMES; the theme list (and the Settings tab's Theme radio buttons)
@@ -195,11 +195,10 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
     ],
     "Analysis plots": [
         ColorRow("Plot area", "plot.text", "plot.background",
-                 "Labels and background of analysis plots.", in_use=False),
-        ColorRow("Plot grid", "plot.grid", None, "Grid lines and frame of analysis plots.",
-                 in_use=False),
-        ColorRow("Sleep", None, "plot.sleep", "Bars and points for sleep.", in_use=False),
-        ColorRow("Wake", None, "plot.wake", "Bars and points for wake.", in_use=False),
+                 "Labels and background of analysis plots."),
+        ColorRow("Plot grid", "plot.grid", None, "Grid lines and frame of analysis plots."),
+        ColorRow("Sleep", None, "plot.sleep", "Bars and points for sleep."),
+        ColorRow("Wake", None, "plot.wake", "Bars and points for wake."),
     ],
 }
 

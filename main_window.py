@@ -1,7 +1,9 @@
 """
 MainWindow: holds the app state (settings, time zones, the SleepLog) and the
-four tabs: Chart | Data | Save / Load | Settings. The apply_* methods are
-what a settings change calls to take effect at once (see settings_tab.py).
+tabs: Chart | Analysis | Data | Save / Load | Settings. The apply_* methods
+are what a settings change calls to take effect at once (see
+settings_tab.py). analysis() gives the cached analysis.LogAnalysis of the
+log; on_log_changed() (every edit, load or import) invalidates it.
 """
 from __future__ import annotations
 
@@ -9,6 +11,8 @@ from datetime import datetime
 
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox, QTabWidget
 
+import analysis as A
+from analysis_tab import AnalysisTab
 from chart_tab import ChartTab
 from constants import WINDOW_TITLE
 from data_model import SleepLog, SleepLogError
@@ -32,6 +36,10 @@ class MainWindow(QMainWindow):
         self.recording_tz = self.settings.recording_tz()
         self.display_tz = self.settings.display_tz()
         self.selected_range: tuple[datetime, datetime] | None = None
+        # Bumped on every log change; keys the chart's and analysis caches.
+        self.log_revision = 0
+        self._analysis: A.LogAnalysis | None = None
+        self._analysis_key = None
 
         if self.settings.last_log_path:
             try:
@@ -43,10 +51,12 @@ class MainWindow(QMainWindow):
 
         tabs = QTabWidget()
         self.chart_tab = ChartTab(self)
+        self.analysis_tab = AnalysisTab(self)
         self.data_tab = DataTab(self)
         self.save_load_tab = SaveLoadTab(self)
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
+        tabs.addTab(self.analysis_tab, "Analysis")
         tabs.addTab(self.data_tab, "Data")
         tabs.addTab(self.save_load_tab, "Save / Load")
         tabs.addTab(self.settings_tab, "Settings")
@@ -65,6 +75,13 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(s.theme, s.color_overrides())
         apply_ui_theme(QApplication.instance(), self.theme, int(s.look_value("disabled_fade_pct")))
         self.apply_chart_colors()
+        self.apply_plot_colors()
+
+    def apply_plot_colors(self):
+        """Only the analysis plots' colors."""
+        s = self.settings
+        self.theme = resolve_theme(s.theme, s.color_overrides())
+        self.analysis_tab.refresh()
 
     def apply_chart_colors(self):
         """Only the chart's colors and selection opacity (no GUI restyle)."""
@@ -123,8 +140,28 @@ class MainWindow(QMainWindow):
         self.apply_time_zones()
         self.on_log_changed()
 
+    def analysis(self) -> A.LogAnalysis:
+        """The log's analysis (periods, naps, cycles), cached until the log,
+        a time zone or the nap options change."""
+        s = self.settings
+        key = (id(self.log), self.log_revision, self.recording_tz, self.display_tz,
+               bool(s.ignore_naps), int(s.nap_max_minutes))
+        if self._analysis is None or self._analysis_key != key:
+            self._analysis = A.analyze(self.log, self.recording_tz, self.display_tz,
+                                       bool(s.ignore_naps), int(s.nap_max_minutes))
+            self._analysis_key = key
+        return self._analysis
+
+    def apply_analysis_options(self):
+        """After Ignore naps / nap limit changed."""
+        self.chart_tab.refresh_stats()
+        self.analysis_tab.refresh()
+
     def on_log_changed(self):
+        self.log_revision += 1
         self.chart_tab.refresh()
+        self.chart_tab.refresh_stats()
+        self.analysis_tab.refresh()
 
     def closeEvent(self, event):
         if self.settings_tab.dirty:

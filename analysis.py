@@ -1,0 +1,245 @@
+"""
+Sleep analysis: the math behind the stats panel and the Analysis tab. No Qt
+here, so it can be tested on its own.
+
+analyze(log, recording_tz, display_tz, ignore_naps, nap_max_minutes) turns
+the SleepLog into periods:
+
+  - sleeps:      every sleep/wake pair's sleep part.
+  - naps:        sleeps shorter than the nap limit, when "Ignore naps" is on
+                 (otherwise empty).
+  - main_sleeps: the sleeps that are not naps.
+  - wakes:       the time from the end of one main sleep to the start of the
+                 next. A nap in between counts as awake ("ignored").
+  - cycles:      the blank-line groups of the log (SleepLog.group_breaks),
+                 each with its total sleep, naps included. None when the log
+                 has no blank lines at all.
+
+Durations use real elapsed time (via the recording time zone, so a DST
+change inside a sleep is counted right). Clock times and range filtering use
+the display time zone, like the chart.
+
+summarize(analysis, start, end) gives the stats for all data or for a range
+(display time; a period counts when it starts inside the range).
+
+Day length (tau): the sleep onsets of the main sleeps, as hours of the day,
+unwrapped (each one moved by whole days to stay within 12 h of the one
+before), then a least-squares line over real time. A slope of s hours per
+day means each cycle is tau = 24 * 24 / (24 - s) hours. Gaps in the log
+don't bias it, since the fit is over real time, not over the cycle count.
+"""
+from __future__ import annotations
+
+import math
+import statistics
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from timezone_settings import TimezoneSettings
+
+
+@dataclass(frozen=True)
+class Period:
+    kind: str                # "sleep" or "wake"
+    start_utc: datetime      # aware UTC instants: for durations
+    end_utc: datetime
+    start: datetime          # naive display time: for clock times and ranges
+    end: datetime
+    pair_index: int          # the log's pair index (sleep at entry 2*i)
+    cycle_index: int | None  # blank-line group, None if the log has none
+    is_nap: bool = False
+
+    @property
+    def hours(self) -> float:
+        return (self.end_utc - self.start_utc).total_seconds() / 3600.0
+
+
+@dataclass(frozen=True)
+class Cycle:
+    index: int
+    start: datetime          # display time of its first sleep
+    sleep_hours: float       # all sleep in the group, naps included
+    sleep_count: int
+
+
+@dataclass
+class LogAnalysis:
+    sleeps: list[Period] = field(default_factory=list)
+    main_sleeps: list[Period] = field(default_factory=list)
+    naps: list[Period] = field(default_factory=list)
+    wakes: list[Period] = field(default_factory=list)
+    cycles: list[Cycle] | None = None
+    ignore_naps: bool = False
+    nap_max_minutes: int = 0
+
+
+def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
+            ignore_naps: bool = False, nap_max_minutes: int = 0) -> LogAnalysis:
+    ts = log.timestamps
+    utc = [recording_tz.to_utc(t) for t in ts]
+    disp = [display_tz.from_utc(u) for u in utc]
+
+    # Cycle (blank-line group) of each pair: a break after entry i ends the
+    # group; the pair holding entry i+1 starts the next one.
+    breaks = set(getattr(log, "group_breaks", ()) or ())
+    has_groups = bool(breaks)
+    pair_cycle: list[int | None] = []
+    group = 0
+    for p in range(len(ts) // 2):
+        if has_groups and p > 0 and any(b in breaks for b in (2 * p - 1, 2 * p - 2)):
+            group += 1
+        pair_cycle.append(group if has_groups else None)
+
+    nap_limit_h = nap_max_minutes / 60.0
+    result = LogAnalysis(ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes)
+    for p in range(len(ts) // 2):
+        a, b = 2 * p, 2 * p + 1
+        hours = (utc[b] - utc[a]).total_seconds() / 3600.0
+        nap = ignore_naps and hours < nap_limit_h
+        period = Period("sleep", utc[a], utc[b], disp[a], disp[b], p, pair_cycle[p], nap)
+        result.sleeps.append(period)
+        (result.naps if nap else result.main_sleeps).append(period)
+
+    for prev, nxt in zip(result.main_sleeps, result.main_sleeps[1:]):
+        result.wakes.append(Period("wake", prev.end_utc, nxt.start_utc, prev.end, nxt.start,
+                                   prev.pair_index, prev.cycle_index))
+
+    if has_groups:
+        by_group: dict[int, list[Period]] = {}
+        for s in result.sleeps:
+            by_group.setdefault(s.cycle_index, []).append(s)
+        result.cycles = [Cycle(g, ss[0].start, sum(s.hours for s in ss), len(ss))
+                         for g, ss in sorted(by_group.items())]
+    return result
+
+
+# ---------- stats ----------
+
+@dataclass(frozen=True)
+class Spread:
+    """Count, mean, median and standard deviation of a list of hours."""
+    n: int
+    mean: float | None
+    median: float | None
+    sd: float | None
+
+    @classmethod
+    def of(cls, values: list[float]) -> "Spread":
+        if not values:
+            return cls(0, None, None, None)
+        sd = statistics.stdev(values) if len(values) > 1 else None
+        return cls(len(values), statistics.fmean(values), statistics.median(values), sd)
+
+
+@dataclass(frozen=True)
+class Summary:
+    first: datetime | None
+    last: datetime | None
+    span_days: float
+    sleeps: Spread           # per sleep: main sleeps (all sleeps if naps aren't ignored)
+    naps: Spread             # only when ignoring naps
+    per_cycle: Spread | None  # sleep per blank-line group, naps included
+    wakes: Spread
+    cycle_length: Spread     # main sleep onset to the next onset
+    sleep_per_day: float | None  # hours of sleep (naps included) per 24 h
+    day_length: float | None     # tau estimate, hours
+
+
+def in_range(p_start: datetime, start: datetime | None, end: datetime | None) -> bool:
+    return (start is None or p_start >= start) and (end is None or p_start < end)
+
+
+def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | None = None) -> Summary:
+    sleeps = [s for s in a.sleeps if in_range(s.start, start, end)]
+    main = [s for s in a.main_sleeps if in_range(s.start, start, end)]
+    naps = [s for s in a.naps if in_range(s.start, start, end)]
+    wakes = [w for w in a.wakes if in_range(w.start, start, end)]
+    cycles = None
+    if a.cycles is not None:
+        cycles = Spread.of([c.sleep_hours for c in a.cycles if in_range(c.start, start, end)])
+    onsets = [s.start_utc for s in main]
+    lengths = [(b - x).total_seconds() / 3600.0 for x, b in zip(onsets, onsets[1:])]
+
+    first = sleeps[0].start if sleeps else None
+    last = sleeps[-1].end if sleeps else None
+    span_h = (sleeps[-1].end_utc - sleeps[0].start_utc).total_seconds() / 3600.0 if sleeps else 0.0
+    per_day = sum(s.hours for s in sleeps) * 24.0 / span_h if span_h >= 24.0 else None
+    return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
+                   Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
+                   Spread.of(lengths), per_day, estimate_day_length(main))
+
+
+def clock_hours(dt: datetime) -> float:
+    """Time of day as hours, 0 <= h < 24."""
+    return dt.hour + dt.minute / 60.0 + dt.second / 3600.0
+
+
+def unwrapped_onsets(sleeps: list[Period]) -> list[tuple[float, float]]:
+    """(days since the first onset, unwrapped onset clock hour) per sleep.
+    Each onset's clock hour is moved by whole days to lie within 12 h of
+    the one before, so a drifting (Non-24) rhythm becomes a straight-ish
+    line instead of a saw tooth."""
+    out: list[tuple[float, float]] = []
+    if not sleeps:
+        return out
+    t0 = sleeps[0].start
+    prev = None
+    for s in sleeps:
+        phase = clock_hours(s.start)
+        if prev is not None:
+            phase += 24.0 * round((prev - phase) / 24.0)
+        out.append(((s.start - t0).total_seconds() / 86400.0, phase))
+        prev = phase
+    return out
+
+
+def estimate_day_length(main_sleeps: list[Period], min_points: int = 4) -> float | None:
+    """Least-squares day length (hours) from main-sleep onsets; None with
+    too few points or no usable slope."""
+    if len(main_sleeps) < min_points:
+        return None
+    points = unwrapped_onsets(main_sleeps)
+    slope = _slope([x for x, _ in points], [y for _, y in points])
+    if slope is None or slope >= 23.0:
+        return None
+    return 24.0 * 24.0 / (24.0 - slope)
+
+
+def _slope(xs: list[float], ys: list[float]) -> float | None:
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    sxx = sum((x - mx) ** 2 for x in xs)
+    if sxx <= 0:
+        return None
+    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+
+
+# ---------- formatting ----------
+
+def fmt_hm(hours: float | None) -> str:
+    """7.75 -> "7:45"; None -> "–"."""
+    if hours is None or math.isnan(hours):
+        return "–"
+    minutes = int(round(hours * 60))
+    sign = "-" if minutes < 0 else ""
+    minutes = abs(minutes)
+    return f"{sign}{minutes // 60}:{minutes % 60:02d}"
+
+
+def fmt_hms(hours: float | None, decimals: int = 0) -> str:
+    """24.6599 -> "24:39:35" (with `decimals` fractional seconds)."""
+    if hours is None or math.isnan(hours):
+        return "–"
+    total = round(hours * 3600.0, decimals)
+    h = int(total // 3600)
+    m = int((total - h * 3600) // 60)
+    s = total - h * 3600 - m * 60
+    sec = f"{s:0{3 + decimals if decimals else 2}.{decimals}f}"
+    return f"{h}:{m:02d}:{sec}"
+
+
+def fmt_span(start: datetime | None, end: datetime | None) -> str:
+    if start is None or end is None:
+        return "–"
+    return f"{start:%Y.%m.%d} – {end:%Y.%m.%d}"
+

@@ -96,3 +96,24 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 
 ### Save / Load tab
 - Sleeplog file and Sleepmeter FE blocks side by side, Messages below.
+
+
+## Analysis groundwork (2026.12.07.3)
+
+### Chart tab
+- A side panel on the right of the chart, in a splitter: drag the divider to widen or narrow it, or all the way right to hide it. The chart keeps resizing with the window.
+- **Statistics** block with an **All** and a **Selection** column: days, number of sleeps, sleep mean/median, sleep per cycle (blank-line groups, naps included), naps and nap mean (when naps are ignored), wake mean/median, cycle length (falling asleep to falling asleep), sleep per 24 h, and the estimated day length (τ). Hover a value for its median, SD and count; hover τ for milliseconds.
+- The Selection column follows the current row drag-selection for now; the block selection comes in the next phase.
+- Day length estimate: the times you fell asleep (main sleeps), unwrapped across midnight and fitted with a straight line over real time. Gaps in the log don't bias it.
+
+### Analysis tab (new)
+- One big plot with a picker: **Duration histogram** (with mean and median lines) and **Time of day histogram** (falling asleep or waking up), 30-minute bins.
+- **Show**: Sleep or Wake. **Data**: All, the chart's Selection, or the Last N days.
+- Colors from Settings → Analysis → Colors (per theme).
+
+### Settings → Analysis (new)
+- **Ignore naps** (on by default) with **Naps: shorter than** (120 min by default). Shared by all themes. Naps are left out of the main-sleep stats, the wake times and τ; time spent napping counts as awake. Per-cycle stats always include naps.
+- **Colors**: plot area, grid, sleep and wake bars.
+
+### Other
+- The chart now also redraws after a table edit that changes a time without changing the number of entries (it used to keep the old picture until something else changed).

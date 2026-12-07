@@ -1,6 +1,10 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.3  Analysis groundwork: analysis.py (periods, naps, cycles, stats, day
+                length estimate), Chart tab side panel with Statistics (all data and
+                selection), Analysis tab (duration and time of day histograms),
+                Settings -> Analysis: Ignore naps + nap limit (shared), plot colors.
 - 2026.12.07.1  Per-theme color settings (color tables with swatches for GUI and chart),
                 selection opacity, disabled fade (disabled controls lerp toward the
                 window background), window size saved with Save Settings.
@@ -10,10 +14,22 @@ Done
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
 
 Planned
-- Color rows for trend line, prediction and analysis plots are pre-defined
-  (themes.COLOR_TABLES, in_use=False); they appear in Settings when those features land.
-- Sleep projections using different algorithms.
-- More ways to display the log.
+- Color rows for trend line and prediction are pre-defined (themes.COLOR_TABLES,
+  in_use=False); they appear in Settings when those features land.
+- Analysis phases (decided 2026-12-07):
+  2 Selection: click-drag on the chart from the start of the pressed sleep/wake block
+    to the end of the block released in; all double-plot copies shown selected; one
+    range (or one item) only; synced both ways with the Sleep table; stats for it.
+    Replaces the row-span selection.
+  3 Analysis plots: scatter of time falling asleep / waking vs duration, duration over
+    dates (one big plot with a picker).
+  4 Normalized Non-24 chart: a toggle on the same chart, rows tau long; tau set by hand
+    as H:MM:SS.fff (e.g. 24:39:35.244) or copied from the measured day length.
+  5 Overlays: trend line through sleep onsets, prediction as faint blocks, with a
+    setting for the number of predicted days.
+  6 Moon phase correlation (phase computed in-app).
+  7 Periodogram (Lomb-Scargle / FFT), feeding predictions.
+- More chart types (Ragnar to describe).
 - PDF export; editing directly on the chart.
 
 GUI and layout get tweaked as features land.

@@ -21,6 +21,8 @@
   "window_maximized": false,
   "sm_use_bedtime": false,
   "sm_include_notes": true,
+  "ignore_naps": true,
+  "nap_max_minutes": 120,
   "days_per_line": 2,
   "last_log_path": null,
   "rec_tz_mode": "iana",

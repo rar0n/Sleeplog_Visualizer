@@ -13,8 +13,9 @@ Files, both next to main.py (portable, no OS config folder):
     first run (no user file yet), and by Reload Defaults.
 
 What is shared and what is per theme:
-  - Shared by all themes: the theme choice, both time zones (functional
-    settings), the window size, and the working state below.
+  - Shared by all themes: the theme choice, both time zones and the
+    analysis options (Ignore naps, nap limit) (functional settings), the
+    window size, and the working state below.
   - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
     fade, selection opacity, trend line width, and the color overrides
     ("chart.asleep": "#rrggbb", ...; see themes.py). Reload Defaults resets
@@ -104,6 +105,11 @@ class AppSettings:
     # Sleepmeter FE import (working state)
     sm_use_bedtime: bool = False   # cycle start = bedtime instead of sleep time
     sm_include_notes: bool = True  # copy Sleepmeter notes into the Notes column
+
+    # Analysis (global): sleeps shorter than nap_max_minutes count as naps
+    # and are left out of the main-sleep stats when ignore_naps is on.
+    ignore_naps: bool = True
+    nap_max_minutes: int = 120
 
     days_per_line: int = 2
     last_log_path: str | None = None

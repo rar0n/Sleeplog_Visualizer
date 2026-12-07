@@ -1,8 +1,11 @@
 """
-ChartTab: the actogram chart page -- Days per line, the chart canvas
+ChartTab: the actogram chart page. Left: Days per line, the chart canvas
 (chart_widget.ActogramCanvas) with its own scrollbar, wheel scrolling and
-Ctrl+wheel zoom, range selection and the click-info line. Reads the log,
-time zones and chart settings from the MainWindow it is given.
+Ctrl+wheel zoom, range selection and the click-info line. Right: a side
+panel (in a splitter, so it can be narrowed or collapsed) with the
+Statistics block (stats_panel.StatsPanel) for all data and the selection.
+Reads the log, time zones, analysis and chart settings from the MainWindow
+it is given.
 """
 from __future__ import annotations
 
@@ -10,22 +13,38 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollBar, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
+    QWidget,
+)
 
+import analysis as A
 from chart_widget import (
     ActogramCanvas, ChartConfig, build_rows, to_display_log,
     effective_row_height_px, compute_visible_rows,
 )
+from settings_page import group_block
+from stats_panel import StatsPanel
 
 if TYPE_CHECKING:
     from main_window import MainWindow
+
+SIDE_PANEL_WIDTH = 300
+SIDE_PANEL_MIN_WIDTH = 220
 
 
 class ChartTab(QWidget):
     def __init__(self, window: "MainWindow"):
         super().__init__()
         self.window = window
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self.splitter = QSplitter(Qt.Horizontal)
+        self.splitter.setChildrenCollapsible(True)
+        outer.addWidget(self.splitter)
+
+        chart_side = QWidget()
+        layout = QVBoxLayout(chart_side)
 
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Days per line:"))
@@ -58,6 +77,35 @@ class ChartTab(QWidget):
 
         self.click_info_label = QLabel("Click a segment for details.")
         layout.addWidget(self.click_info_label)
+        self.splitter.addWidget(chart_side)
+
+        # ---- side panel ----
+        panel_page = QWidget()
+        panel_layout = QVBoxLayout(panel_page)
+        panel_layout.setContentsMargins(6, 0, 6, 6)
+        self.stats_panel = StatsPanel()
+        panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
+        panel_layout.addStretch(1)
+        self.side_panel = QScrollArea()
+        self.side_panel.setWidgetResizable(True)
+        self.side_panel.setFrameShape(QFrame.NoFrame)
+        self.side_panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.side_panel.setWidget(panel_page)
+        self.side_panel.setMinimumWidth(SIDE_PANEL_MIN_WIDTH)
+        self.splitter.addWidget(self.side_panel)
+        self.splitter.setStretchFactor(0, 1)
+        self.splitter.setStretchFactor(1, 0)
+        self.splitter.setCollapsible(0, False)
+        self._panel_sized = False
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._panel_sized and self.width() > 0:
+            # First show: give the panel its width (less in a narrow window);
+            # after that the splitter keeps what the user drags it to.
+            self._panel_sized = True
+            panel = max(SIDE_PANEL_MIN_WIDTH, min(SIDE_PANEL_WIDTH, int(self.width() * 0.28)))
+            self.splitter.setSizes([max(self.width() - panel, 1), panel])
 
     def on_chart_click(self, text: str):
         self.click_info_label.setText(text)
@@ -91,13 +139,24 @@ class ChartTab(QWidget):
         d1 = rows[r1][0] + timedelta(days=self.window.settings.days_per_line)
         self.window.selected_range = (d0, d1)
         self.selection_label.setText(f"Selected: {d0.strftime('%Y.%m.%d')} \u2192 {d1.strftime('%Y.%m.%d')}")
+        self.refresh_stats()
+
+    def refresh_stats(self):
+        """Statistics for all data and the selection (MainWindow.analysis())."""
+        w = self.window
+        if not w.log.timestamps:
+            self.stats_panel.show_summaries(None, None, w.settings.ignore_naps)
+            return
+        result = w.analysis()
+        selection = A.summarize(result, *w.selected_range) if w.selected_range else None
+        self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps)
 
     def _config(self) -> ChartConfig:
         return ChartConfig(days_per_line=self.window.settings.days_per_line)
 
     def _cached_display_log(self):
         log = self.window.log
-        key = (id(log), log.entry_count, self.window.recording_tz, self.window.display_tz)
+        key = (id(log), self.window.log_revision, self.window.recording_tz, self.window.display_tz)
         if self._display_log_cache_key != key:
             self._display_log_cache = to_display_log(log, self.window.recording_tz, self.window.display_tz)
             self._display_log_cache_key = key

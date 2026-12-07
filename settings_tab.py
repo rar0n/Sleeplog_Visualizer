@@ -8,9 +8,10 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
   Time Zones:      Recording | Display (fixed order).
   Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
+  Analysis:        Naps (shared), Colors (analysis plot color table).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
-Everything but the Theme choice and the time zones is per theme (the
+Everything but the Theme choice, the time zones and the nap options is per theme (the
 theme's "look", settings_manager.BUILTIN_LOOK, colors included).
 
 Every change applies at once (MainWindow.apply_* methods) and only lives in
@@ -32,7 +33,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QButtonGroup, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QButtonGroup, QCheckBox, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QPushButton, QRadioButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
@@ -261,9 +262,44 @@ class SettingsTab(QWidget):
             grid.block("Disabled controls", disabled_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
 
-        # ---- further color tables (e.g. analysis plots), once in use ----
+        # ---- Analysis: naps (shared) and the plot colors (per theme) ----
+        naps_group = QGroupBox("")
+        naps_layout = QVBoxLayout(naps_group)
+        self.ignore_naps_check = QCheckBox("Ignore naps")
+        self.ignore_naps_check.setChecked(bool(s.ignore_naps))
+        self.ignore_naps_check.setToolTip(
+            "Leave short sleeps (naps) out of the main-sleep stats, the wake times and the "
+            "day length estimate. Time spent napping then counts as awake. Shared by all themes.")
+        self.ignore_naps_check.toggled.connect(self._on_naps)
+        naps_layout.addWidget(self.ignore_naps_check)
+        self.nap_spin = SliderSpinBox()
+        self.nap_spin.setRange(5, 600)
+        self.nap_spin.setSingleStep(5)
+        self.nap_spin.setSuffix(" min")
+        self.nap_spin.setValue(int(s.nap_max_minutes))
+        nap_tip = "Sleeps shorter than this count as naps. Shared by all themes."
+        self.nap_spin.setToolTip(nap_tip)
+        nap_slider = SpinSlider(self.nap_spin, live=False)
+        self.nap_title = QLabel("Naps: shorter than")
+        self.nap_title.setToolTip(nap_tip)
+        nap_line = QHBoxLayout()
+        nap_line.addSpacing(20)  # dependent option, indented under its checkbox
+        nap_line.addWidget(spin_slider_inline(self.nap_title, self.nap_spin, nap_slider))
+        nap_line.addStretch(1)
+        naps_layout.addLayout(nap_line)
+        self.nap_spin.valueChanged.connect(self._on_naps)
+        naps_layout.addWidget(italic_note(
+            "Stats per cycle (your blank-line groups) always include naps."))
+        self._sync_nap_enabled()
+        analysis_blocks = [grid.block("Naps", naps_group, "half")]
+        if any(r.in_use for r in COLOR_TABLES.get("Analysis plots", ())):
+            analysis_blocks.append(grid.block("Colors", self._color_block("Analysis plots"), "half"))
+        analysis_frame, _ = frame_with_flow(*analysis_blocks)
+        layout.addWidget(section("Analysis", analysis_frame))
+
+        # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
-            if title in ("Chart", "GUI") or not any(r.in_use for r in rows):
+            if title in ("Chart", "GUI", "Analysis plots") or not any(r.in_use for r in rows):
                 continue
             frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
             layout.addWidget(section(title, frame))
@@ -368,9 +404,24 @@ class SettingsTab(QWidget):
         self.window.settings.set_color(dotted, value)
         if dotted.startswith("chart."):
             self.window.apply_chart_colors()  # no need to restyle the GUI
+        elif dotted.startswith("plot."):
+            self.window.apply_plot_colors()
         else:
             self.window.apply_theme()
         self._refresh_color_tables()
+        self._changed()
+
+    def _sync_nap_enabled(self):
+        on = self.ignore_naps_check.isChecked()
+        self.nap_spin.setEnabled(on)  # its slider follows
+        self.nap_title.setEnabled(on)
+
+    def _on_naps(self, *_):
+        s = self.window.settings
+        s.ignore_naps = self.ignore_naps_check.isChecked()
+        s.nap_max_minutes = int(self.nap_spin.value())
+        self._sync_nap_enabled()
+        self.window.apply_analysis_options()
         self._changed()
 
     def _refresh_color_tables(self):
@@ -405,6 +456,13 @@ class SettingsTab(QWidget):
             radio.blockSignals(False)
         self.recording_block.set_settings(s.recording_tz())
         self.display_block.set_settings(s.display_tz())
+        self.ignore_naps_check.blockSignals(True)
+        self.ignore_naps_check.setChecked(bool(s.ignore_naps))
+        self.ignore_naps_check.blockSignals(False)
+        self.nap_spin.blockSignals(True)
+        self.nap_spin.setValue(int(s.nap_max_minutes))  # the slider follows
+        self.nap_spin.blockSignals(False)
+        self._sync_nap_enabled()
         self._sync_look_widgets()
 
     # ---------- buttons ----------
