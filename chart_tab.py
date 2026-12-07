@@ -57,7 +57,7 @@ class ChartTab(QWidget):
         controls.addWidget(self.days_spin)
         controls.addSpacing(16)
         s = window.settings
-        self.tau_check = QCheckBox("Normalize to day length:")
+        self.tau_check = QCheckBox("Normalize to Non-24 day length:")
         self.tau_check.setToolTip(
             "Normalized (Non-24) chart: each row starts one day length after the row above "
             "instead of 24 hours, so sleep that follows this period lines up vertically. "

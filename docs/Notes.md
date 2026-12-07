@@ -212,7 +212,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Settings → Global Settings → Positions → Save chart and Sleep table position** (shared, on by default): on close the chart's top row (by its start time) and the Sleep table's top row are saved as working state, and restored on the next start.
 
 ## Normalized (Non-24) chart (2026.12.07.18)
-- Chart tab top bar: **Normalize to day length** (checkbox), the day length box and **Use measured**.
+- Chart tab top bar: **Normalize to Non-24 day length** (checkbox), the day length box and **Use measured**.
 - On: each row starts one day length after the row above (instead of 24 h), so sleep that runs on that period stands straight. Ticks mark quarters of that day (labelled 00/06/12/18); the title shows the length; the crosshair label still shows real time. Selection, DST tint and stats work as before.
 - Day length: type `H:MM:SS.fff` (e.g. `24:39:35.244`), `H:MM` or decimal hours (12–48 h), then Enter. An unreadable entry turns red and the chart keeps the last length.
 - **Use measured**: the day length from the main sleeps' onsets (as in Statistics → Day length (τ)), of the selection if there is one, else of all data. The first time the mode is turned on with no length set, it starts from the measured one.
@@ -225,5 +225,5 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
   - **Days start at the start of the log** (default: 00:00, Display zone, on the log's first day) or **Days anchored to 00:00 on** a date: days run from that date in steps of the day length, backwards too, so the first row is the last day start at or before the log's first day.
 
 ## Non-24 time in the crosshair label (2026.12.07.21)
-- With **Normalize to day length** on, the crosshair label shows the Non-24 time after the normal time, on the same background: hours since the hovered day's start, real hours with *Non-24 wrap-around* ticks (can pass 24) or stretched to 24 with *Mars-style*. Off: the label is as before.
+- With **Normalize to Non-24 day length** on, the crosshair label shows the Non-24 time after the normal time, on the same background: hours since the hovered day's start, real hours with *Non-24 wrap-around* ticks (can pass 24) or stretched to 24 with *Mars-style*. Off: the label is as before.
 - Its color: **Crosshair label (Non-24)** (Fg) in the Chart colors table, per theme. The label is now one box (matplotlib offsetbox) holding both parts.
