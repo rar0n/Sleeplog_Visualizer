@@ -186,7 +186,8 @@ class ChartTab(QWidget):
         chart_sel = self.canvas.selection
         use_sel = bool(s.trend_fit_selection) and chart_sel is not None
         key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, bool(s.ignore_naps),
-               int(s.nap_max_minutes), bool(s.merge_wakes), int(s.merge_max_minutes), int(s.trend_fit_days),
+               int(s.nap_max_minutes), bool(s.merge_wakes), int(s.merge_max_minutes),
+               bool(s.brief_as_sleep), int(s.trend_fit_days),
                int(s.n24_min_hours), int(s.n24_max_hours),
                chart_sel if use_sel else None)
         if key == self._trend_cache_key:
@@ -435,12 +436,12 @@ class ChartTab(QWidget):
         w = self.window
         if not w.log.timestamps:
             self.stats_panel.show_summaries(None, None, w.settings.ignore_naps,
-                                            w.settings.merge_wakes)
+                                            w.settings.merge_wakes, w.settings.brief_as_sleep)
             return
         result = w.analysis()
         selection = A.summarize_blocks(result, w.selection) if w.selection else None
         self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps,
-                                        w.settings.merge_wakes)
+                                        w.settings.merge_wakes, w.settings.brief_as_sleep)
 
     def day_length(self) -> float:
         """Hours per chart row step: 24, or the normalized day length."""

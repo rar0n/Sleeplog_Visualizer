@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.33 Plots: Naps checkbox; short wakes count as sleep (setting, on).
 - 2026.12.07.32 Merge sleeps split by a short wake (Settings → Plots → Short wakes, 30 min).
 - 2026.12.07.31 Fix: day length fit counted a long day (e.g. 40 h awake) as two days, so it came out too short.
 - 2026.12.07.30 Phase 5: chart trend line through main-sleep onsets + predicted sleep blocks.

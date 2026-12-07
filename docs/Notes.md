@@ -267,3 +267,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Short wakes merged (2026.12.07.32)
 - **Settings → Plots → Short wakes** (shared): **Merge sleeps split by a short wake** (on) and **Short wake: shorter than** (30 min). Sleeps with only such a wake between them are one sleep episode, first onset to final wake-up (as in sleep research: the short wakes are "wake after sleep onset"). Its length is the time asleep (short wakes left out); the short wakes are not added to the wake periods either, which run from the final wake-up to the next onset. Merging comes before the nap check, so two short halves can make a main sleep. Used by the stats, plots, day length and trend line; the chart and Sleep table still show the entries as logged.
 - Statistics: new rows **Short wakes** (count) and **Short wake: mean**, shown when merging is on.
+
+## Naps in plots, short wakes as sleep (2026.12.07.33)
+- Rule (Ragnar, 2026-12-07): an ignored item is merged into what surrounds it, so sleep + wake = cycle adds up; an item that is not ignored is shown as its own. Ignored naps: their time is part of the wake period (as before). Merged short wakes: part of the sleep.
+- **Plots: Naps checkbox** (Sleep / Naps / Wake / Non-24 day length): naps as their own layer on every plot (lengths, clock time of nap onset, Length over dates with a moving average). Greyed out when Ignore naps is off (naps are ordinary sleeps then). New colors **Naps** / **Moving average (naps)** and a Naps row under Moving average lines (dotted).
+- **Settings → Plots → Short wakes → Count short wakes as sleep** (on, shared): a merged sleep's length is first onset to final wake-up. Off: the short wakes are left out of both sleep and wake lengths (total sleep time). Statistics: **Sleep: time asleep** (shown with the option on); **Sleep per 24 h** is always time asleep.
+- Time of day histogram titles name the ticked kinds.

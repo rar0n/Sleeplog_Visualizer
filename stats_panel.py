@@ -36,15 +36,20 @@ ROWS = [
      "Average sleep per cycle, a cycle being one blank-line group in the log, naps included."),
     ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Plots)."),
     ("naps_mean", "Nap: mean", "Average length of one nap."),
+    ("asleep_mean", "Sleep: time asleep",
+     "Average time actually asleep per sleep: its length less the merged short wakes "
+     "(shown when short wakes count as sleep)."),
     ("brief_n", "Short wakes",
      "Short wakes merged into sleeps (Settings → Plots → Short wakes): \"wake after sleep "
-     "onset\". Left out of the sleep lengths and of the time awake."),
+     "onset\". Never added to the time awake; counted in the sleep lengths only when "
+     "Count short wakes as sleep is on."),
     ("brief_mean", "Short wake: mean", "Average length of one merged short wake."),
     ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
     ("cycle_mean", "Cycle: mean",
      "Average time from falling asleep to falling asleep the next time (main sleeps)."),
-    ("per_day", "Sleep per 24 h", "Total sleep, naps included, divided by the logged days."),
+    ("per_day", "Sleep per 24 h",
+     "Total time asleep (naps included, merged short wakes left out), divided by the logged days."),
     ("tau", "Day length (τ)",
      "Estimated day length: a straight line fitted through the times you fell asleep "
      "(main sleeps), over real time. Over 24 h means a drift later each day."),
@@ -71,6 +76,8 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
     if sm.brief_wakes is not None:
         v["brief_n"] = (str(sm.brief_wakes.n), "")
         v["brief_mean"] = (A.fmt_hm(sm.brief_wakes.mean), _spread_tip("Short wake", sm.brief_wakes))
+    if sm.asleep is not None:
+        v["asleep_mean"] = (A.fmt_hm(sm.asleep.mean), _spread_tip("Time asleep", sm.asleep))
     if sm.per_cycle is not None:
         v["per_cycle"] = (A.fmt_hm(sm.per_cycle.mean), _spread_tip("Sleep per cycle", sm.per_cycle))
     return v
@@ -106,7 +113,8 @@ class StatsPanel(QGroupBox):
         outer.addWidget(self.note)
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
-                       ignore_naps: bool, merge_wakes: bool = False):
+                       ignore_naps: bool, merge_wakes: bool = False,
+                       brief_as_sleep: bool = False):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
@@ -115,6 +123,8 @@ class StatsPanel(QGroupBox):
                 visible = ignore_naps
             elif key.startswith("brief"):
                 visible = merge_wakes
+            elif key == "asleep_mean":
+                visible = merge_wakes and brief_as_sleep
             elif key == "per_cycle":
                 visible = has_cycles
             for w in (name, *cells):
