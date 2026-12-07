@@ -58,6 +58,8 @@
   "crosshair_local_time": false,
   "ignore_naps": true,
   "nap_max_minutes": 120,
+  "n24_min_hours": 12,
+  "n24_max_hours": 72,
   "moving_average_enabled": true,
   "moving_average_days": 7,
   "right_drag_tolerance_px": 2,

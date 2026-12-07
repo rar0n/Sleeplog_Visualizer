@@ -533,6 +533,34 @@ class SettingsTab(QWidget):
         mouse_layout.addWidget(italic_note(
             "Wheel over a plot zooms x; left of the y axis, or with Ctrl, it zooms y. "
             "Right-drag pans."))
+        n24_group = QGroupBox("")
+        n24_layout = QVBoxLayout(n24_group)
+        self.n24_spins: dict[str, SliderSpinBox] = {}
+        for key, title, lo, hi, tip in (
+                ("n24_min_hours", "Shortest day", 6, 24,
+                 "Spans from one main sleep's onset to the next that are shorter than this "
+                 "are left out of the Non-24 day length (taken as a gap in the log)."),
+                ("n24_max_hours", "Longest day", 24, 168,
+                 "Spans from one main sleep's onset to the next that are longer than this are "
+                 "left out of the Non-24 day length (taken as a gap in the log). A forgotten "
+                 "sleep or a long time awake makes one long day, so keep this high enough "
+                 "for yours.")):
+            spin = SliderSpinBox()
+            spin.setRange(lo, hi)
+            spin.setSuffix(" h")
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            n24_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_n24_limits)
+            self.n24_spins[key] = spin
+        n24_layout.addWidget(italic_note(
+            "Spans outside these count as gaps in the log, not days."))
+
         ma_group = QGroupBox("")
         ma_layout = QVBoxLayout(ma_group)
         self.ma_check = QCheckBox("Moving average line")
@@ -562,6 +590,7 @@ class SettingsTab(QWidget):
 
         analysis_blocks = [grid.block("Naps", naps_group, "half"),
                            grid.block("Moving average", ma_group, "half"),
+                           grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Moving average lines", lines_group, "half"),
                            grid.block("Plot grid", plot_grid_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
@@ -795,6 +824,13 @@ class SettingsTab(QWidget):
         self.ma_spin.setEnabled(on)
         self.ma_title.setEnabled(on)
 
+    def _on_n24_limits(self, *_):
+        s = self.window.settings
+        s.n24_min_hours = int(self.n24_spins["n24_min_hours"].value())
+        s.n24_max_hours = int(self.n24_spins["n24_max_hours"].value())
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _on_moving_average(self, *_):
         s = self.window.settings
         s.moving_average_enabled = self.ma_check.isChecked()
@@ -880,6 +916,10 @@ class SettingsTab(QWidget):
         self.ma_spin.blockSignals(False)
         self._sync_ma_enabled()
         self._sync_tau_widgets()
+        for key, spin in self.n24_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(int(getattr(s, key)))
+            spin.blockSignals(False)
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)

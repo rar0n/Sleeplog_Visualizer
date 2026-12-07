@@ -236,6 +236,10 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Non-24 day length in the plots (2026.12.07.25)
 - Each plot's **Show** picker is now three checkboxes: **Sleep**, **Wake**, **Non-24 day length**, in any combination (at least one stays ticked). Saved per cell as before (`analysis_cells`, e.g. `"Sleep+Wake+Non-24 day length"`; the old `"Sleep + Wake"` still loads).
-- **Non-24 day length** = from one main sleep's onset to the next one's (spans under 12 h or over 48 h are left out as gaps). Offered on **Length over dates** (points plus a moving average line: the day length over time) and the **Duration histogram**; greyed out on the other plots (if it was the only one ticked there, Sleep is ticked too).
+- **Non-24 day length** = from one main sleep's onset to the next one's (spans outside Settings → Plots → Non-24 days are left out as gaps; 48 h fixed until .26). Offered on **Length over dates** (points plus a moving average line: the day length over time) and the **Duration histogram**; greyed out on the other plots (if it was the only one ticked there, Sleep is ticked too).
 - Histograms with three kinds: overlapped (each bin's bars sorted, tallest at the back) or side by side in thirds.
 - New per-theme look: Non-24 line style and width (Settings → Plots → Moving average lines; dash-dot, 1.5 pt). New colors: **Non-24 day length** (points/bars) and **Moving average (Non-24)** in the Plots colors table.
+
+## Log count axis, Non-24 day limits (2026.12.07.26)
+- **Log** checkbox (bottom left of each plot, before Auto range): logarithmic count axis on histograms (greyed out on scatter plots), from just below 1 so single counts show. Wheel zoom and pan on y work in the log scale. Saved per plot (`analysis_cells` third item `"log"`).
+- **Settings → Plots → Non-24 days** (shared): **Shortest day** (12 h) and **Longest day** (72 h; was a fixed 48 h). Onset-to-onset spans outside them are taken as gaps in the log. A forgotten sleep makes one long day that the log can't tell from a gap, so keep Longest day high enough for yours.

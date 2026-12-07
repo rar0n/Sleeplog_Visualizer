@@ -152,6 +152,10 @@ class AppSettings:
     # Crosshair label (global): show the local (Sleep logged zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False
+    # Plots: onset-to-onset spans outside this range (hours) are gaps in the
+    # log, not Non-24 days (global). A forgotten sleep makes one long "day".
+    n24_min_hours: int = 12
+    n24_max_hours: int = 72
     # Analysis plots' moving average line (Length over dates), global.
     moving_average_enabled: bool = True
     moving_average_days: int = 7

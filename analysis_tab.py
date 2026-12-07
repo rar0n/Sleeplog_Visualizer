@@ -65,7 +65,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.patches import Patch, Rectangle
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import FuncFormatter, MaxNLocator
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
@@ -157,15 +157,13 @@ def _clock_vs_duration(result: A.LogAnalysis, sleep: bool, at_onset: bool, start
     return layer
 
 
-N24_GAP_HOURS = (12.0, 48.0)  # onset-to-onset spans outside this are gaps, not days
-
-
-def n24_periods(result: A.LogAnalysis, start, end) -> list[A.Period]:
+def n24_periods(result: A.LogAnalysis, start, end,
+                limits: tuple[float, float] = (12.0, 72.0)) -> list[A.Period]:
     """Non-24 days: from each main sleep's onset to the next one's (in
-    range by its start), leaving out spans too short or long to be a day
-    (a missing night, a gap in the log)."""
+    range by its start), leaving out spans outside `limits` (hours: Settings
+    -> Plots -> Non-24 days), which are taken as gaps in the log."""
     mains = result.main_sleeps
-    lo, hi = N24_GAP_HOURS
+    lo, hi = limits
     out = []
     for a, b in zip(mains, mains[1:]):
         if not A.in_range(a.start, start, end):
@@ -177,7 +175,8 @@ def n24_periods(result: A.LogAnalysis, start, end) -> list[A.Period]:
     return out
 
 
-def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end) -> list[Layer]:
+def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
+                n24_limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
     """The layers of `kinds` that `plot` can show (Non-24 only on N24_PLOTS);
     Sleep if none of them fits."""
     kinds = [k for k in kinds if k != "n24" or plot in N24_PLOTS] or ["sleep"]
@@ -192,7 +191,7 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end) 
             layers.append(_clock_vs_duration(result, sleep, plot == SCATTER_ASLEEP, start, end))
         else:
             if kind == "n24":
-                periods = n24_periods(result, start, end)
+                periods = n24_periods(result, start, end, n24_limits)
             else:
                 periods = [p for p in (result.main_sleeps if sleep else result.wakes)
                            if A.in_range(p.start, start, end)]
@@ -241,6 +240,7 @@ class PlotOptions:
     look: dict = field(default_factory=dict)  # the theme's look (settings_manager.BUILTIN_LOOK)
     ma_enabled: bool = True
     ma_days: int = 7
+    n24_limits: tuple[float, float] = (12.0, 72.0)  # hours; outside = a gap
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -435,8 +435,8 @@ class PlotCell(QWidget):
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "wake": "The times awake between main sleeps.",
-            "n24": "Non-24 day length: from one main sleep's onset to the next (spans under "
-                   "12 or over 48 hours are left out as gaps). On Length over dates its "
+            "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
+                   "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "
                    "moving average line is the day length over time. Only on Length over "
                    "dates and the Duration histogram.",
         }
@@ -471,6 +471,12 @@ class PlotCell(QWidget):
         layout.addWidget(self.canvas, stretch=1)
 
         bottom = QHBoxLayout()
+        self.log_check = QCheckBox("Log")
+        self.log_check.setToolTip(
+            "Logarithmic count axis, so bins with few entries still show next to tall ones. "
+            "Histograms only (the count axis); saved with the plot.")
+        self.log_check.setChecked(len(choice) > 2 and choice[2] == "log")
+        self.log_check.toggled.connect(self._on_log)
         self.auto_check = QCheckBox("Auto range")
         self.auto_check.setChecked(True)
         self.auto_check.setToolTip(
@@ -482,6 +488,7 @@ class PlotCell(QWidget):
         self.set_range_button.clicked.connect(self._fit_y_now)
         self.info_label = QLabel("")
         self.info_label.setWordWrap(True)
+        bottom.addWidget(self.log_check, 0, Qt.AlignTop)
         bottom.addWidget(self.auto_check, 0, Qt.AlignTop)
         bottom.addWidget(self.set_range_button, 0, Qt.AlignTop)
         bottom.addWidget(self.info_label, 1)
@@ -517,7 +524,8 @@ class PlotCell(QWidget):
 
     def choice(self) -> list[str]:
         """[plot, kinds]: what is saved per cell (kinds as "Sleep+Wake+...")."""
-        return [self.plot_combo.currentText(), "+".join(KIND_NAMES[k] for k in self.kinds())]
+        return [self.plot_combo.currentText(), "+".join(KIND_NAMES[k] for k in self.kinds()),
+                "log" if self.log_check.isChecked() else ""]
 
     def kinds(self) -> list[str]:
         return [k for k, check in self.kind_checks.items() if check.isChecked()]
@@ -562,7 +570,7 @@ class PlotCell(QWidget):
             self.ylim = None
         self._drawn_plot = self.plot
         self._sync_n24_enabled()
-        self.layers = (plot_layers(self.plot, self.kinds(), result, start, end)
+        self.layers = (plot_layers(self.plot, self.kinds(), result, start, end, options.n24_limits)
                        if result is not None else None)
         self._options = options
         self.span = self.yspan = None  # other data: the old range may mean nothing now
@@ -572,6 +580,10 @@ class PlotCell(QWidget):
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
                                                 range_text, options)
         self.info_label.setText(self._base_info)
+        self.log_check.setEnabled(self._hist is not None)
+        if self.log_y:
+            self.ax.set_yscale("log")
+            self.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
         try:
             self.fig.tight_layout()
         except ValueError:
@@ -598,6 +610,8 @@ class PlotCell(QWidget):
             edges, counts = self._hist
             inside = (edges[1:] > x0) & (edges[:-1] < x1)
             top = max((int(c[inside].max()) for c in counts if inside.any()), default=0)
+            if self.log_y:
+                return 0.8, max(top, 1) * 1.6  # just below 1: single counts still show
             return 0.0, max(top, 1) * 1.08
         ys = [y for layer in self.layers for x, y in zip(layer.xnums(), layer.ys) if x0 <= x <= x1]
         if not ys:
@@ -666,6 +680,21 @@ class PlotCell(QWidget):
         self._sync_buttons()
         self.canvas.draw_idle()
 
+    def _y_fwd(self, y: float) -> float:
+        """y in the axis' own scale (log10 on a Log y axis), for zoom/pan math."""
+        return math.log10(max(y, 1e-9)) if self.log_y else y
+
+    def _y_back(self, v: float) -> float:
+        return 10.0 ** v if self.log_y else v
+
+    @property
+    def log_y(self) -> bool:
+        return self._hist is not None and self.log_check.isChecked()
+
+    def _on_log(self, on: bool):
+        self.ylim = None  # the old (linear or log) range means little on the other scale
+        self.tab.cell_choice_changed(self)
+
     def _on_scroll(self, event):
         if self.layers is None or event.x is None:
             return
@@ -674,8 +703,8 @@ class PlotCell(QWidget):
         left_of_y_axis = event.x < self.ax.bbox.x0
         if left_of_y_axis or ctrl:
             _, y = self.ax.transData.inverted().transform((event.x, event.y))
-            y0, y1 = self.ax.get_ylim()
-            self.ylim = (y - (y - y0) * factor, y + (y1 - y) * factor)
+            y, (y0, y1) = self._y_fwd(y), (self._y_fwd(v) for v in self.ax.get_ylim())
+            self.ylim = (self._y_back(y - (y - y0) * factor), self._y_back(y + (y1 - y) * factor))
             self.ax.set_ylim(*self.ylim)
             if self.auto_check.isChecked():
                 self.auto_check.blockSignals(True)
@@ -748,8 +777,10 @@ class PlotCell(QWidget):
             (x0, x1), (y0, y1) = p["xlim"], p["ylim"]
             shift_x = -dx * (x1 - x0) / max(bbox.width, 1)
             if not self.auto_check.isChecked():
-                shift_y = -dy * (y1 - y0) / max(bbox.height, 1)
-                self.ylim = (y0 + shift_y, y1 + shift_y)
+                # Through the y scale (linear or log): the view moves with the pointer.
+                f0, f1 = self._y_fwd(y0), self._y_fwd(y1)
+                shift = -dy * (f1 - f0) / max(bbox.height, 1)
+                self.ylim = (self._y_back(f0 + shift), self._y_back(f1 + shift))
                 self.ax.set_ylim(*self.ylim)
             self.set_x_view((x0 + shift_x, x1 + shift_x))
             return
@@ -1266,6 +1297,7 @@ class AnalysisTab(QWidget):
             small=0 if crowd == 1 else (1 if crowd <= 3 else 2),
             look=s.look(),
             ma_enabled=bool(s.moving_average_enabled),
-            ma_days=int(s.moving_average_days))
+            ma_days=int(s.moving_average_days),
+            n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)))
         for cell in self.cells:
             cell.draw(result, start, end, range_text, options)
