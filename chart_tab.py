@@ -196,5 +196,5 @@ class ChartTab(QWidget):
         self.vscroll.setRange(0, max_offset)
         self.vscroll.setPageStep(visible)
         offset = min(self.vscroll.value(), max_offset)
-        self.canvas.render(display_log, self.window.display_tz, config,
+        self.canvas.render(display_log, self.window.display_tz, config, local_tz=self.window.recording_tz,
                             row_offset=offset, row_count=visible, row_height_px=row_px)

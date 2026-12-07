@@ -138,3 +138,10 @@ Load on a non-empty table asks whether to **Replace** it or **Merge** into it.
 - Colors: Settings → Chart → Colors → **Crosshair label** (text Fg, background Bg). The line itself keeps its own **Crosshair** color.
 - Settings → Chart → Crosshair → **Crosshair label opacity** (80% by default, per theme; 0% = no background).
 - Near the left and right ends the label is aligned so it stays inside the chart.
+
+## DST on the chart (2026.12.07.6)
+- The chart's clock stays the **Display** zone (default fixed UTC+1, no DST), so every block keeps its true length, also across DST changes.
+- New cues for local time (the **Sleep logged** zone, e.g. Europe/Oslo):
+  - a faint **tint** over the parts of the chart where local time is summer time (Settings → Chart → Summer time (DST) → **DST tint opacity**, 12% by default, 0% = off; color: **DST tint** in the chart color table);
+  - a dashed **marker with +1h / −1h** where local time changes (color: **DST change**, the former "DST label"). This replaces the old "DST" text, which was tied to the Display zone and so never showed with the default fixed UTC+1.
+- The crosshair label shows the axis time with its offset, and when local time differs, the local clock too: `2026-07-01 22:00 UTC+1 · local 23:00 UTC+2 DST`.

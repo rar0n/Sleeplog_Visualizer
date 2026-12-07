@@ -71,6 +71,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "awake": "#b0b0b0",
             "unlogged": "#640000",
             "dst_label": "#ff7878",
+            "dst_tint": "#ffb000",
             "grid_minor": "#464646",
             "grid_major": "#969696",
             "text": "#969696",
@@ -117,6 +118,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "awake": "#d0d0d0",
             "unlogged": "#e8a0a0",
             "dst_label": "#c02020",
+            "dst_tint": "#ff9000",
             "grid_minor": "#d8d8d8",
             "grid_major": "#808080",
             "text": "#404040",
@@ -186,8 +188,12 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Unlogged", None, "chart.unlogged", "Time before or between logged entries."),
         ColorRow("Grid (major)", "chart.grid_major", None, "Day borders and the chart frame."),
         ColorRow("Grid (minor)", "chart.grid_minor", None, "The 6-hour lines."),
-        ColorRow("DST label", "chart.dst_label", None,
-                 "The \"DST\" mark where a block spans a daylight saving change."),
+        ColorRow("DST change", "chart.dst_label", None,
+                 "The dashed marker and \"+1h\" / \"\u22121h\" where local time changes to or "
+                 "from summer time (daylight saving)."),
+        ColorRow("DST tint", None, "chart.dst_tint",
+                 "Faint tint over the parts of the chart where local time is summer time. Its "
+                 "strength is the DST tint opacity setting."),
         ColorRow("Crosshair", "chart.crosshair", None, "The hover line."),
         ColorRow("Crosshair label", "chart.crosshair_label_text", "chart.crosshair_label_bg",
                  "The time label above the hover line: text (Fg) and background (Bg). The "

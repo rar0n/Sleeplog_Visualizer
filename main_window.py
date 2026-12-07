@@ -94,7 +94,8 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(s.theme, s.color_overrides())
         self.chart_tab.canvas.set_colors(
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
-            s.look_value("crosshair_label_opacity_pct") / 100.0)
+            s.look_value("crosshair_label_opacity_pct") / 100.0,
+            s.look_value("dst_tint_opacity_pct") / 100.0)
         self.chart_tab.refresh()
 
     def settings_color(self, dotted: str) -> str:

@@ -8,8 +8,12 @@ Layout, matching the original Processing app:
     boundary ticks drawn heavier.
   - Each row: black/dark bars = asleep, grey/light bars = awake, red-ish =
     unlogged gap at the very start/end of the whole log.
-  - A "DST" label is drawn at a transition, both on the heading (once) and
-    inline within the row where the transition falls.
+  - DST cues, in the *local* zone (the Sleep logged zone; the axis itself is
+    the Display zone, by default a fixed UTC+1 with no DST, so blocks keep
+    their true length): a faint tint over the parts of rows where local
+    time is summer time, and at each change a dashed marker with "+1h" /
+    "-1h". The crosshair label shows the axis time and, when it differs,
+    the local clock time.
 
 Row sizing:
   - Row height is a fixed PIXEL amount (from Settings), not a fraction of
@@ -217,7 +221,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._selection_artist = None
         self._ts: list[datetime] = []  # display-time timestamps of the last render
         self._display_tz: TimezoneSettings | None = None
+        self._local_tz: TimezoneSettings | None = None
         self.label_opacity = 0.8
+        self.dst_tint_opacity = 0.12
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -239,13 +245,14 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.mpl_connect("button_release_event", self._on_release)
 
     def set_colors(self, colors: dict[str, str], selection_opacity: float = 0.3,
-                   label_opacity: float = 0.8):
+                   label_opacity: float = 0.8, dst_tint_opacity: float = 0.12):
         """Set chart colors (keys as in DEFAULT_CHART_COLORS), the selection
         fill's opacity and the crosshair label background's opacity (0..1).
         Takes effect on the next render()."""
         self.colors = {**DEFAULT_CHART_COLORS, **colors}
         self.selection_opacity = min(max(selection_opacity, 0.0), 1.0)
         self.label_opacity = min(max(label_opacity, 0.0), 1.0)
+        self.dst_tint_opacity = min(max(dst_tint_opacity, 0.0), 1.0)
         self.fig.set_facecolor(self.colors["background"])
 
     def _selection_props(self) -> dict:
@@ -376,23 +383,64 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_text.set_horizontalalignment(
             "left" if frac < 0.08 else ("right" if frac > 0.92 else "center"))
         self._crosshair_text.set_position((event.xdata, -0.8))
-        self._crosshair_text.set_text(f"{target:%Y-%m-%d %H:%M} {self._zone_text(target)}")
+        self._crosshair_text.set_text(self._crosshair_label(target))
         self._crosshair_text.set_visible(True)
         self._blit_overlays()
 
-    def _zone_text(self, t: datetime) -> str:
-        """The display zone's UTC offset at `t`, e.g. "UTC+1" or "UTC+2 DST"."""
-        tz = self._display_tz
-        if tz is None:
-            return ""
-        try:
-            minutes = int(tz.utc_offset(t).total_seconds() // 60)
-            dst = tz.is_dst(t)
-        except Exception:  # an odd zone setting must not break hovering
-            return tz.label()
+    @staticmethod
+    def _offset_text(tz: TimezoneSettings, t: datetime) -> str:
+        """`tz`'s UTC offset at its local time `t`, e.g. "UTC+1" or "UTC+2 DST"."""
+        minutes = int(tz.utc_offset(t).total_seconds() // 60)
         sign = "+" if minutes >= 0 else "-"
         h, m = divmod(abs(minutes), 60)
-        return f"UTC{sign}{h}" + (f":{m:02d}" if m else "") + (" DST" if dst else "")
+        return f"UTC{sign}{h}" + (f":{m:02d}" if m else "") + (" DST" if tz.is_dst(t) else "")
+
+    def _crosshair_label(self, t: datetime) -> str:
+        """Axis time with the display zone's offset; then, if the local
+        (Sleep logged) clock differs at that moment, the local time too."""
+        text = f"{t:%Y-%m-%d %H:%M}"
+        disp, local = self._display_tz, self._local_tz
+        if disp is None:
+            return text
+        try:
+            text += " " + self._offset_text(disp, t)
+            if local is not None:
+                lt = local.from_utc(disp.to_utc(t))
+                if lt != t:
+                    text += f"  \u00b7  local {lt:%H:%M} {self._offset_text(local, lt)}"
+        except Exception:  # an odd zone setting must not break hovering
+            pass
+        return text
+
+    def _local_dst(self, start: datetime, end: datetime):
+        """For the display-time span start..end: the sub-spans where the
+        local zone is on summer time, and its changes [(when, to_dst)]."""
+        disp, local = self._display_tz, self._local_tz
+        try:
+            u0, u1 = disp.to_utc(start), disp.to_utc(end)
+
+            def dst_at(u):
+                return local.is_dst(local.from_utc(u))
+
+            d0, d1 = dst_at(u0), dst_at(u1)
+            changes = []
+            if d0 != d1:
+                lo, hi = u0, u1
+                while hi - lo > timedelta(minutes=1):
+                    mid = lo + (hi - lo) / 2
+                    if dst_at(mid) == d0:
+                        lo = mid
+                    else:
+                        hi = mid
+                # Transitions are on the hour: round to the nearest minute.
+                when = disp.from_utc(hi.replace(second=0, microsecond=0))
+                changes.append((when, d1))
+                spans = [(start, when)] if d0 else [(when, end)]
+            else:
+                spans = [(start, end)] if d0 else []
+        except Exception:
+            return [], []
+        return spans, changes
 
     def _hide_crosshair(self):
         if self._bg is None or self._crosshair_line is None:
@@ -475,7 +523,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
     # ---------- rendering ----------
 
     def render(self, display_log, display_tz: TimezoneSettings,
-               config: ChartConfig, row_offset: int, row_count: int, row_height_px: int):
+               config: ChartConfig, row_offset: int, row_count: int, row_height_px: int,
+               local_tz: TimezoneSettings | None = None):
         """`display_log` is anything with a `.timestamps` list already
         converted to display civil time (see to_display_log())."""
         ax = self.ax
@@ -498,6 +547,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         bar_half_height = (1.0 - gap_frac) / 2.0
         self._bar_half_height = bar_half_height
         self._display_tz = display_tz
+        self._local_tz = local_tz
         self._ts = list(display_log.timestamps)
 
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
@@ -522,10 +572,21 @@ class ActogramCanvas(FigureCanvasQTAgg):
             label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
             ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=8)
 
-            for seg_start, seg_end in segments:
-                if display_tz.dst_transition_between(seg_start, seg_end):
-                    hx = (seg_end - row_start).total_seconds() / 3600.0
-                    ax.text(hx, y, "DST", ha="center", va="center", color=c["dst_label"], fontsize=7)
+            if local_tz is not None:
+                spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
+                if spans and self.dst_tint_opacity > 0:
+                    ax.broken_barh(
+                        [((a - row_start).total_seconds() / 3600.0, (b - a).total_seconds() / 3600.0)
+                         for a, b in spans],
+                        (y - bar_half_height, 2 * bar_half_height),
+                        facecolors=to_rgba(c["dst_tint"], self.dst_tint_opacity),
+                        edgecolors="none", zorder=3)
+                for when, to_dst in changes:
+                    hx = (when - row_start).total_seconds() / 3600.0
+                    ax.plot([hx, hx], [y - 0.5, y + 0.5], color=c["dst_label"], linewidth=1.2,
+                            linestyle=(0, (2, 1)), zorder=4)
+                    ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
+                            color=c["dst_label"], fontsize=7, zorder=4)
 
         ax.set_xlim(0, total_hours)
         ax.set_xticks(range(0, total_hours + 1, 6))

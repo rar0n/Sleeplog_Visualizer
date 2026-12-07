@@ -251,10 +251,23 @@ class SettingsTab(QWidget):
         crosshair_layout.addWidget(italic_note(
             "The label's text and background colors are in the chart's color table."))
 
+        dst_group = QGroupBox("")
+        dst_layout = QVBoxLayout(dst_group)
+        self._look_spin(
+            dst_layout, "dst_tint_opacity_pct", "DST tint opacity", 0, 100, "%",
+            "How strong the tint is over the parts of the chart where local time (the Sleep "
+            "logged zone) is summer time (0% = no tint). Per theme.",
+            self._on_selection_opacity)
+        dst_layout.addWidget(italic_note(
+            "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "
+            "show where local time is on summer time. The crosshair label shows local time "
+            "when it differs."))
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
             grid.block("Crosshair", crosshair_group, "half"),
+            grid.block("Summer time (DST)", dst_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 
@@ -427,9 +440,9 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _on_selection_opacity(self, *_):
-        """Selection or crosshair label opacity (both chart-only)."""
+        """Selection, crosshair label or DST tint opacity (all chart-only)."""
         s = self.window.settings
-        for key in ("selection_opacity_pct", "crosshair_label_opacity_pct"):
+        for key in ("selection_opacity_pct", "crosshair_label_opacity_pct", "dst_tint_opacity_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         self.window.apply_chart_colors()
         self._changed()

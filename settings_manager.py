@@ -69,6 +69,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #                         background (themes.apply_ui_theme)
 #   selection_opacity_pct: opacity of the chart's selection fill
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
+#   dst_tint_opacity_pct: opacity of the chart's summer-time (DST) tint
 #   trend_line_width_px:  trend lines over the chart (feature coming; no
 #                         Settings control until then)
 #   colors:               color overrides {"group.key": "#rrggbb"} on top of
@@ -78,6 +79,7 @@ BUILTIN_LOOK = {
     "disabled_fade_pct": 50,
     "selection_opacity_pct": 30,
     "crosshair_label_opacity_pct": 80,
+    "dst_tint_opacity_pct": 12,
     "trend_line_width_px": 1.5,
     "colors": {},
 }

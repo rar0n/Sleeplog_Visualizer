@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.6  DST cues on the standard-time chart (decided 2026-12-07): summer-time tint
+                and +1h / -1h markers in the Sleep logged zone; crosshair label adds the
+                local clock time when it differs from the axis.
 - 2026.12.07.5  Crosshair time label: background (Fg/Bg colors, opacity setting), shows
                 the display zone's UTC offset (and DST) at that time.
 - 2026.12.07.4  Block selection on the chart (whole blocks, all double-plot copies,
