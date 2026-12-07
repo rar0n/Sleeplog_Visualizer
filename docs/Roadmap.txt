@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.8  Crosshair label: "(local)" dropped.
 - 2026.12.07.7  Crosshair label option: local clock time (DST included) instead of the axis time.
 - 2026.12.07.6  DST cues on the standard-time chart (decided 2026-12-07): summer-time tint
                 and +1h / -1h markers in the Sleep logged zone; crosshair label adds the

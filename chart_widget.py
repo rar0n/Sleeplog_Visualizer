@@ -407,7 +407,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         try:
             if self.show_local_time and local is not None:
                 lt = local.from_utc(disp.to_utc(t))
-                return f"{lt:%Y-%m-%d %H:%M} {self._offset_text(local, lt)} (local)"
+                return f"{lt:%Y-%m-%d %H:%M} {self._offset_text(local, lt)}"
             return f"{t:%Y-%m-%d %H:%M} {self._offset_text(disp, t)}"
         except Exception:  # an odd zone setting must not break hovering
             return f"{t:%Y-%m-%d %H:%M}"
