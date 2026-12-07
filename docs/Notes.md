@@ -152,3 +152,20 @@ New plot types in the Analysis grid:
 - **Length vs. time waking up**: the clock time you woke up against how long that sleep lasted (Sleep), or how long you stayed awake after it (Wake).
 - **Length over dates**: each sleep's or wake's length over time, with a 7-day moving average line.
 All use main sleeps (naps left out when Ignore naps is on) and follow the Data range.
+
+## Selections, context menus, overlay, moving average (2026.12.07.11)
+
+### Selections
+- The chart and the Sleep table each keep their own selection now. The one you made last is the **current selection**: the Statistics panel's Selection column and the Analysis tab's "Selection" range use it.
+- To carry a selection over, **right-click**:
+  - Chart: *Show selection in Sleep table* (marks the rows and scrolls to them), *... and go there* (also switches tab), *Show selection in Analysis plots* (sets Data to Selection and switches), *Clear selection*.
+  - Sleep table: *Show selection in chart* (marks the blocks and scrolls to them), *... and go there*, *Clear selection*.
+- Clear selection, Esc in the chart, or clicking outside the logged data clears it everywhere.
+
+### Analysis plots
+- **Drag along a plot** to select an x range; the line under the plot then describes what's inside (counts and mean length). A click clears it.
+- Right-click a plot: on **Length over dates**, *Show selection in chart* / *Show selection in Sleep table* turn the range into a selection there (from the first selected sleep or wake's start to the last one's end). The other plots don't map to log entries (a duration range picks scattered sleeps), so those items are greyed out there.
+- **Show: Sleep + Wake** overlays both on the same axes (histograms share their bins, translucent; a legend tells them apart).
+
+### Settings → Analysis → Moving average (shared)
+- **Moving average line** (on by default) and **Moving average: days** (7 by default), used by the Length over dates plots.

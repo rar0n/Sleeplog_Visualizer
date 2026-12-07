@@ -8,7 +8,7 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
   Time Zones:      Recording | Display (fixed order).
   Chart:           Rows, Selection, Colors (chart color table).
   GUI:             Colors (GUI color table), Disabled controls.
-  Analysis:        Naps, Plot grid (both shared), Colors (analysis plot color table).
+  Analysis:        Naps, Moving average, Plot grid (all shared), Colors (analysis plot color table).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
 Everything but the Theme choice, the time zones and the nap options is per theme (the
@@ -350,7 +350,35 @@ class SettingsTab(QWidget):
         plot_grid_layout.addWidget(italic_note(
             "Each plot picks its own analysis in the Analysis tab; the Data range there "
             "is shared."))
+        ma_group = QGroupBox("")
+        ma_layout = QVBoxLayout(ma_group)
+        self.ma_check = QCheckBox("Moving average line")
+        self.ma_check.setChecked(bool(s.moving_average_enabled))
+        self.ma_check.setToolTip(
+            "Draw a moving average line through the points of the \"Length over dates\" "
+            "plots. Shared by all themes.")
+        self.ma_check.toggled.connect(self._on_moving_average)
+        ma_layout.addWidget(self.ma_check)
+        self.ma_spin = SliderSpinBox()
+        self.ma_spin.setRange(2, 90)
+        self.ma_spin.setSuffix(" days")
+        self.ma_spin.setValue(int(s.moving_average_days))
+        ma_tip = ("How many days the moving average spans, centered on each point. "
+                  "Shared by all themes.")
+        self.ma_spin.setToolTip(ma_tip)
+        ma_slider = SpinSlider(self.ma_spin, live=False)
+        self.ma_title = QLabel("Moving average: days")
+        self.ma_title.setToolTip(ma_tip)
+        ma_line = QHBoxLayout()
+        ma_line.addSpacing(20)  # dependent option, indented under its checkbox
+        ma_line.addWidget(spin_slider_inline(self.ma_title, self.ma_spin, ma_slider))
+        ma_line.addStretch(1)
+        ma_layout.addLayout(ma_line)
+        self.ma_spin.valueChanged.connect(self._on_moving_average)
+        self._sync_ma_enabled()
+
         analysis_blocks = [grid.block("Naps", naps_group, "half"),
+                           grid.block("Moving average", ma_group, "half"),
                            grid.block("Plot grid", plot_grid_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Analysis plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Analysis plots"), "half"))
@@ -479,6 +507,19 @@ class SettingsTab(QWidget):
         self.window.chart_tab.canvas.show_local_time = bool(checked)
         self._changed()
 
+    def _sync_ma_enabled(self):
+        on = self.ma_check.isChecked()
+        self.ma_spin.setEnabled(on)
+        self.ma_title.setEnabled(on)
+
+    def _on_moving_average(self, *_):
+        s = self.window.settings
+        s.moving_average_enabled = self.ma_check.isChecked()
+        s.moving_average_days = int(self.ma_spin.value())
+        self._sync_ma_enabled()
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _sync_nap_enabled(self):
         on = self.ignore_naps_check.isChecked()
         self.nap_spin.setEnabled(on)  # its slider follows
@@ -531,6 +572,13 @@ class SettingsTab(QWidget):
             radio.blockSignals(False)
         self.recording_block.set_settings(s.recording_tz())
         self.display_block.set_settings(s.display_tz())
+        self.ma_check.blockSignals(True)
+        self.ma_check.setChecked(bool(s.moving_average_enabled))
+        self.ma_check.blockSignals(False)
+        self.ma_spin.blockSignals(True)
+        self.ma_spin.setValue(int(s.moving_average_days))
+        self.ma_spin.blockSignals(False)
+        self._sync_ma_enabled()
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)

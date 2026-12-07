@@ -28,6 +28,8 @@
   "crosshair_local_time": false,
   "ignore_naps": true,
   "nap_max_minutes": 120,
+  "moving_average_enabled": true,
+  "moving_average_days": 7,
   "analysis_grid_rows": 1,
   "analysis_grid_cols": 1,
   "analysis_cells": [],

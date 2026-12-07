@@ -155,20 +155,44 @@ class MainWindow(QMainWindow):
             return None
         return A.block_range(self.analysis(), *self.selection)
 
-    def set_selection(self, selection: tuple[int, int] | None, source=None):
-        """Select blocks first..last (or clear with None) everywhere. `source`
-        is the view the change came from (it already shows it)."""
+    def _valid_selection(self, selection):
         n = len(self.log.timestamps)
         if selection is not None and not (0 <= selection[0] <= selection[1] < n - 1):
-            selection = None
+            return None
+        return selection
+
+    def set_selection(self, selection: tuple[int, int] | None, source=None):
+        """Make blocks first..last the current selection (what the stats
+        panel and the Analysis tab's Selection range use). `source` is the
+        view it was made in (chart_tab or data_tab), which already shows it;
+        the other view is left alone (show_selection_in() crosses over, from
+        the right-click menus). None with no source (Clear selection, Esc,
+        log changes) clears it in both views."""
+        selection = self._valid_selection(selection)
         self.selection = selection
-        self._selection_entry_count = n
+        self._selection_entry_count = len(self.log.timestamps)
         self._selection_log_id = id(self.log)
-        self.chart_tab.show_selection(selection, scroll=source is self.data_tab)
-        if source is not self.data_tab:
-            self.data_tab.show_selection(selection)
+        if selection is None and source is None:
+            self.chart_tab.show_selection(None)
+            self.data_tab.show_selection(None)
         self.chart_tab.refresh_stats()
         self.analysis_tab.on_selection_changed()
+
+    def show_selection_in(self, selection: tuple[int, int] | None, where: str, go: bool = False):
+        """Right-click menus: mark `selection` in the chart or the Sleep table
+        ("chart" / "table") and scroll it into view; it becomes the current
+        selection. `go` also switches to that tab."""
+        selection = self._valid_selection(selection)
+        if selection is None:
+            return
+        view = self.chart_tab if where == "chart" else self.data_tab
+        if where == "chart":
+            self.chart_tab.show_selection(selection, scroll=True)
+        else:
+            self.data_tab.show_selection(selection)
+        self.set_selection(selection, source=view)
+        if go:
+            self.tabs.setCurrentWidget(view)
 
     def analysis(self) -> A.LogAnalysis:
         """The log's analysis (periods, naps, cycles), cached until the log,
@@ -196,7 +220,7 @@ class MainWindow(QMainWindow):
             # longer mean the same blocks.
             self.set_selection(None)
         else:
-            self.chart_tab.show_selection(self.selection)
+            self.chart_tab.show_selection(self.chart_tab.canvas.selection)
         self.chart_tab.refresh_stats()
         self.analysis_tab.refresh()
 

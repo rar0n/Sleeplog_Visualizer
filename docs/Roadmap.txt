@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.07.11 Selections cross between chart and Sleep table only via right-click menus;
+                range selection in Analysis plots (timeline plot can be shown in chart /
+                table); Sleep + Wake overlay; moving average settings.
 - 2026.12.07.10 Analysis scatter plots: length vs. time falling asleep / waking up,
                 length over dates with a 7-day average.
 - 2026.12.07.9  Display time zone note explains fixed offset vs. DST zone correctly.

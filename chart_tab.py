@@ -14,8 +14,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
+    QFrame, QHBoxLayout, QLabel, QMenu, QPushButton, QScrollArea, QScrollBar, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -65,7 +66,9 @@ class ChartTab(QWidget):
 
         chart_row = QHBoxLayout()
         self.canvas = ActogramCanvas()
-        self.canvas.set_selection_callback(lambda sel: self.window.set_selection(sel, source=self))
+        self.canvas.set_selection_callback(self._on_canvas_selection)
+        self.canvas.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.canvas.customContextMenuRequested.connect(self._context_menu)
         self.canvas.set_wheel_callback(self.on_wheel)
         self.canvas.set_resize_callback(self.refresh)
         self.canvas.set_click_callback(self.on_chart_click)
@@ -132,12 +135,49 @@ class ChartTab(QWidget):
             rows_per_notch = 3
             self.vscroll.setValue(self.vscroll.value() - int(steps * rows_per_notch))
 
+    def _on_canvas_selection(self, selection):
+        self.show_selection(selection)  # label and Clear button
+        if selection is None:
+            self.window.set_selection(None)  # Esc / click outside: clear everywhere
+        else:
+            self.window.set_selection(selection, source=self)
+
+    def _context_menu(self, pos):
+        sel = self.canvas.selection
+        w = self.window
+        menu = QMenu(self)
+        items = [
+            ("Show selection in Sleep table", lambda: w.show_selection_in(sel, "table")),
+            ("Show selection in Sleep table and go there",
+             lambda: w.show_selection_in(sel, "table", go=True)),
+            ("Show selection in Analysis plots", self._to_analysis),
+            None,
+            ("Clear selection", lambda: w.set_selection(None)),
+        ]
+        for item in items:
+            if item is None:
+                menu.addSeparator()
+                continue
+            act = QAction(item[0], menu)
+            act.setEnabled(sel is not None)
+            act.triggered.connect(item[1])
+            menu.addAction(act)
+        menu.exec(self.canvas.mapToGlobal(pos))
+
+    def _to_analysis(self):
+        """Make the chart's selection current, set the Analysis tab's Data
+        range to Selection and go there."""
+        w = self.window
+        w.set_selection(self.canvas.selection, source=self)
+        w.analysis_tab.range_combo.setCurrentText("Selection")
+        w.tabs.setCurrentWidget(w.analysis_tab)
+
     def show_selection(self, selection: tuple[int, int] | None, scroll: bool = False):
         """Show the window's selection (entry indices) on the chart and in
         the label; `scroll` brings its first row into view."""
         self.canvas.set_selection(selection)
         self.clear_button.setEnabled(selection is not None)
-        rng = self.window.selected_range
+        rng = A.block_range(self.window.analysis(), *selection) if selection else None
         if selection is None or rng is None:
             self.selection_label.setText("Drag over the chart to select.")
             return

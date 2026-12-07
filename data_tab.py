@@ -3,18 +3,20 @@ DataTab: the editable table of sleep/wake pairs (table_model.SleepTableModel)
 with Add Row / Delete Selected Row. Edits go straight into the window's
 SleepLog; the chart is refreshed through MainWindow.on_log_changed.
 
-Selection is shared with the chart (MainWindow.set_selection): selecting
-table rows (one contiguous range) selects those pairs' sleeps and the wakes
-between them on the chart; a chart selection selects the rows of the pairs
-it touches.
+Selection: selecting table rows (one contiguous range) makes those pairs'
+sleeps and the wakes between them the current selection (stats panel,
+Analysis "Selection" range). The chart only marks it when asked, from the
+right-click menu (MainWindow.show_selection_in); the chart's menu does the
+same the other way, marking the rows of the pairs its selection touches.
 """
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QPushButton, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QPushButton, QTableView, QVBoxLayout, QWidget,
 )
 
 from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
@@ -51,6 +53,8 @@ class DataTab(QWidget):
         self.table.setSelectionMode(QAbstractItemView.ContiguousSelection)
         self._syncing_selection = False
         self.table.selectionModel().selectionChanged.connect(self._on_table_selection)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.table)
 
     # ---------- selection, shared with the chart ----------
@@ -58,11 +62,32 @@ class DataTab(QWidget):
     def _on_table_selection(self, *_):
         if self._syncing_selection:
             return
+        self.window.set_selection(self._selected_blocks(), source=self)
+
+    def _selected_blocks(self):
         pairs = self.model.row_count_pairs()
         rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
                        if i.row() < pairs})
-        selection = (2 * rows[0], 2 * rows[-1]) if rows else None
-        self.window.set_selection(selection, source=self)
+        return (2 * rows[0], 2 * rows[-1]) if rows else None
+
+    def _context_menu(self, pos):
+        sel = self._selected_blocks()
+        w = self.window
+        menu = QMenu(self)
+        for text, slot in (
+                ("Show selection in chart", lambda: w.show_selection_in(sel, "chart")),
+                ("Show selection in chart and go there",
+                 lambda: w.show_selection_in(sel, "chart", go=True)),
+                (None, None),
+                ("Clear selection", lambda: w.set_selection(None))):
+            if text is None:
+                menu.addSeparator()
+                continue
+            act = QAction(text, menu)
+            act.setEnabled(sel is not None)
+            act.triggered.connect(slot)
+            menu.addAction(act)
+        menu.exec(self.table.viewport().mapToGlobal(pos))
 
     def show_selection(self, selection):
         """Select the rows of the pairs that `selection` (block indices) touches."""

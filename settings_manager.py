@@ -14,7 +14,8 @@ Files, both next to main.py (portable, no OS config folder):
 
 What is shared and what is per theme:
   - Shared by all themes: the theme choice, both time zones and the
-    analysis options (Ignore naps, nap limit, plot grid size), the crosshair
+    analysis options (Ignore naps, nap limit, plot grid size, moving
+    average), the crosshair
     label's local-time option (functional settings), the
     window size, and the working state below.
   - Per theme (`themes[<name>]`): the "look" -- chart row height, disabled
@@ -121,6 +122,9 @@ class AppSettings:
     # Crosshair label (global): show the local (Sleep logged zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False
+    # Analysis plots' moving average line (Length over dates), global.
+    moving_average_enabled: bool = True
+    moving_average_days: int = 7
     # Analysis tab plot grid (global): rows x columns, 1..8 each.
     analysis_grid_rows: int = 1
     analysis_grid_cols: int = 1
