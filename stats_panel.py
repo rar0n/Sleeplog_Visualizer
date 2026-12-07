@@ -38,11 +38,10 @@ ROWS = [
     ("naps_mean", "Nap: mean", "Average length of one nap."),
     ("asleep_mean", "Sleep: time asleep",
      "Average time actually asleep per sleep: its length less the merged short wakes "
-     "(shown when short wakes count as sleep)."),
+     "(shown when short wakes are ignored)."),
     ("brief_n", "Short wakes",
      "Short wakes merged into sleeps (Settings → Plots → Short wakes): \"wake after sleep "
-     "onset\". Never added to the time awake; counted in the sleep lengths only when "
-     "Count short wakes as sleep is on."),
+     "onset\", counted as sleep like ignored naps count as awake."),
     ("brief_mean", "Short wake: mean", "Average length of one merged short wake."),
     ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
@@ -113,8 +112,7 @@ class StatsPanel(QGroupBox):
         outer.addWidget(self.note)
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
-                       ignore_naps: bool, merge_wakes: bool = False,
-                       brief_as_sleep: bool = False):
+                       ignore_naps: bool, merge_wakes: bool = False):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
@@ -124,7 +122,7 @@ class StatsPanel(QGroupBox):
             elif key.startswith("brief"):
                 visible = merge_wakes
             elif key == "asleep_mean":
-                visible = merge_wakes and brief_as_sleep
+                visible = merge_wakes
             elif key == "per_cycle":
                 visible = has_cycles
             for w in (name, *cells):

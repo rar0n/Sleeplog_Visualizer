@@ -7,12 +7,12 @@ merge_wakes, merge_max_minutes) turns the SleepLog into periods:
 
   - sleeps:      every sleep/wake pair's sleep part; with "Merge short wakes"
                  on, sleeps split by a wake shorter than the limit are one
-                 sleep (episode: first onset to final wake-up). The short
-                 wakes (Period.brief_wakes: "wake after sleep onset") count
-                 as sleep in its length (Period.hours) with brief_as_sleep,
-                 else they are left out of it and of the wake periods
-                 (Period.asleep_hours is always without them). Merging
-                 comes before the nap check.
+                 sleep (episode: first onset to final wake-up), like naps
+                 are merged into the wake when ignored. The short wakes
+                 ("wake after sleep onset") count as sleep in its length
+                 (Period.hours; Period.asleep_hours leaves them out) and
+                 are listed in `brief` (kind "brief"). Merging comes before
+                 the nap check.
   - naps:        sleeps shorter than the nap limit, when "Ignore naps" is on
                  (otherwise empty).
   - main_sleeps: the sleeps that are not naps.
@@ -89,6 +89,8 @@ class LogAnalysis:
     times: list[datetime] = field(default_factory=list)  # every entry, display time
     ignore_naps: bool = False
     nap_max_minutes: int = 0
+    brief: list[Period] = field(default_factory=list)  # merged short wakes ("brief")
+    merge_wakes: bool = False
 
 
 def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
@@ -111,7 +113,8 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
         pair_cycle.append(group if has_groups else None)
 
     nap_limit_h = nap_max_minutes / 60.0
-    result = LogAnalysis(times=disp, ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes)
+    result = LogAnalysis(times=disp, ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes,
+                         merge_wakes=merge_wakes)
     # Sleep episodes: pairs split by a wake under the merge limit join up.
     merge_h = merge_max_minutes / 60.0 if merge_wakes else 0.0
     episodes: list[list] = []  # [first pair, last pair, brief wakes]
@@ -119,6 +122,9 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
         if episodes:
             gap = (utc[2 * p] - utc[2 * episodes[-1][1] + 1]).total_seconds() / 3600.0
             if 0.0 <= gap < merge_h:
+                w0, w1 = 2 * episodes[-1][1] + 1, 2 * p
+                result.brief.append(Period("brief", utc[w0], utc[w1], disp[w0], disp[w1],
+                                           episodes[-1][1], pair_cycle[p]))
                 episodes[-1][1] = p
                 episodes[-1][2].append(gap)
                 continue
@@ -267,7 +273,7 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
                    Spread.of(lengths), per_day, estimate_day_length(main),
-                   Spread.of([w for s in sleeps for w in s.brief_wakes]),
+                   Spread.of([b.hours for b in a.brief if in_range(b.start, start, end)]),
                    Spread.of([s.asleep_hours for s in main]))
 
 

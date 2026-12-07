@@ -107,10 +107,12 @@ BUILTIN_LOOK = {
     "ma_wake_style": "dashed",
     "ma_n24_style": "dashdot",
     "ma_nap_style": "dotted",
+    "ma_brief_style": "dotted",
     "ma_sleep_width": 1.5,
     "ma_wake_width": 1.5,
     "ma_n24_width": 1.5,
     "ma_nap_width": 1.5,
+    "ma_brief_width": 1.5,
     "hist_bin_minutes": 30,
     "hist_overlap": "front",
     "hist_front_opacity_pct": 100,
@@ -164,13 +166,10 @@ class AppSettings:
     nap_max_minutes: int = 120
     # Analysis (global): sleeps split by a wake shorter than
     # merge_max_minutes are one sleep (the short wakes are left out of its
-    # length and of the wake periods unless brief_as_sleep). Applied
-    # before the nap check.
+    # wake periods; their time counts as sleep, the mirror of ignored naps
+    # counting as awake). Applied before the nap check.
     merge_wakes: bool = True
     merge_max_minutes: int = 30
-    # ... and their time counts as sleep in the sleep's length (else it is
-    # left out of both the sleep and the wake lengths).
-    brief_as_sleep: bool = True
     # Crosshair label (global): show the local (Sleep logged zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False

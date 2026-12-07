@@ -85,14 +85,33 @@ HIST_CLOCK = "Time of day histogram"
 SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
 SCATTER_DATES = "Length over dates"
-PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES]
-HISTOGRAMS = {HIST_DURATION, HIST_CLOCK}
+HIST_COUNT = "Count per cycle histogram"
+PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES, HIST_COUNT]
+HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT}
 TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
-          SCATTER_WAKING: "clock", SCATTER_DATES: "date"}
+          SCATTER_WAKING: "clock", SCATTER_DATES: "date", HIST_COUNT: "count"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
-KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "n24": "Non-24 day length"}
+KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
+              "n24": "Non-24 day length"}
+# Count per cycle only counts the ignored items: naps and short wakes.
+COUNT_KINDS = {"nap", "brief"}
+
+
+def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> bool:
+    """Can `plot` show `kind`? Non-24 only on N24_PLOTS; Naps / Short wakes
+    only while ignored (otherwise they are ordinary sleeps / wakes); Count
+    per cycle only Naps and Short wakes."""
+    if plot == HIST_COUNT and kind not in COUNT_KINDS:
+        return False
+    if kind == "n24":
+        return plot in N24_PLOTS
+    if kind == "nap":
+        return ignore_naps
+    if kind == "brief":
+        return merge_wakes
+    return True
 # Plots the Non-24 day length (main sleep onset to the next) fits on.
 N24_PLOTS = {SCATTER_DATES, HIST_DURATION}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
@@ -142,9 +161,9 @@ def _clock_vs_duration(result: A.LogAnalysis, kind: str, at_onset: bool, start, 
     sleep (or nap) in range, against its length, or for Wake the time
     awake right before falling asleep / right after waking up."""
     sleep = kind == "sleep"
-    if kind == "nap":
-        layer = Layer("nap")
-        for s in result.naps:
+    if kind in ("nap", "brief"):
+        layer = Layer(kind)
+        for s in (result.naps if kind == "nap" else result.brief):
             if A.in_range(s.start, start, end):
                 layer.xs.append(A.clock_hours(s.start if at_onset else s.end))
                 layer.ys.append(s.hours)
@@ -187,17 +206,36 @@ def n24_periods(result: A.LogAnalysis, start, end,
     return out
 
 
+def _count_per_cycle(result: A.LogAnalysis, kind: str, start, end,
+                     limits: tuple[float, float]) -> Layer:
+    """How many naps / short wakes start in each cycle (main sleep onset to
+    the next, as the Non-24 days: spans outside `limits` are gaps). x = the
+    count, the period behind it = the cycle."""
+    items = sorted(p.start for p in (result.naps if kind == "nap" else result.brief))
+    layer = Layer(kind)
+    for day in n24_periods(result, start, end, limits):
+        n = bisect_left(items, day.end) - bisect_left(items, day.start)
+        layer.xs.append(n)
+        layer.periods.append(day)
+    return layer
+
+
 def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 n24_limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
-    """The layers of `kinds` that `plot` can show (Non-24 only on N24_PLOTS,
-    Naps only when naps are ignored); Sleep if none of them fits."""
-    kinds = [k for k in kinds if (k != "n24" or plot in N24_PLOTS)
-             and (k != "nap" or result.ignore_naps)] or ["sleep"]
+    """The layers of `kinds` that `plot` can show (kind_fits); Sleep if none
+    of them fits (Count per cycle: none)."""
+    kinds = [k for k in kinds if kind_fits(k, plot, result.ignore_naps, result.merge_wakes)]
+    if not kinds:
+        if plot == HIST_COUNT:
+            return [Layer("nap")]  # neither is ignored: nothing to count
+        kinds = ["sleep"]
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
-        if plot == HIST_CLOCK:
-            pool = result.naps if kind == "nap" else result.main_sleeps
+        if plot == HIST_COUNT:
+            layers.append(_count_per_cycle(result, kind, start, end, n24_limits))
+        elif plot == HIST_CLOCK:
+            pool = {"nap": result.naps, "brief": result.brief}.get(kind, result.main_sleeps)
             mains = [p for p in pool if A.in_range(p.start, start, end)]
             onset = kind != "wake"
             layers.append(Layer(kind, [A.clock_hours(p.start if onset else p.end) for p in mains],
@@ -207,8 +245,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         else:
             if kind == "n24":
                 periods = n24_periods(result, start, end, n24_limits)
-            elif kind == "nap":
-                periods = [p for p in result.naps if A.in_range(p.start, start, end)]
+            elif kind in ("nap", "brief"):
+                pool = result.naps if kind == "nap" else result.brief
+                periods = [p for p in pool if A.in_range(p.start, start, end)]
             else:
                 periods = [p for p in (result.main_sleeps if sleep else result.wakes)
                            if A.in_range(p.start, start, end)]
@@ -240,8 +279,11 @@ def moving_average(xs: list[datetime], ys: list[float], days: float) -> list[flo
 def _layer_name(layer: Layer, plot: str) -> str:
     if layer.kind == "n24":
         return "Non-24 days"
-    if layer.kind == "nap":
-        return "naps starting" if plot == HIST_CLOCK else "naps"
+    if plot == HIST_COUNT:
+        return f"cycles ({'naps' if layer.kind == 'nap' else 'short wakes'})"
+    if layer.kind in ("nap", "brief"):
+        word = "naps" if layer.kind == "nap" else "short wakes"
+        return f"{word} starting" if plot == HIST_CLOCK else word
     if plot == HIST_CLOCK:
         return "falling asleep" if layer.sleep else "waking up"
     if plot == SCATTER_ASLEEP and not layer.sleep:
@@ -274,6 +316,9 @@ class PlotOptions:
 
 def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
     """Bin edges from 0: up to 24 h on the clock, else past the longest value."""
+    if plot == HIST_COUNT:  # one bar per whole count, centered on it
+        top = max((v for l in layers for v in l.xs), default=0)
+        return np.arange(int(top) + 2) - 0.5
     top = 24.0 if plot == HIST_CLOCK else max((v for l in layers for v in l.xs), default=1.0)
     n = max(1, math.ceil(top / bin_hours - 1e-9))
     if plot != HIST_CLOCK and n * bin_hours <= top:
@@ -306,7 +351,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         return "", None
 
     both = len(layers) > 1
-    words = {"sleep": "sleep", "nap": "nap", "wake": "wake", "n24": "Non-24 day"}
+    words = {"sleep": "sleep", "nap": "nap", "wake": "wake", "brief": "short wake",
+             "n24": "Non-24 day"}
     parts = [words[layer.kind] for layer in layers]
     what = (", ".join(parts[:-1]) + " and " + parts[-1]) if both else parts[0]
     what = what[0].upper() + what[1:]
@@ -317,7 +363,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         return c[layer.kind]
 
     def label(layer: Layer) -> str:
-        if layer.kind in ("n24", "nap"):
+        if layer.kind in ("n24", "nap", "brief"):
             return KIND_NAMES[layer.kind]
         return _layer_name(layer, plot).capitalize()
 
@@ -347,7 +393,11 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                        alpha=1.0 if r == 0 else front_alpha, zorder=2 + r, **bar_kw)
         for layer in layers:
             sp = A.Spread.of(layer.xs)
-            if plot == HIST_CLOCK:
+            if plot == HIST_COUNT:
+                if sp.n:
+                    infos.append(f"{KIND_NAMES[layer.kind]}: {sp.n} cycles, {sum(layer.xs)} in "
+                                 f"all, {sp.mean:.2f} per cycle")
+            elif plot == HIST_CLOCK:
                 infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
             elif sp.n:
                 infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}, "
@@ -357,7 +407,15 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 for value, style in ((sp.mean, "-"), (sp.median, "--")):
                     ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4)
                 infos[-1] += " (lines: solid mean, dashed median)"
-        if plot == HIST_CLOCK:
+        if plot == HIST_COUNT:
+            ax.set_xlim(edges[0], edges[-1])
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+            ax.set_xlabel("How many in one cycle (main sleep onset to the next)",
+                          color=c["text"], fontsize=label_pt)
+            names = [KIND_NAMES[layer.kind] for layer in layers]
+            names = names[:1] + [n.lower() for n in names[1:]]
+            title = (" and ".join(names) if names else "Naps / short wakes") + " per cycle"
+        elif plot == HIST_CLOCK:
             _clock_axis(ax)
             ax.set_xlabel("Time of day", color=c["text"], fontsize=label_pt)
             names = [label(layer) for layer in layers]
@@ -460,6 +518,9 @@ class PlotCell(QWidget):
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
                    "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
+            "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "
+                     "short wakes is on (Settings -> Plots -> Short wakes; otherwise they are "
+                     "ordinary wakes and this is greyed out). Count per cycle counts them.",
             "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
                    "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "
                    "moving average line is the day length over time. Only on Length over "
@@ -566,19 +627,22 @@ class PlotCell(QWidget):
         self.tab.cell_choice_changed(self)
 
     def _sync_n24_enabled(self):
-        """Non-24 only where it fits, Naps only with Ignore naps on; if what
-        is left ticked can't be drawn, Sleep gets ticked too, so the boxes
-        match what is drawn."""
-        fits = self.plot in N24_PLOTS
-        naps = bool(self.tab.window.settings.ignore_naps)
-        self.kind_checks["n24"].setEnabled(fits)
-        self.kind_checks["nap"].setEnabled(naps)
-        usable = {k for k in self.kinds() if (k != "n24" or fits) and (k != "nap" or naps)}
-        if not usable:
-            check = self.kind_checks["sleep"]
-            check.blockSignals(True)
-            check.setChecked(True)
-            check.blockSignals(False)
+        """Grey out the kinds this plot can't show now (kind_fits); if none
+        of the ticked ones fits, tick one that does (Sleep, or on Count per
+        cycle Naps / Short wakes), so the boxes match what is drawn."""
+        s = self.tab.window.settings
+        fits = {k: kind_fits(k, self.plot, bool(s.ignore_naps), bool(s.merge_wakes))
+                for k in KIND_NAMES}
+        for kind, check in self.kind_checks.items():
+            check.setEnabled(fits[kind])
+        if not any(fits[k] for k in self.kinds()):
+            for kind in ("sleep", "nap", "brief"):
+                if fits[kind]:
+                    check = self.kind_checks[kind]
+                    check.blockSignals(True)
+                    check.setChecked(True)
+                    check.blockSignals(False)
+                    break
 
     @property
     def plot(self) -> str:
@@ -921,6 +985,9 @@ class PlotCell(QWidget):
         return (i, None) if y <= max(c[i] for c in counts) else None
 
     def _bin_range_text(self, x0: float, x1: float) -> str:
+        if self.plot == HIST_COUNT:
+            lo, hi = math.ceil(x0), math.floor(x1)
+            return f"{lo} per cycle" if lo == hi else f"{lo} \u2013 {hi} per cycle"
         if self.plot == HIST_CLOCK:
             return f"{A.fmt_hm(x0):0>5} \u2013 {A.fmt_hm(x1):0>5}"
         return f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
@@ -1100,6 +1167,8 @@ class PlotCell(QWidget):
             rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
         elif self.plot == HIST_DURATION:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
+        elif self.plot == HIST_COUNT:
+            rng = self._bin_range_text(x0, x1)
         else:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)}"
         if self.yspan is not None:
@@ -1108,7 +1177,7 @@ class PlotCell(QWidget):
         for layer in self.layers:
             idx = self._in_span(layer)
             hours = [layer.periods[i].hours for i in idx]
-            if self.plot == HIST_CLOCK and not layer.sleep:
+            if self.plot == HIST_CLOCK and layer.kind == "wake":
                 hours = []  # these points are wake-up times of sleeps: no wake length
             sp = A.Spread.of(hours)
             parts.append(f"{len(idx)} {_layer_name(layer, self.plot)}"

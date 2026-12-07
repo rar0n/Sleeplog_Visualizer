@@ -509,15 +509,16 @@ class SettingsTab(QWidget):
 
         merge_group = QGroupBox("")
         merge_layout = QVBoxLayout(merge_group)
-        self.merge_check = QCheckBox("Merge sleeps split by a short wake")
+        self.merge_check = QCheckBox("Ignore short wakes (merge them into the sleep)")
         self.merge_check.setChecked(bool(s.merge_wakes))
         self.merge_check.setToolTip(
-            "Sleeps with only a short wake between them count as one sleep, from the first "
-            "onset to the final wake-up. Its length is the time asleep (the short wakes left "
-            "out), and the short wakes are not added to the time awake either (they are "
-            "\"wake after sleep onset\", shown in Statistics). Done before the nap check, so "
-            "two short halves can make a main sleep. The chart still shows the blocks as "
-            "logged. Shared by all themes.")
+            "The mirror of Ignore naps. On: sleeps with only a short wake between them are one "
+            "sleep, from the first onset to the final wake-up, and the short wakes count as "
+            "sleep (as ignored naps count as awake). Statistics still counts them (Short "
+            "wakes), Sleep: time asleep and Sleep per 24 h leave them out, and the Plots' "
+            "Short wakes checkbox shows them. Off: each one is an ordinary wake, with its own "
+            "wake-up and sleep onset. Done before the nap check. The chart still shows the "
+            "blocks as logged. Shared by all themes.")
         self.merge_check.toggled.connect(self._on_merge)
         merge_layout.addWidget(self.merge_check)
         self.merge_spin = SliderSpinBox()
@@ -535,20 +536,6 @@ class SettingsTab(QWidget):
         merge_line.addStretch(1)
         merge_layout.addLayout(merge_line)
         self.merge_spin.valueChanged.connect(self._on_merge)
-        self.brief_sleep_check = QCheckBox("Count short wakes as sleep")
-        self.brief_sleep_check.setChecked(bool(s.brief_as_sleep))
-        self.brief_sleep_check.setToolTip(
-            "On: a merged sleep's length runs from the first onset to the final wake-up, so "
-            "sleep + wake always add up to the cycle (Statistics still shows the time asleep "
-            "and the short wakes). Off: the short wakes are left out of the sleep's length "
-            "and of the time awake (sleep-research \"total sleep time\"); they show only in "
-            "their own Statistics rows. Shared by all themes.")
-        self.brief_sleep_check.toggled.connect(self._on_merge)
-        brief_line = QHBoxLayout()
-        brief_line.addSpacing(20)
-        brief_line.addWidget(self.brief_sleep_check)
-        brief_line.addStretch(1)
-        merge_layout.addLayout(brief_line)
         merge_layout.addWidget(italic_note(
             "Used by the stats, plots, day length and trend line."))
         self._sync_merge_enabled()
@@ -591,6 +578,7 @@ class SettingsTab(QWidget):
         lines_layout = QVBoxLayout(lines_group)
         lines_row, lines_grid = _boxed_grid()
         for r, (kind, name) in enumerate((("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
+                                          ("brief", "Short wakes"),
                                           ("n24", "Non-24 day length"))):
             lines_grid.addWidget(QLabel(f"{name}:"), r, 0)
             combo = self._look_combo(
@@ -1027,13 +1015,11 @@ class SettingsTab(QWidget):
         on = self.merge_check.isChecked()
         self.merge_spin.setEnabled(on)
         self.merge_title.setEnabled(on)
-        self.brief_sleep_check.setEnabled(on)
 
     def _on_merge(self, *_):
         s = self.window.settings
         s.merge_wakes = self.merge_check.isChecked()
         s.merge_max_minutes = int(self.merge_spin.value())
-        s.brief_as_sleep = self.brief_sleep_check.isChecked()
         self._sync_merge_enabled()
         self.window.apply_analysis_options()
         self._changed()
@@ -1129,8 +1115,7 @@ class SettingsTab(QWidget):
         self.nap_spin.blockSignals(False)
         self._sync_nap_enabled()
         for widget, setter, value in ((self.merge_check, "setChecked", bool(s.merge_wakes)),
-                                      (self.merge_spin, "setValue", int(s.merge_max_minutes)),
-                                      (self.brief_sleep_check, "setChecked", bool(s.brief_as_sleep))):
+                                      (self.merge_spin, "setValue", int(s.merge_max_minutes))):
             widget.blockSignals(True)
             getattr(widget, setter)(value)
             widget.blockSignals(False)
