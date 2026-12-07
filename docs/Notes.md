@@ -286,3 +286,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Plots**: **Length vs. moon phase** (scatter: any kind's length against the moon phase at its start; info: circular-linear correlation r and p per kind) and **Moon phase histogram** (how many sleeps/wakes/... start in each of 16 phase bins; info: Rayleigh test, i.e. do they bunch at one phase, R, around which phase, p). Non-24 day length works on both. **Moon** checkbox on Length over dates: full moon solid, new moon dotted lines (color Moon in the Plots table).
 - **Statistics**: row **Moon ↔ sleep length** (r of the main sleeps' lengths vs the moon phase at onset; tooltip: p, n, "likely more than chance" under p 0.05).
 - Versions now 2026.12.08.N (new day).
+
+## Moon markers and wave (2026.12.08.2)
+- Chart moon markers are drawn shapes (chart_widget.moon_marker_path): a dark disc (chart background) with an outline, the lit part filled in the Moon phases color, as seen from the northern hemisphere. **Settings → Chart → Moon phases → Markers** (shared): New and full moon / + first and last quarter (default) / All eight phases (crescents and gibbous moons too).
+- Length over dates, **Moon** checkbox: the Moon's lit fraction as a wave around the middle of the y axis, amplitude a quarter of the axis range (top = full, bottom = new), instead of vertical lines.

@@ -467,6 +467,30 @@ class SettingsTab(QWidget):
             "Turn them on in the Chart tab's side panel. Colors: Trend line and Prediction "
             "in the chart's color table."))
 
+        moon_group = QGroupBox("")
+        moon_layout = QVBoxLayout(moon_group)
+        moon_row = QHBoxLayout()
+        moon_tip = ("Which moon phases the chart marks (Chart tab side panel \u2192 Overlays \u2192 "
+                    "Moon phases): new and full moon; also the first and last quarter; or all "
+                    "eight (with the crescents and gibbous moons in between). Shared by all "
+                    "themes.")
+        moon_label = QLabel("Markers:")
+        moon_label.setToolTip(moon_tip)
+        self.moon_combo = QComboBox()
+        for value, text in (("new_full", "New and full moon"), ("quarters", "+ first and last quarter"),
+                            ("eight", "All eight phases")):
+            self.moon_combo.addItem(text, value)
+        self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
+        self.moon_combo.setToolTip(moon_tip)
+        self.moon_combo.currentIndexChanged.connect(self._on_moon_markers)
+        moon_row.addWidget(moon_label)
+        moon_row.addWidget(self.moon_combo)
+        moon_row.addStretch(1)
+        moon_layout.addLayout(moon_row)
+        moon_layout.addWidget(italic_note(
+            "Shown as seen from the northern hemisphere (waxing moon lit on the right). "
+            "Color: Moon phases in the chart's color table."))
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
@@ -474,6 +498,7 @@ class SettingsTab(QWidget):
             grid.block("Summer time (DST)", dst_group, "half"),
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Trend line and prediction", trend_group, "half"),
+            grid.block("Moon phases", moon_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 
@@ -974,6 +999,11 @@ class SettingsTab(QWidget):
         self.ma_spin.setEnabled(on)
         self.ma_title.setEnabled(on)
 
+    def _on_moon_markers(self, *_):
+        self.window.settings.moon_markers = self.moon_combo.currentData()
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_trend_options(self, *_):
         s = self.window.settings
         s.trend_fit_days = int(self.trend_spins["trend_fit_days"].value())
@@ -1100,6 +1130,9 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
+        self.moon_combo.blockSignals(True)
+        self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
+        self.moon_combo.blockSignals(False)
         self.trend_sel_check.blockSignals(True)
         self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
         self.trend_sel_check.blockSignals(False)

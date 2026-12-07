@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.2  Moon: phase-shaped chart markers (2/4/8 phases setting), moon wave on Length over dates.
 - 2026.12.08.1  Phase 6: moon phases (chart markers, two moon plots, moon lines, correlation stats).
 - 2026.12.07.34 Ignore short wakes (mirror of Ignore naps); Short wakes plot kind; Count per cycle histogram.
 - 2026.12.07.33 Plots: Naps checkbox; short wakes count as sleep (setting, on).

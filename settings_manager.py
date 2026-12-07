@@ -207,6 +207,9 @@ class AppSettings:
     chart_trend_line: bool = False
     chart_prediction: bool = False
     chart_moon: bool = False
+    # Chart moon markers (global): "new_full", "quarters" or "eight" phases
+    # (analysis.MOON_MARKER_SETS).
+    moon_markers: str = "quarters"
     # Chart trend line (global): fitted to the main sleeps of the last
     # trend_fit_days days (0 = the whole log), or to the chart selection
     # when there is one and trend_fit_selection is on; predicted sleep

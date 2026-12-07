@@ -99,6 +99,7 @@
   "chart_trend_line": false,
   "chart_prediction": false,
   "chart_moon": false,
+  "moon_markers": "quarters",
   "trend_fit_days": 14,
   "trend_fit_selection": true,
   "predict_days": 7,

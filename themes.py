@@ -164,7 +164,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "selection_edge": "#1a3fbf",
             "trend_line": "#d05a00",
             "prediction": "#9fd0a8",
-            "moon": "#6b5a00",
+            "moon": "#c9a400",
         },
         "plot": {
             "background": "#ffffff",
@@ -270,7 +270,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Trend line", "chart.trend_line", None,
                  "The trend line through the main sleeps' onsets (Chart tab side panel)."),
         ColorRow("Moon phases", "chart.moon", None,
-                 "New moon (○) and full moon (●) markers (Chart tab side panel → Overlays)."),
+                 "Moon phase markers (Chart tab side panel → Overlays): outline and lit part."),
         ColorRow("Prediction", None, "chart.prediction",
                  "Predicted sleep blocks past the log's end. Their translucency is the "
                  "Prediction opacity setting."),
@@ -294,7 +294,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Moving average (short wakes)", "plot.ma_brief", None,
                  "The moving average line through the short wake points of Length over dates."),
         ColorRow("Moon", "plot.moon", None,
-                 "New and full moon lines on Length over dates (Moon checkbox)."),
+                 "The moon phase wave on Length over dates (Moon checkbox)."),
         ColorRow("Non-24 day length", None, "plot.n24",
                  "Points and bars for the Non-24 day length (one main sleep's onset to the "
                  "next)."),

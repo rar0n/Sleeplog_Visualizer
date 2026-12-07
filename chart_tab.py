@@ -159,9 +159,10 @@ class ChartTab(QWidget):
         self.predict_check.toggled.connect(self._on_trend_toggles)
         self.moon_check = QCheckBox("Moon phases")
         self.moon_check.setToolTip(
-            "Markers at new moon (\u25cb) and full moon (\u25cf), at their times on the "
-            "chart (computed, accurate to about an hour). Color: Moon phases in the chart's "
-            "color table.")
+            "Moon markers at their times on the chart: new moon (\u25cb), full moon (\u25cf), "
+            "and the quarters or all eight phases as set in Settings \u2192 Chart \u2192 Moon "
+            "phases. Drawn as seen from the northern hemisphere; computed, accurate to about "
+            "an hour. Color: Moon phases in the chart's color table.")
         self.moon_check.setChecked(bool(s.chart_moon))
         self.moon_check.toggled.connect(self._on_trend_toggles)
         row = QHBoxLayout()
@@ -276,14 +277,15 @@ class ChartTab(QWidget):
         """New and full moons from the log's first day to `end` (display
         time), cached."""
         w = self.window
-        key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, end)
+        phases = A.MOON_MARKER_SETS.get(w.settings.moon_markers, A.MOON_MARKER_SETS["quarters"])
+        key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, end, phases)
         if getattr(self, "_moon_key", None) != key:
             ts = w.log.timestamps
             first_utc = w.recording_tz.to_utc(ts[0]) - timedelta(days=2)
             last_utc = w.recording_tz.to_utc(ts[-1])
             end_utc = last_utc + (end - self._cached_display_log().timestamps[-1]) + timedelta(days=2)
             self._moon_cache = [(w.display_tz.from_utc(u), kind)
-                                for u, kind in A.moon_events(first_utc, end_utc)]
+                                for u, kind in A.moon_events(first_utc, end_utc, phases)]
             self._moon_key = key
         return self._moon_cache
 

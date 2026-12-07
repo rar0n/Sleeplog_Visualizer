@@ -58,13 +58,14 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from matplotlib.colors import to_rgba
+from matplotlib.path import Path as MplPath
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
 from PySide6.QtCore import Qt as _Qt
 
-from analysis import fmt_hms, normalize_selection
+from analysis import MOON_PHASE_DEG, fmt_hms, normalize_selection
 from data_model import SleepLog
 from themes import BUILTIN_THEMES, DEFAULT_THEME
 from timezone_settings import TimezoneSettings
@@ -287,7 +288,25 @@ class ChartOverlay:
     line_width: float = 1.5
     line_style: str = "dashed"
     prediction_opacity: float = 0.5
-    moons: list[tuple[datetime, str]] = field(default_factory=list)  # (display time, "new"/"full")
+    moons: list[tuple[datetime, str]] = field(default_factory=list)  # (display time, phase name)
+
+
+def moon_marker_path(elongation_deg: float) -> MplPath:
+    """The lit part of the Moon at this elongation as a marker path in a unit
+    circle, as seen from the northern hemisphere (waxing: lit on the right).
+    Its outline always reaches y = +-1, so markers of every phase get the
+    same scale."""
+    e = math.radians(elongation_deg % 360.0)
+    k = math.cos(e)  # terminator: x = k * sqrt(1 - y^2) (1 = new, 0 = quarter, -1 = full)
+    side = 1.0 if elongation_deg % 360.0 <= 180.0 else -1.0
+    n = 24
+    pts = [(side * math.cos(a), math.sin(a))
+           for a in (math.pi / 2 - math.pi * i / n for i in range(n + 1))]  # limb, top to bottom
+    for i in range(n + 1):  # terminator, bottom to top
+        y = -1.0 + 2.0 * i / n
+        pts.append((side * k * math.sqrt(max(0.0, 1.0 - y * y)), y))
+    codes = [MplPath.MOVETO] + [MplPath.LINETO] * (len(pts) - 1)
+    return MplPath(pts + [pts[0]], codes + [MplPath.CLOSEPOLY])
 
 
 def trend_segments(onsets: list[datetime], row_starts: list[datetime], day: timedelta,
@@ -704,14 +723,22 @@ class ActogramCanvas(FigureCanvasQTAgg):
             return
         if ov.moons:
             span = timedelta(hours=total_hours)
-            size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)
+            size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)  # points across
+            by_kind: dict[str, tuple[list[float], list[float]]] = {}
             for y, (rs, _segs) in enumerate(rows):
                 for when, kind in ov.moons:
                     if rs <= when < rs + span:
-                        self.ax.text((when - rs).total_seconds() / 3600.0, y,
-                                     "\u25cf" if kind == "full" else "\u25cb",
-                                     ha="center", va="center", color=c["moon"], fontsize=size,
-                                     zorder=6, clip_on=True)
+                        xs, ys = by_kind.setdefault(kind, ([], []))
+                        xs.append((when - rs).total_seconds() / 3600.0)
+                        ys.append(y)
+            for kind, (xs, ys) in by_kind.items():
+                deg = MOON_PHASE_DEG.get(kind, 0.0)
+                # the dark disc (chart background) with an outline, then the lit part
+                self.ax.scatter(xs, ys, s=size ** 2, marker="o", facecolors=c["background"],
+                                edgecolors=c["moon"], linewidths=0.8, zorder=6)
+                if deg % 360.0 != 0.0:
+                    self.ax.scatter(xs, ys, s=size ** 2, marker=moon_marker_path(deg),
+                                    facecolors=c["moon"], edgecolors="none", zorder=6)
         if ov.predictions and ov.prediction_opacity > 0:
             color = to_rgba(c["prediction"], ov.prediction_opacity)
             span = timedelta(hours=total_hours)

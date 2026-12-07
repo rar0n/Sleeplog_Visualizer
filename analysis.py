@@ -450,11 +450,23 @@ def moon_illumination(when_utc: datetime) -> float:
     return (1.0 - math.cos(math.radians(moon_elongation(when_utc)))) / 2.0
 
 
+# Elongation (degrees) of each named moon phase moon_events() can find.
+MOON_PHASE_DEG = {"new": 0.0, "waxing_crescent": 45.0, "first": 90.0, "waxing_gibbous": 135.0,
+                  "full": 180.0, "waning_gibbous": 225.0, "last": 270.0,
+                  "waning_crescent": 315.0}
+# Settings -> Chart -> Moon phases: which phases the chart marks.
+MOON_MARKER_SETS = {"new_full": ("new", "full"),
+                    "quarters": ("new", "first", "full", "last"),
+                    "eight": tuple(MOON_PHASE_DEG)}
+
+
 def moon_events(start_utc: datetime, end_utc: datetime,
                 kinds: tuple[str, ...] = ("new", "full")) -> list[tuple[datetime, str]]:
-    """New / first quarter / full / last quarter moons ("new", "first",
-    "full", "last") between two UTC instants, in time order."""
-    targets = {"new": 0.0, "first": 90.0, "full": 180.0, "last": 270.0}
+    """Moon phases between two UTC instants, in time order: "new", "first"
+    (quarter), "full", "last" (quarter) and the in-between "waxing_crescent",
+    "waxing_gibbous", "waning_gibbous", "waning_crescent" (at 45-degree
+    steps of elongation, see MOON_PHASE_DEG)."""
+    targets = MOON_PHASE_DEG
     want = [(k, targets[k]) for k in kinds]
     out = []
     step = timedelta(hours=12)

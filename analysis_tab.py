@@ -344,7 +344,7 @@ def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
 
 
 def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text: str,
-              o: PlotOptions, moons: list[tuple[datetime, str]] | None = None):
+              o: PlotOptions, moons: tuple[list[datetime], list[float]] | None = None):
     """Draw one analysis plot. Returns (stats line, histogram (edges,
     [counts per layer]) or None)."""
     c = o.colors
@@ -501,11 +501,16 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length over time"
-        for when, kind in moons or ():
-            ax.axvline(when, color=c["moon"], linewidth=0.9, alpha=0.8, zorder=1,
-                       linestyle="-" if kind == "full" else ":")
         if moons:
-            infos.append("moon: solid line full, dotted new")
+            # The Moon's lit fraction as a wave around the middle of the y
+            # axis, a quarter of its range up (full) and down (new).
+            lo, hi = ax.get_ylim()
+            mid, amp = (lo + hi) / 2.0, (hi - lo) / 4.0
+            times, lit = moons
+            ax.plot(times, [mid + amp * (2.0 * f - 1.0) for f in lit], color=c["moon"],
+                    linewidth=1.2, alpha=0.9, zorder=1, label=KIND_NAMES["moon"])
+            ax.set_ylim(lo, hi)
+            infos.append("moon: wave, top = full, bottom = new")
         if o.ma_enabled:
             infos.append(f"line: {o.ma_days}-day moving average")
 
@@ -588,7 +593,9 @@ class PlotCell(QWidget):
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
                    "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
-            "moon": "New moon (dotted) and full moon (solid) lines. Only on Length over dates; "
+            "moon": "The Moon's phase as a wave around the middle of the y axis: top = full "
+                    "moon, bottom = new moon (a quarter of the axis range up and down). "
+                    "Only on Length over dates; "
                     "the Moon phase plots put any kind against the moon phase.",
             "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "
                      "short wakes is on (Settings -> Plots -> Short wakes; otherwise they are "
@@ -760,17 +767,24 @@ class PlotCell(QWidget):
         self._sync_buttons()
         self.canvas.draw()
 
-    def _moons(self) -> list[tuple[datetime, str]] | None:
-        """New / full moons (display time) over this Length over dates plot's
-        dates, when its Moon box is ticked."""
+    def _moons(self) -> tuple[list[datetime], list[float]] | None:
+        """The Moon's lit fraction (0 new .. 1 full) every 3 hours over this
+        Length over dates plot's dates (display time), when its Moon box is
+        ticked."""
         if (self.plot != SCATTER_DATES or "moon" not in self.kinds() or not self.layers
                 or not any(layer.xs for layer in self.layers)):
             return None
         xs = [x for layer in self.layers for x in layer.xs]
         w = self.tab.window
         a, b = w.display_tz.to_utc(min(xs)), w.display_tz.to_utc(max(xs))
-        return [(w.display_tz.from_utc(u), kind)
-                for u, kind in A.moon_events(a - timedelta(days=1), b + timedelta(days=1))]
+        times, lit = [], []
+        u = a
+        while True:
+            times.append(w.display_tz.from_utc(u))
+            lit.append(A.moon_illumination(u))
+            if u >= b:
+                return times, lit
+            u = min(u + timedelta(hours=3), b)
 
     def _sync_buttons(self):
         self.set_range_button.setEnabled(not self.auto_check.isChecked())
