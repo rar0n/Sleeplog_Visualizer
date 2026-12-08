@@ -213,6 +213,27 @@ class MainWindow(QMainWindow):
             box.blockSignals(False)
         self.settings_tab._changed()
 
+    def set_plot_lines(self, moving_average: bool | None = None, trend: bool | None = None):
+        """Moving average lines / trend lines in the Plots tab: the Settings
+        checkboxes and their copies on the Plots tab all land here and are
+        kept in step."""
+        s = self.settings
+        if moving_average is not None:
+            s.moving_average_enabled = bool(moving_average)
+        if trend is not None:
+            s.plot_trend_lines = bool(trend)
+        st, at = self.settings_tab, self.analysis_tab
+        for box, on in ((st.ma_check, s.moving_average_enabled),
+                        (at.ma_check, s.moving_average_enabled),
+                        (st.plot_trend_check, s.plot_trend_lines),
+                        (at.trend_check, s.plot_trend_lines)):
+            box.blockSignals(True)
+            box.setChecked(bool(on))
+            box.blockSignals(False)
+        st._sync_ma_enabled()
+        at.refresh()
+        st._changed()
+
     def show_selection_in(self, selection, where: str, go: bool = False):
         """Right-click menus: mark `selection` in the chart or the Sleep table
         ("chart" / "table") and scroll it into view; it becomes the current

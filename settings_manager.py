@@ -187,6 +187,9 @@ class AppSettings:
     # Analysis plots' moving average line (Length over dates), global.
     moving_average_enabled: bool = True
     moving_average_days: int = 7
+    # Analysis plots' trend lines (least squares) on the X-Y scatter plots
+    # (Length vs. time falling asleep / waking up, Phase shift), global.
+    plot_trend_lines: bool = True
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2

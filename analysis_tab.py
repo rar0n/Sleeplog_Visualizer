@@ -300,9 +300,15 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             if plot == SCATTER_DATES:
                 layers.append(Layer(kind, [p.start for p in periods], [p.hours for p in periods],
                                     periods))
-            elif plot == SCATTER_PHASE:  # clock time at the start vs at the end
-                layers.append(Layer(kind, [A.clock_hours(p.start) for p in periods],
-                                    [A.clock_hours(p.end) for p in periods], periods))
+            elif plot == SCATTER_PHASE:
+                # x = falling asleep, y = waking up, for every kind: a sleep's
+                # own onset and end; a wake's end (falling asleep again) and
+                # its start (waking up before it).
+                asleep = kind in ("sleep", "nap")
+                layers.append(Layer(kind, [A.clock_hours(p.start if asleep else p.end)
+                                           for p in periods],
+                                    [A.clock_hours(p.end if asleep else p.start)
+                                     for p in periods], periods))
             elif plot in MOON_PLOTS:  # moon age at the period's start
                 ages = [A.moon_age(p.start_utc) for p in periods]
                 layers.append(Layer(kind, ages, [p.hours for p in periods], periods))
@@ -354,6 +360,7 @@ class PlotOptions:
     ma_enabled: bool = True
     ma_days: int = 7
     n24_limits: tuple[float, float] = (12.0, 72.0)  # hours; outside = a gap
+    trend_enabled: bool = True     # least-squares lines on the X-Y scatters
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
@@ -498,7 +505,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
                            alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
                            label=label(layer))
-            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
+            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
+                         + (_trend_line(ax, layer, c, o) if o.trend_enabled else ""))
         _clock_axis(ax)
         point = "sleep onset" if plot == SCATTER_ASLEEP else "wake-up time"
         ax.set_xlabel(f"Time of {'falling asleep' if plot == SCATTER_ASLEEP else 'waking up'}",
@@ -516,19 +524,18 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                 ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
                            alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
                            label=label(layer))
-            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
+            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
+                         + (_trend_line(ax, layer, c, o, phase=True) if o.trend_enabled
+                            else ""))
         _clock_axis(ax)
         ax.set_ylim(0, 24)
         ax.set_yticks(range(0, 25, 3))
         ax.set_yticklabels([f"{h:02d}" for h in range(0, 25, 3)])
-        only_wake = all(layer.kind in ("wake", "brief") for layer in layers)
-        ax.set_xlabel("Time waking up" if only_wake else "Time falling asleep",
-                      color=c["text"], fontsize=label_pt)
-        ax.set_ylabel("Time falling asleep" if only_wake else "Time waking up",
-                      color=c["text"], fontsize=label_pt)
+        ax.set_xlabel("Time falling asleep", color=c["text"], fontsize=label_pt)
+        ax.set_ylabel("Time waking up", color=c["text"], fontsize=label_pt)
         title = "Phase shift"
-        if any(layer.kind in ("wake", "brief") for layer in layers) and not only_wake:
-            infos.append("Wake / Short wakes: x = waking up, y = falling asleep again")
+        if any(layer.kind in ("wake", "brief") for layer in layers):
+            infos.append("Wake / Short wakes: woke up (y), then fell asleep again (x)")
     elif plot == SCATTER_MOON:
         for layer in layers:
             if layer.xs:
@@ -627,6 +634,41 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             and not any(layer.kind == "nap" or "nap" in layer.parts for layer in layers)):
         info += f"; {o.naps_note}"
     return info, hist
+
+
+def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False) -> str:
+    """Least-squares line through the layer's points, in its moving average
+    look (color ma_<kind>, style, width). Phase shift: the length from x to
+    y (around the clock) is fitted against x and drawn wrapped at midnight,
+    so it follows the diagonal band. Returns a note for the info line."""
+    n = len(layer.xs)
+    if n < 3:
+        return ""
+    x = np.asarray(layer.xs, dtype=float)
+    y = np.asarray(layer.ys, dtype=float)
+    if phase:
+        y = (y - x) % 24.0  # hours from falling asleep to waking up (wake: 24 - its length)
+    if np.ptp(x) <= 0:
+        return ""
+    slope, icpt = np.polyfit(x, y, 1)
+    kind = layer.kind
+    style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
+                 linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4)
+    if phase:
+        xs = np.linspace(0.0, 24.0, 481)
+        ys = (xs + icpt + slope * xs) % 24.0
+        jumps = np.where(np.abs(np.diff(ys)) > 12.0)[0]
+        xs = np.insert(xs, jumps + 1, np.nan)
+        ys = np.insert(ys, jumps + 1, np.nan)
+        ax.plot(xs, ys, **style)
+        mid = icpt + slope * 12.0
+        if kind in ("wake", "brief"):  # fitted 24 h - its length
+            mid, slope = 24.0 - mid, -slope
+        return (f" (trend: {A.fmt_hm(mid)} long when falling asleep at 12:00, "
+                f"{slope * 60:+.1f} min per hour later)")
+    xs = np.array([x.min(), x.max()])
+    ax.plot(xs, icpt + slope * xs, **style)
+    return f" (trend {slope * 60:+.1f} min per hour)"
 
 
 def _moon_axis(ax):
@@ -1495,6 +1537,22 @@ class AnalysisTab(QWidget):
             "Settings → Plots.")
         self.link_x_check.toggled.connect(window.set_link_x_axes)
         controls.addWidget(self.link_x_check)
+        controls.addSpacing(16)
+        self.ma_check = QCheckBox("Moving average")
+        self.ma_check.setChecked(bool(window.settings.moving_average_enabled))
+        self.ma_check.setToolTip(
+            "Moving average lines on the Length over dates plots. Same setting as in "
+            "Settings \u2192 Plots \u2192 Average and trend lines (days, line looks).")
+        self.ma_check.toggled.connect(lambda on: window.set_plot_lines(moving_average=on))
+        controls.addWidget(self.ma_check)
+        self.trend_check = QCheckBox("Trend lines")
+        self.trend_check.setChecked(bool(window.settings.plot_trend_lines))
+        self.trend_check.setToolTip(
+            "Least-squares trend lines on the X-Y scatter plots (Length vs. time falling "
+            "asleep / waking up, Phase shift). Same setting as in Settings \u2192 Plots "
+            "\u2192 Average and trend lines.")
+        self.trend_check.toggled.connect(lambda on: window.set_plot_lines(trend=on))
+        controls.addWidget(self.trend_check)
         controls.addStretch(1)
         self.grid_note = QLabel("")
         controls.addWidget(self.grid_note)
@@ -1635,6 +1693,7 @@ class AnalysisTab(QWidget):
             look=s.look(),
             ma_enabled=bool(s.moving_average_enabled),
             ma_days=int(s.moving_average_days),
+            trend_enabled=bool(s.plot_trend_lines),
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),

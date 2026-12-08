@@ -619,7 +619,7 @@ class SettingsTab(QWidget):
         self.ma_check.setToolTip(
             "Draw a moving average line through the points of the \"Length over dates\" "
             "plots. Shared by all themes.")
-        self.ma_check.toggled.connect(self._on_moving_average)
+        self.ma_check.toggled.connect(lambda on: self.window.set_plot_lines(moving_average=on))
         lines_layout.addWidget(self.ma_check)
         self.ma_spin = SliderSpinBox()
         self.ma_spin.setRange(2, 90)
@@ -637,6 +637,14 @@ class SettingsTab(QWidget):
         ma_line.addStretch(1)
         lines_layout.addLayout(ma_line)
         self.ma_spin.valueChanged.connect(self._on_moving_average)
+        self.plot_trend_check = QCheckBox("Trend lines (X-Y scatter plots)")
+        self.plot_trend_check.setChecked(bool(s.plot_trend_lines))
+        self.plot_trend_check.setToolTip(
+            "Least-squares trend line per kind on Length vs. time falling asleep / waking "
+            "up and Phase shift (there: the sleep or wake length against the clock time, "
+            "drawn around the clock). Also on the Plots tab. Shared by all themes.")
+        self.plot_trend_check.toggled.connect(lambda on: self.window.set_plot_lines(trend=on))
+        lines_layout.addWidget(self.plot_trend_check)
         self.ma_line_widgets: list[QWidget] = []
         for kind, name in (("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
                            ("brief", "Short wakes"), ("n24", "Non-24 day length")):
@@ -658,7 +666,8 @@ class SettingsTab(QWidget):
             lines_layout.addLayout(line)
             self.ma_line_widgets += [row_label, swatch, combo, width]
         lines_layout.addWidget(italic_note(
-            "On Length over dates: style, thickness and color per kind."))
+            "Style, thickness and color per kind: moving averages on Length over dates, "
+            "trend lines on the X-Y scatters."))
         self._sync_ma_enabled()
 
         moon_plot_group = QGroupBox("")
@@ -818,7 +827,7 @@ class SettingsTab(QWidget):
                            grid.block("Short wakes", merge_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
-                           grid.block("Moving average", lines_group, "half"),
+                           grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
@@ -1110,8 +1119,10 @@ class SettingsTab(QWidget):
         on = self.ma_check.isChecked()
         self.ma_spin.setEnabled(on)
         self.ma_title.setEnabled(on)
+        trend = getattr(self, "plot_trend_check", None)
+        lines = on or (trend is not None and trend.isChecked())
         for widget in getattr(self, "ma_line_widgets", ()):
-            widget.setEnabled(on)
+            widget.setEnabled(lines)
 
     def _on_moon_markers(self, *_):
         self.window.settings.moon_markers = self.moon_combo.currentData()
@@ -1152,7 +1163,6 @@ class SettingsTab(QWidget):
 
     def _on_moving_average(self, *_):
         s = self.window.settings
-        s.moving_average_enabled = self.ma_check.isChecked()
         s.moving_average_days = int(self.ma_spin.value())
         self._sync_ma_enabled()
         self.window.analysis_tab.refresh()
@@ -1242,9 +1252,13 @@ class SettingsTab(QWidget):
         self.drag_tol_spin.blockSignals(True)
         self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
         self.drag_tol_spin.blockSignals(False)
-        self.ma_check.blockSignals(True)
-        self.ma_check.setChecked(bool(s.moving_average_enabled))
-        self.ma_check.blockSignals(False)
+        for box, on in ((self.ma_check, s.moving_average_enabled),
+                         (self.plot_trend_check, s.plot_trend_lines),
+                         (self.window.analysis_tab.ma_check, s.moving_average_enabled),
+                         (self.window.analysis_tab.trend_check, s.plot_trend_lines)):
+            box.blockSignals(True)
+            box.setChecked(bool(on))
+            box.blockSignals(False)
         self.ma_spin.blockSignals(True)
         self.ma_spin.setValue(int(s.moving_average_days))
         self.ma_spin.blockSignals(False)

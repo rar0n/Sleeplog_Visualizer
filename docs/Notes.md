@@ -336,3 +336,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Phase shift plot (2026.12.08.12)
 - **Plots → Phase shift** (Ragnar's idea, from an old program of his): clock time of falling asleep (x) against clock time of waking up (y), both 00-24. On a Non-24 log the points march diagonally around the clock and wrap. Sleep, Naps, Wake (x = waking up, y = falling asleep again) and Short wakes fit; Non-24 day length doesn't. y stays 0-24 until zoomed; rectangle selection and Select in chart work as on the other scatters. Links x with the other clock plots.
+
+## Phase shift axes, trend lines, Plots tab line checkboxes (2026.12.08.13)
+- Phase shift: every kind on the same axes, x = falling asleep, y = waking up (Ragnar). A wake / short wake is placed at (falling asleep again, the waking up before it), so its band slopes like the sleeps'.
+- **Trend lines** (setting plot_trend_lines, shared, default on): least-squares line per kind on Length vs. time falling asleep / waking up and Phase shift, in that kind's line look (color / style / width rows shared with the moving averages). On Phase shift the length from x to y (around the clock) is fitted against x and the line is drawn wrapped at midnight; info: length at a 12:00 start and the change per hour later.
+- Settings block "Moving average" is now **Average and trend lines** (Moving average lines + days, Trend lines (X-Y scatter plots), the per-kind look rows; rows greyed only when both are off).
+- **Plots tab top bar**: Moving average and Trend lines checkboxes after Link x axes, copies of the Settings ones (MainWindow.set_plot_lines keeps all four in step).

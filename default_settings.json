@@ -89,6 +89,7 @@
   "periodogram_max_hours": 36,
   "moving_average_enabled": true,
   "moving_average_days": 7,
+  "plot_trend_lines": true,
   "right_drag_tolerance_px": 2,
   "link_x_axes": false,
   "analysis_grid_rows": 1,
