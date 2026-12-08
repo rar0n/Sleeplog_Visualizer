@@ -324,16 +324,17 @@ class SaveLoadTab(QWidget):
         self._set_new_log(log)
         self.log_message(f"Loaded {log.entry_count} entries from {path}")
 
-    def on_save(self):
-        source = self.window.log.source_path
-        default = str(source) if source else self._start_dir()
+    def ask_save_path(self, log: SleepLog, title: str, default: str,
+                      txt_first: bool = False) -> tuple[str, str] | None:
+        """The save dialog and its checks for writing `log`: file type
+        (extension added if left out), replace, notes/marks lost in .txt,
+        non-ascending entries. Returns (path, the name as typed) or None."""
         filters = list(SAVE_FILTERS)
-        # Pre-select the current file's type; JSON otherwise (keeps notes).
-        selected = filters[1] if source and Path(source).suffix.lower() == ".txt" else filters[0]
+        selected = filters[1] if txt_first else filters[0]
         path, chosen = QFileDialog.getSaveFileName(
-            self, "Save sleep log", default, ";;".join(filters), selected)
+            self, title, default, ";;".join(filters), selected)
         if not path:
-            return
+            return None
         typed = path
         path = with_log_extension(path, chosen)
         if path != typed and Path(path).exists():
@@ -343,8 +344,7 @@ class SaveLoadTab(QWidget):
                 f"{Path(path).name} already exists. Replace it?",
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
             if resp != QMessageBox.Yes:
-                return
-        log = self.window.log
+                return None
         if path.lower().endswith(".txt") and (log.notes or log.marks):
             what = " and ".join(w for w, has in (("notes", log.notes), ("marks", log.marks)) if has)
             resp = QMessageBox.question(
@@ -353,12 +353,23 @@ class SaveLoadTab(QWidget):
                 f"or continue and lose the {what}?",
                 QMessageBox.Save | QMessageBox.Cancel)
             if resp != QMessageBox.Save:
-                return
-        if not self.window.log.is_ascending():
+                return None
+        if not log.is_ascending():
             resp = QMessageBox.question(self, "Non-ascending data",
                                          "Some entries are not in ascending order. Save anyway?")
             if resp != QMessageBox.Yes:
-                return
+                return None
+        return path, typed
+
+    def on_save(self):
+        source = self.window.log.source_path
+        default = str(source) if source else self._start_dir()
+        # Pre-select the current file's type; JSON otherwise (keeps notes).
+        got = self.ask_save_path(self.window.log, "Save sleep log", default,
+                                 bool(source and Path(source).suffix.lower() == ".txt"))
+        if got is None:
+            return
+        path, typed = got
         try:
             self.window.log.save(path)
         except OSError as e:
@@ -369,6 +380,29 @@ class SaveLoadTab(QWidget):
         self.update_current_file()
         added = f" (added {Path(path).suffix})" if path != typed else ""
         self.log_message(f"Saved {self.window.log.entry_count} entries to {path}{added}")
+
+    def export_rows(self, rows: list[int]):
+        """Save the Sleep table rows `rows` (pairs) as a new file; the
+        current log and its file stay as they are."""
+        log = self.window.log.subset(rows)
+        if not log.timestamps:
+            return
+        start = self._start_dir()
+        name = f"sleeplog_{log.timestamps[0]:%Y%m%d}-{log.timestamps[-1]:%Y%m%d}.json"
+        got = self.ask_save_path(log, "Export selected rows", str(Path(start) / name) if start
+                                 else name)
+        if got is None:
+            return
+        path, typed = got
+        try:
+            log.save(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Export error", str(e))
+            return
+        n = (len(log.timestamps) + 1) // 2
+        text = f"Exported {n} row{'s' if n != 1 else ''} ({log.entry_count} entries) to {path}"
+        self.log_message(text)
+        self.window.statusBar().showMessage(text, 10000)
 
     def on_import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import & append sleep log", self._start_dir(), LOG_FILE_FILTER)

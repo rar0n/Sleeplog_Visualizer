@@ -11,11 +11,11 @@ stats_panel.py         -   142 - Statistics block of the Chart tab's side panel 
 analysis.py            -  1452 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
 analysis_tab.py        -  2169 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -  1051 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
-data_tab.py            -   228 - Sleep table tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, Mark menu, selection and its right-click menu
+data_tab.py            -   236 - Sleep table tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, Mark menu, selection and its right-click menu
 verify.py              -   202 - Verify log: verify_log (overlaps, long sleeps/wakes, short sleeps, DST gaps, missing wake-up) + VerifyDialog
 table_model.py         -   343 - Qt table model and delegates (date picker, multi-line notes) for the Sleep table tab
-save_load_tab.py       -   423 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
-data_model.py          -   406 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
+save_load_tab.py       -   457 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
+data_model.py          -   428 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
 sleepmeter_import.py   -   316 - Sleepmeter FE (Android) .csv export parser, offers the file's time zone
 settings_tab.py        -  1550 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
 color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab

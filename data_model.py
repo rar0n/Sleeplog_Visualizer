@@ -365,6 +365,28 @@ class SleepLog:
         self._set_from_pairs(final)
         return res
 
+    def subset(self, pairs) -> "SleepLog":
+        """A new log of the given pair indices (rows), in order, with their
+        notes, marks and cycle breaks; a break also goes between rows that
+        weren't next to each other. A dangling last sleep comes along."""
+        rows = sorted({p for p in pairs if 0 <= 2 * p < len(self.timestamps)})
+        out = SleepLog()
+        for n, p in enumerate(rows):
+            if n and p != rows[n - 1] + 1 and out.timestamps:
+                out.group_breaks.add(len(out.timestamps) - 1)
+            for i in (2 * p, 2 * p + 1):
+                if i < len(self.timestamps):
+                    out.timestamps.append(self.timestamps[i])
+                    if i in self.group_breaks and i % 2 == 1:
+                        out.group_breaks.add(len(out.timestamps) - 1)
+            if p in self.notes:
+                out.notes[n] = self.notes[p]
+            if p in self.marks:
+                out.marks[n] = self.marks[p]
+        if out.timestamps:
+            out.group_breaks.discard(len(out.timestamps) - 1)
+        return out
+
     # ---------- editing ----------
 
     def add_entry(self, dt: datetime) -> int:

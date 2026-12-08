@@ -115,6 +115,7 @@ class DataTab(QWidget):
         sel = self._selected_blocks()
         w = self.window
         menu = QMenu(self)
+        menu.setToolTipsVisible(True)
         rows = self._selected_rows()
         for mark, label in (*MARKS.items(), ("", "No mark")):
             text = f"Mark as {label}" if mark else "Clear mark"
@@ -124,6 +125,13 @@ class DataTab(QWidget):
                            "Marked sleeps).")
             act.triggered.connect(lambda _=False, m=mark: self.model.set_marks(rows, m))
             menu.addAction(act)
+        menu.addSeparator()
+        export = QAction("Export selected rows as...", menu)
+        export.setToolTip("Save the selected rows (all ranges) as a new .json or .txt file. "
+                          "The open log and its file stay as they are.")
+        export.setEnabled(bool(rows))
+        export.triggered.connect(lambda: w.save_load_tab.export_rows(rows))
+        menu.addAction(export)
         menu.addSeparator()
         for text, slot in (
                 ("Show selection in chart", lambda: w.show_selection_in(sel, "chart")),
