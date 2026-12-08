@@ -478,3 +478,12 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Chart right-click: Export chart as PDF (2026.12.08.37, Ragnar's ask)
 - Chart right-click menu: "Export chart as PDF..." ("... (selection)..." with a selection) opens the Chart as PDF dialog (SaveLoadTab.on_export_pdf(what, chart_range)), with Rows preset to Chart selection when there is one; otherwise the remembered range.
+
+## v2026.12.08.38 - context menu, PDF stats page, legend opacity, Sleepmeter FE export, .json default
+
+- Chart right-click menu: "Show selection in Sleep table" (goes there), "Show selection in Plots", Export chart as PDF, Set Non-24 anchor ("Set anchor day at 00:00" / anchor time), "Clear selection" last.
+- Plots PDF: the info text under each plot spans the plot's width (no room kept for buttons).
+- Chart PDF: option "Add a statistics page at the end" (quiet key pdf_chart_stats, default on): side-panel stats (All / These pages / Selection, via stats_panel.table_rows), trend line / prediction method, its settings and back-test, and the analysis settings.
+- Settings → Plots: new group "Plot legends" with "Show plot legends" (synced with the Plots tab checkbox) and per-theme look legend_opacity_pct 85 ("Background opacity"), used by the Plots tab and the Plots PDF.
+- Save / Load: Open and Save default to .json; Open also reads Sleeplog .txt and Sleepmeter FE .csv, Save as also writes .txt and .csv (a .csv is an export: the log keeps its file). Save on a log from .txt/.csv asks for a .json name. Import buttons "Import Sleeplog (.txt)..." and "Import Sleepmeter FE (.csv)..."; new exports "Export Sleeplog (.txt)..." and "Export Sleepmeter FE (.csv)..." (export_copy, keeps the current file). Selected-rows export can write .csv too.
+- sleepmeter_import.export_sleepmeter: newest first, times with UTC offset in the Records zone, bedtime = sleep time, short wakes (up to EXPORT_HOLE_MAX_MINUTES 120) between two sleeps become holes in one record, notes kept. EXPORT_HEADER is a guess until checked against a real Sleepmeter FE file. Round trip on a 4-month log gives identical timestamps.

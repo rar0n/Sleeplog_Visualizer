@@ -846,7 +846,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                        if isinstance(h, PathCollection)]
         handles += [h for h, _ in extra]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
-                  loc="upper right" if plot in HISTOGRAMS else "best", framealpha=0.85,
+                  loc="upper right" if plot in HISTOGRAMS else "best",
+                  framealpha=o.get("legend_opacity_pct", 85) / 100.0,
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
@@ -2081,6 +2082,7 @@ class AnalysisTab(QWidget):
         s = self.window.settings
         s.plot_legends = bool(on)
         s.save_quiet()
+        self.window.settings_tab.sync_legends()
         self.refresh()
 
     def _on_range(self, *_):

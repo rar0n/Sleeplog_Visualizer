@@ -1,5 +1,6 @@
 """
-Import Sleepmeter FE (Android) .csv exports into a SleepLog.
+Import Sleepmeter FE (Android) .csv exports into a SleepLog, and export a
+SleepLog in the same format (export_sleepmeter, at the end).
 
 Parsing is carried over from the standalone sleeplogconverter.py:
 
@@ -230,7 +231,7 @@ def import_sleepmeter(path: str | Path, use_bedtime: bool = False,
         first_pair = len(log.timestamps) // 2
         log.timestamps.extend(stamps)
         log.group_breaks.add(len(log.timestamps) - 1)
-        notes = (row.get("notes") or "").strip()
+        notes = (row.get("notes") or "").replace('""', '"').strip()
         if include_notes and notes:
             log.notes[first_pair] = notes
         result.cycle_count += 1
@@ -314,3 +315,69 @@ def suggest_timezone(samples: list[tuple[datetime, timedelta]],
         if _fits_all(tz, samples):
             return tz
     return None
+
+
+# ---------------------------------------------------------------------------
+# Export (the same .csv format)
+# ---------------------------------------------------------------------------
+
+# Pairs of one blank-line group closer than this become one Sleepmeter
+# record with holes; further apart (a nap and the main sleep), records of
+# their own.
+EXPORT_HOLE_MAX_MINUTES = 120
+EXPORT_HEADER = ('"Wake","Sleep","Bedtime","Holes","Type","Dreams","Aid","Hindrances",'
+                 '"Tags","Quality","Notes"')
+
+
+def _sm_time(dt: datetime, tz: TimezoneSettings) -> str:
+    off = tz.utc_offset(dt)
+    minutes = int(off.total_seconds() // 60)
+    sign = "-" if minutes < 0 else "+"
+    h, m = divmod(abs(minutes), 60)
+    return f"{dt.strftime(SLEEPMETER_FMT)}{sign}{h:02d}:{m:02d}"
+
+
+def sleepmeter_records(log: SleepLog) -> list[tuple[list[int], datetime, datetime]]:
+    """(pair indices, sleep time, wake time) per record, oldest first: the
+    pairs of each blank-line group (every pair alone when the log has no
+    groups), split where the wake between two pairs is over
+    EXPORT_HOLE_MAX_MINUTES. A last sleep without a wake-up is left out."""
+    ts = log.timestamps
+    pairs = len(ts) // 2
+    breaks = set(log.group_breaks)
+    grouped = bool(breaks)
+    out: list[list[int]] = []
+    for p in range(pairs):
+        if out:
+            prev = out[-1][-1]
+            gap = (ts[2 * p] - ts[2 * prev + 1]).total_seconds() / 60.0
+            same_group = grouped and (2 * prev + 1) not in breaks
+            if same_group and 0 <= gap <= EXPORT_HOLE_MAX_MINUTES:
+                out[-1].append(p)
+                continue
+        out.append([p])
+    return [(r, ts[2 * r[0]], ts[2 * r[-1] + 1]) for r in out]
+
+
+def export_sleepmeter(log: SleepLog, path: str | Path, recording_tz: TimezoneSettings,
+                      include_notes: bool = True) -> int:
+    """Writes `log` as a Sleepmeter FE .csv (newest first, times with their
+    UTC offset in the Records zone, bedtime = sleep time, the wakes inside
+    a record as holes in minutes after sleep time, notes joined). Returns
+    the number of records."""
+    ts = log.timestamps
+    lines = [EXPORT_HEADER]
+    records = sleepmeter_records(log)
+    for pairs, sleep, wake in reversed(records):
+        holes = []
+        for a, b in zip(pairs, pairs[1:]):
+            start = int((ts[2 * a + 1] - sleep).total_seconds() // 60)
+            end = int((ts[2 * b] - sleep).total_seconds() // 60)
+            holes.append(f"{start}-{end}")
+        notes = "\n".join(log.notes[p] for p in pairs if log.notes.get(p)) if include_notes else ""
+        fields = [_sm_time(wake, recording_tz), _sm_time(sleep, recording_tz),
+                  _sm_time(sleep, recording_tz), "|".join(holes), "", "", "", "", "", "",
+                  notes.replace('"', '""')]
+        lines.append(",".join(f'"{f}"' for f in fields))
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return len(records)

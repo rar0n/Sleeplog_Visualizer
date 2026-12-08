@@ -25,7 +25,8 @@ from PySide6.QtWidgets import (
 from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
 from settings_page import flow, group_block, italic_note, subgroup_block
 from sleepmeter_import import (
-    SleepmeterImportError, count_mismatches, describe_offsets, import_sleepmeter, suggest_timezone,
+    SleepmeterImportError, count_mismatches, describe_offsets, export_sleepmeter,
+    import_sleepmeter, suggest_timezone,
 )
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
@@ -33,20 +34,25 @@ if TYPE_CHECKING:
     from main_window import MainWindow
 
 
-LOG_FILE_FILTER = "Sleep log files (*.json *.txt);;JSON files (*.json);;Text files (*.txt);;All files (*)"
+# Open: this app's own format (JSON) first; the others can be picked too.
+LOG_FILE_FILTER = ("Sleeplog Visualizer (*.json);;Sleeplog plain text (*.txt);;"
+                   "Sleepmeter FE export (*.csv);;All sleep logs (*.json *.txt *.csv);;All files (*)")
+TXT_FILE_FILTER = ("Sleeplog plain text (*.txt);;Sleeplog Visualizer (*.json);;"
+                   "All sleep logs (*.json *.txt);;All files (*)")
 # Save dialog: file type -> extension added when the name has none of ours.
 SAVE_FILTERS = {
-    "JSON, keeps notes and marks (*.json)": ".json",
+    "Sleeplog Visualizer, keeps notes and marks (*.json)": ".json",
     "Sleeplog plain text, no notes or marks (*.txt)": ".txt",
+    "Sleepmeter FE export, keeps notes (*.csv)": ".csv",
     "All files (*)": ".json",
 }
-LOG_EXTENSIONS = (".json", ".txt")
+LOG_EXTENSIONS = (".json", ".txt", ".csv")
 
 
 def with_log_extension(path: str, chosen_filter: str) -> str:
     """`path` with the extension of the chosen file type added when it ends
-    in neither .json nor .txt (any case). A name like "sleep.2024" gets one
-    too: only .json and .txt decide the format."""
+    in none of .json, .txt, .csv (any case). A name like "sleep.2024" gets
+    one too: only those decide the format."""
     if Path(path).suffix.lower() in LOG_EXTENSIONS:
         return path
     return path + SAVE_FILTERS.get(chosen_filter, ".json")
@@ -90,15 +96,17 @@ class SaveLoadTab(QWidget):
             btn_row.addWidget(b)
         btn_row.addStretch()
         fg.addLayout(btn_row)
-        fg.addWidget(italic_note("JSON keeps notes and marks. Plain text (.txt) is the original Sleeplog format."))
+        fg.addWidget(italic_note(
+            "Saves as Sleeplog Visualizer .json (keeps notes and marks). Open and Save as also "
+            "take Sleeplog .txt and Sleepmeter FE .csv."))
 
         # --- Import (merge into the current log) ---
         import_group = QGroupBox("")
         ig = QVBoxLayout(import_group)
         import_row = QHBoxLayout()
-        import_btn = QPushButton("Sleeplog file...")
-        import_btn.setToolTip("Merge another Sleeplog file (.json or .txt) into the current log. "
-                              "Where they overlap you choose which side wins.")
+        import_btn = QPushButton("Import Sleeplog (.txt)...")
+        import_btn.setToolTip("Merge a Sleeplog plain-text file (or another .json log) into the "
+                              "current log. Where they overlap you choose which side wins.")
         import_btn.clicked.connect(self.on_import)
         import_row.addWidget(import_btn)
         import_row.addStretch()
@@ -132,7 +140,7 @@ class SaveLoadTab(QWidget):
         grid.addWidget(self.sm_notes_check, 1, 0, 1, 3)
         sg.addLayout(boxed)
         sm_btn_row = QHBoxLayout()
-        sm_btn = QPushButton("Sleepmeter FE export (.csv)...")
+        sm_btn = QPushButton("Import Sleepmeter FE (.csv)...")
         sm_btn.setToolTip("Read a Sleepmeter FE .csv export and merge it into the current log.")
         sm_btn.clicked.connect(self.on_import_sleepmeter)
         sm_btn_row.addWidget(sm_btn)
@@ -148,6 +156,17 @@ class SaveLoadTab(QWidget):
         export_group = QGroupBox("")
         eg = QVBoxLayout(export_group)
         export_row = QHBoxLayout()
+        txt_btn = QPushButton("Export Sleeplog (.txt)...")
+        txt_btn.setToolTip("Write the whole log as a Sleeplog plain-text file (no notes or "
+                           "marks). The open log keeps its own file.")
+        txt_btn.clicked.connect(lambda: self.export_copy(".txt"))
+        smx_btn = QPushButton("Export Sleepmeter FE (.csv)...")
+        smx_btn.setToolTip(
+            "Write the whole log as a Sleepmeter FE .csv: one record per sleep (pairs of a "
+            "blank-line group with wakes up to 2 h between them become one record with holes), "
+            "times with their UTC offset in the Records zone, bedtime = sleep time, notes "
+            "kept. Newest first, as Sleepmeter writes it.")
+        smx_btn.clicked.connect(lambda: self.export_copy(".csv"))
         rows_btn = QPushButton("Selected Sleep table rows...")
         rows_btn.setToolTip("Save the rows selected in the Sleep table as a new .json or .txt "
                             "file (also on the table's right-click menu).")
@@ -160,10 +179,15 @@ class SaveLoadTab(QWidget):
         plots_btn = QPushButton("Plots as PDF...")
         plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
         plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
-        for b in (rows_btn, chart_btn, plots_btn):
+        for b in (txt_btn, smx_btn):
             export_row.addWidget(b)
         export_row.addStretch()
         eg.addLayout(export_row)
+        export_row2 = QHBoxLayout()
+        for b in (rows_btn, chart_btn, plots_btn):
+            export_row2.addWidget(b)
+        export_row2.addStretch()
+        eg.addLayout(export_row2)
         eg.addWidget(italic_note("Exports write new files; the open log and its file stay as "
                                  "they are."))
 
@@ -260,7 +284,7 @@ class SaveLoadTab(QWidget):
         self.update_current_file()
 
     def _report_parse_warnings(self, result, path):
-        if result.non_ascending_lines:
+        if result is not None and result.non_ascending_lines:
             msg = f"Non-ascending timestamps in {Path(path).name} at source line(s): {result.non_ascending_lines}"
             self.log_message(msg)
             QMessageBox.warning(self, "Date order warning", msg)
@@ -330,10 +354,15 @@ class SaveLoadTab(QWidget):
     # ---------- actions ----------
 
     def on_load(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Load sleep log", self._start_dir(), LOG_FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open sleep log", self._start_dir(), LOG_FILE_FILTER)
         if not path:
             return
-        log, result = self._read_sleeplog(path)
+        csv = Path(path).suffix.lower() == ".csv"
+        if csv:  # a Sleepmeter FE export: read as by its Import button
+            res = self._read_sleepmeter(path)
+            log, result = (res.log if res else None), None
+        else:
+            log, result = self._read_sleeplog(path)
         if log is None:
             return
 
@@ -357,18 +386,22 @@ class SaveLoadTab(QWidget):
                 return
 
         self._report_parse_warnings(result, path)
-        self.window.settings.last_log_path = path
-        self.window.settings.save_quiet(("last_log_path",))
+        if csv:
+            log.source_path = Path(path)  # not our format: Save asks for a .json name
+        else:
+            self.window.settings.last_log_path = path
+            self.window.settings.save_quiet(("last_log_path",))
         self._set_new_log(log)
-        self.log_message(f"Loaded {log.entry_count} entries from {path}")
+        self.log_message(f"Loaded {log.entry_count} entries from {path}"
+                         + (" (Save writes a new .json)" if csv else ""))
 
     def ask_save_path(self, log: SleepLog, title: str, default: str,
-                      txt_first: bool = False) -> tuple[str, str] | None:
+                      first: str = ".json") -> tuple[str, str] | None:
         """The save dialog and its checks for writing `log`: file type
         (extension added if left out), replace, notes/marks lost in .txt,
         non-ascending entries. Returns (path, the name as typed) or None."""
         filters = list(SAVE_FILTERS)
-        selected = filters[1] if txt_first else filters[0]
+        selected = next((f for f, ext in SAVE_FILTERS.items() if ext == first), filters[0])
         path, chosen = QFileDialog.getSaveFileName(
             self, title, default, ";;".join(filters), selected)
         if not path:
@@ -388,6 +421,13 @@ class SaveLoadTab(QWidget):
     def _save_checks(self, log: SleepLog, path: str) -> bool:
         """Asks before losing notes/marks in .txt or saving non-ascending
         entries. True = go ahead."""
+        if path.lower().endswith(".csv") and log.marks:
+            resp = QMessageBox.question(
+                self, "Marks will be lost",
+                "The Sleepmeter FE format can't store marks (Alarm / Delayed). Continue "
+                "without them?", QMessageBox.Save | QMessageBox.Cancel)
+            if resp != QMessageBox.Save:
+                return False
         if path.lower().endswith(".txt") and (log.notes or log.marks):
             what = " and ".join(w for w, has in (("notes", log.notes), ("marks", log.marks)) if has)
             resp = QMessageBox.question(
@@ -404,15 +444,19 @@ class SaveLoadTab(QWidget):
                 return False
         return True
 
-    def on_save(self):
+    def on_save(self, default: str | None = None):
+        """Save as: .json (default), .txt or a Sleepmeter FE .csv. A .csv is
+        an export: the log keeps its own file."""
         source = self.window.log.source_path
-        default = str(source) if source else self._start_dir()
-        # Pre-select the current file's type; JSON otherwise (keeps notes).
-        got = self.ask_save_path(self.window.log, "Save sleep log", default,
-                                 bool(source and Path(source).suffix.lower() == ".txt"))
+        default = default or (str(source) if source else self._start_dir())
+        got = self.ask_save_path(self.window.log, "Save sleep log as", default,
+                                 (Path(default).suffix.lower() if default else "") or ".json")
         if got is None:
             return
         path, typed = got
+        if path.lower().endswith(".csv"):
+            self._write_sleepmeter(self.window.log, path)
+            return
         try:
             self.window.log.save(path)
         except OSError as e:
@@ -429,8 +473,9 @@ class SaveLoadTab(QWidget):
         log has no file yet."""
         log = self.window.log
         path = str(log.source_path) if log.source_path else ""
-        if not path or Path(path).suffix.lower() not in LOG_EXTENSIONS:
-            self.on_save()
+        if not path or Path(path).suffix.lower() != ".json":
+            # Not in this app's format yet: Save as, with the name as .json.
+            self.on_save(str(Path(path).with_suffix(".json")) if path else None)
             return
         if not self._save_checks(log, path):
             return
@@ -460,6 +505,46 @@ class SaveLoadTab(QWidget):
             return
         PdfExportDialog(self.window, what, self, chart_range).exec()
 
+    def _write_sleepmeter(self, log: SleepLog, path: str):
+        try:
+            n = export_sleepmeter(log, path, self.window.recording_tz,
+                                  bool(self.window.settings.sm_include_notes))
+        except OSError as e:
+            QMessageBox.critical(self, "Export error", str(e))
+            return
+        text = f"Exported {n} Sleepmeter FE record{'s' if n != 1 else ''} to {path}"
+        self.log_message(text)
+        self.window.statusBar().showMessage(text, 10000)
+
+    def export_copy(self, ext: str):
+        """The whole log as a Sleeplog .txt or a Sleepmeter FE .csv; the open
+        log keeps its file."""
+        log = self.window.log
+        if not log.timestamps:
+            QMessageBox.information(self, "Export", "Load or import a sleep log first.")
+            return
+        start = self._start_dir()
+        stem = Path(log.source_path).stem if log.source_path else "sleeplog"
+        name = stem + ("_sleepmeter.csv" if ext == ".csv" else ".txt")
+        got = self.ask_save_path(log, "Export Sleepmeter FE" if ext == ".csv" else "Export Sleeplog",
+                                 str(Path(start) / name) if start else name, ext)
+        if got is None:
+            return
+        path, _typed = got
+        if path.lower().endswith(".csv"):
+            self._write_sleepmeter(log, path)
+            return
+        copy = SleepLog(timestamps=list(log.timestamps), group_breaks=set(log.group_breaks),
+                        notes=dict(log.notes), marks=dict(log.marks))
+        try:
+            copy.save(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Export error", str(e))
+            return
+        text = f"Exported {copy.entry_count} entries to {path}"
+        self.log_message(text)
+        self.window.statusBar().showMessage(text, 10000)
+
     def export_rows(self, rows: list[int]):
         """Save the Sleep table rows `rows` (pairs) as a new file; the
         current log and its file stay as they are."""
@@ -473,6 +558,9 @@ class SaveLoadTab(QWidget):
         if got is None:
             return
         path, typed = got
+        if path.lower().endswith(".csv"):
+            self._write_sleepmeter(log, path)
+            return
         try:
             log.save(path)
         except OSError as e:
@@ -484,7 +572,8 @@ class SaveLoadTab(QWidget):
         self.window.statusBar().showMessage(text, 10000)
 
     def on_import(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import & append sleep log", self._start_dir(), LOG_FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Import Sleeplog file", self._start_dir(),
+                                              TXT_FILE_FILTER)
         if not path:
             return
         log, result = self._read_sleeplog(path)
@@ -501,35 +590,40 @@ class SaveLoadTab(QWidget):
         if self._merge_into_current(log, Path(path).name):
             self._after_change()
 
+    def _read_sleepmeter(self, path: str):
+        """Read a Sleepmeter FE .csv, report it in Messages; the result or None."""
+        s = self.window.settings
+        try:
+            res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes)
+        except (SleepmeterImportError, OSError) as e:
+            QMessageBox.critical(self, "Sleepmeter FE", str(e))
+            self.log_message(f"Sleepmeter FE read failed: {e}")
+            return None
+        name = Path(path).name
+        self.log_message(f"Read {res.cycle_count} of {res.record_count} sleep record(s) from {name}"
+                         f" (start = {'bedtime' if s.sm_use_bedtime else 'sleep time'}).")
+        for w in res.warnings:
+            self.log_message(f"  Warning: {w}")
+        if not res.cycle_count:
+            return None
+        self._offer_file_timezone(res.tz_samples, name)
+        return res
+
     def on_import_sleepmeter(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Import Sleepmeter FE export", self._start_dir(),
             "Sleepmeter FE export (*.csv);;All files (*)")
         if not path:
             return
-        s = self.window.settings
-        try:
-            res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes)
-        except (SleepmeterImportError, OSError) as e:
-            QMessageBox.critical(self, "Sleepmeter FE import", str(e))
-            self.log_message(f"Sleepmeter FE import failed: {e}")
+        res = self._read_sleepmeter(path)
+        if res is None:
             return
-
-        name = Path(path).name
-        self.log_message(f"Read {res.cycle_count} of {res.record_count} sleep record(s) from {name}"
-                         f" (start = {'bedtime' if s.sm_use_bedtime else 'sleep time'}).")
-        for w in res.warnings:
-            self.log_message(f"  Warning: {w}")
-
-        if not res.cycle_count:
-            return
-        self._offer_file_timezone(res.tz_samples, name)
         if not self.window.log.entry_count:
             res.log.source_path = self.window.log.source_path
             self._set_new_log(res.log)
             self.log_message(f"Imported {res.log.entry_count} entries into the empty log. "
                              f"Use Save to write them to a file.")
-        elif self._merge_into_current(res.log, name):
+        elif self._merge_into_current(res.log, Path(path).name):
             self._after_change()
         if res.warnings:
             QMessageBox.warning(self, "Sleepmeter FE import",

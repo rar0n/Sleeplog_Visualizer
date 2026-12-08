@@ -84,6 +84,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #                         shorter bar of each bin in front) or "side" (side by side)
 #   hist_front_opacity_pct: opacity of the front bar when overlapped
 #   bar_info_opacity_pct: opacity of the histograms' bar info boxes
+#   legend_opacity_pct:   opacity of the plot legends' background (tab and PDF)
 #   hover_tint_pct:       how far hovered histogram bars blend toward plot.hover
 #   scatter_size, scatter_opacity_pct: scatter plot points (size in points^2)
 #   trend_line_width_px, trend_line_style: the chart's trend line (own
@@ -117,6 +118,7 @@ BUILTIN_LOOK = {
     "hist_overlap": "front",
     "hist_front_opacity_pct": 100,
     "bar_info_opacity_pct": 80,
+    "legend_opacity_pct": 85,
     "hover_tint_pct": 40,
     "scatter_size": 12,
     "scatter_opacity_pct": 70,
@@ -136,7 +138,7 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_no
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
               "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
-              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_plots_landscape",
+              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
               "pdf_plots_rows", "pdf_plots_cols")
 
 
@@ -224,6 +226,7 @@ class AppSettings:
     pdf_chart_range: str = "all"
     pdf_chart_rows: int = 45
     pdf_chart_one_page: bool = False
+    pdf_chart_stats: bool = True  # a statistics page at the end
     pdf_chart_prediction: bool = True  # rows past the log (prediction) when the range reaches its end
     pdf_plots_landscape: bool = True
     pdf_plots_rows: int = 2

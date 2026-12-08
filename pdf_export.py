@@ -129,7 +129,7 @@ def _row_span(window: "MainWindow", rows, how: str, first: date | None,
 def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
                      first: date | None = None, last: date | None = None,
-                     prediction: bool = True) -> int:
+                     prediction: bool = True, stats: bool = False) -> int:
     """Writes the chart to `path`; returns the number of pages."""
     tab = window.chart_tab
     tab.refresh()  # the overlay and row stats as the chart has them now
@@ -156,9 +156,9 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     page_h = h_in * PT
     row_pt = max(2.0, (page_h - top - bottom - footer_pt) / per_page)
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
-    pages = (count + per_page - 1) // per_page
+    pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:
-        for page in range(pages):
+        for page in range(pages - (1 if stats else 0)):
             off = r0 + page * per_page
             n = min(per_page, r1 - off)
             canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
@@ -175,8 +175,121 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                             ha="center", va="bottom", fontsize=6.5,
                             color=theme["chart"]["text"])
             pdf.savefig(canvas.fig, facecolor=canvas.fig.get_facecolor())
+        if stats:
+            span = (rows[r0][0], rows[r1 - 1][0] + (rows[1][0] - rows[0][0] if len(rows) > 1
+                                                    else timedelta(days=1)) * config.days_per_line)
+            fig = stats_page(window, theme, w_in, h_in, span, name)
+            fig.text(0.5, 6.0 / page_h,
+                     f"{name}  \u00b7  statistics  \u00b7  page {pages} of {pages}  \u00b7  "
+                     f"exported {datetime.now():%Y.%m.%d %H:%M}",
+                     ha="center", va="bottom", fontsize=6.5, color=theme["chart"]["text"])
+            pdf.savefig(fig, facecolor=fig.get_facecolor())
     canvas.deleteLater()
     return pages
+
+
+def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span,
+               name: str) -> Figure:
+    """The chart PDF's last page: the side panel's statistics for all data,
+    the exported rows and the selection; the trend line / prediction
+    method, its settings, fit and back-tests; the analysis settings."""
+    import analysis as A
+    from stats_panel import table_rows
+    s = window.settings
+    tab = window.chart_tab
+    c = theme["chart"]
+    result = window.analysis()
+    t0, t1 = span
+    summaries = [A.summarize(result),
+                 A.summarize(result, t0.replace(tzinfo=None) if t0.tzinfo else t0,
+                             t1.replace(tzinfo=None) if t1.tzinfo else t1)]
+    heads = ["All", f"These pages ({t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d})"]
+    if window.selection:
+        summaries.append(A.summarize_blocks(result, window.selection))
+        heads.append("Selection")
+    rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes))
+
+    fig = Figure(figsize=(w_in, h_in), dpi=PT, facecolor=c["background"])
+    y = [h_in * PT - 40.0]  # the next line's top, points from the bottom
+
+    def line(text: str, size: float = 8.0, bold: bool = False, x: float = 40.0,
+             gap: float = 3.0, wrap: int = 0):
+        for part in (textwrap.wrap(text, wrap) if wrap else [text]):
+            fig.text(x / (w_in * PT), y[0] / (h_in * PT), part, fontsize=size, color=c["text"],
+                     va="top", ha="left", fontweight="bold" if bold else "normal")
+            y[0] -= size * 1.35 + gap
+
+    line("Statistics", 13, True, gap=6)
+    line(f"{name}  \u00b7  Display zone {window.display_tz.label()}  \u00b7  Records zone "
+         f"{window.recording_tz.label()}", 7.5, gap=10)
+    # The statistics table, columns at fixed points.
+    col_x = [40.0, 200.0, 330.0, 460.0][:len(heads) + 1]
+    for x, head in zip(col_x[1:], heads):
+        fig.text(x / (w_in * PT), y[0] / (h_in * PT), head, fontsize=7.5, fontweight="bold",
+                 color=c["text"], va="top", ha="left", wrap=True)
+    y[0] -= 22.0
+    for label, values in rows:
+        fig.text(col_x[0] / (w_in * PT), y[0] / (h_in * PT), label, fontsize=8, color=c["text"],
+                 va="top")
+        for x, v in zip(col_x[1:], values):
+            fig.text(x / (w_in * PT), y[0] / (h_in * PT), v, fontsize=8, color=c["text"],
+                     va="top")
+        y[0] -= 12.5
+    y[0] -= 4.0
+    line("Times are h:mm. Day length: a straight line through the main sleeps' onsets.", 6.5,
+         gap=14)
+
+    line("Trend line and prediction", 10, True, gap=5)
+    if s.chart_trend_line or s.chart_prediction or s.chart_backtest_line:
+        trend, text = tab.trend()
+        for future in list(getattr(tab, "_bt_futures", {}).values()):
+            try:
+                future.result(timeout=20)  # let running back-tests finish
+            except Exception:  # noqa: BLE001 - a failed back-test just shows nothing
+                pass
+        tab._collect_backtests()
+        method = str(s.projection_method)
+        settings = [f"Method: {A.PROJECTION_METHODS.get(method, method)}",
+                    "Fit: " + ("the chart selection" if s.trend_fit_selection and tab.canvas.selection
+                               else ("the whole log" if not int(s.trend_fit_days)
+                                     else f"the last {int(s.trend_fit_days)} days")),
+                    f"Predicted days: {int(s.predict_days)}"]
+        if method == "weighted":
+            settings.append(f"Half-life: {int(s.projection_half_life_days)} days")
+        if method == "fourier":
+            settings.append(f"Epicycles: {int(s.fourier_terms)}"
+                            + (", day length kept past the log" if s.fourier_keep_day else ""))
+        if method == "periodogram":
+            settings.append(f"Periods {int(s.periodogram_min_hours)}-{int(s.periodogram_max_hours)} h")
+        if s.ignore_naps and s.projection_use_naps:
+            settings.append("naps used")
+        if s.merge_wakes and s.projection_use_brief:
+            settings.append("short wakes used")
+        if s.fit_skip_marked and window.log.marks:
+            settings.append("marked sleeps left out of the fit")
+        line("; ".join(settings) + ".", 8, wrap=110)
+        line(text, 8, wrap=110, gap=6)
+        bt, tip = tab._backtest_text(method)
+        if bt.strip():
+            line(bt.strip(), 8, wrap=110)
+        if tip:
+            for part in tip.split("\n"):
+                if part.strip():
+                    line(part.strip(), 7, x=52.0, wrap=120, gap=1.5)
+    else:
+        line("Off (Chart tab side panel: Trend line / Prediction).", 8)
+    y[0] -= 10.0
+    line("Analysis settings", 10, True, gap=5)
+    notes = [("Naps: sleeps under " + f"{int(s.nap_max_minutes)} min" if s.ignore_naps
+              else "Naps: not split off"),
+             ("Short wakes: under " + f"{int(s.merge_max_minutes)} min merged into the sleep"
+              if s.merge_wakes else "Short wakes: not merged"),
+             f"Non-24 days: {int(s.n24_min_hours)}-{int(s.n24_max_hours)} h",
+             f"Days per line: {int(s.days_per_line)}"]
+    if tab.day_length() != 24.0:
+        notes.append(f"Chart normalized to a {A.fmt_hms(tab.day_length(), 3)} day")
+    line("; ".join(notes) + ".", 8, wrap=110)
+    return fig
 
 
 def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
@@ -208,8 +321,10 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
         ax.set_ylim(*cell.ax.get_ylim())
         if info:
             chars = max(30, int(wrap_pt / (tick_pt * 0.56)))
+            # Under the x axis label, from the plot's left edge across its width.
             ax.annotate("\n".join(textwrap.wrap(info, chars)), (0, 0),
-                        xycoords=ax.xaxis.label, xytext=(0, -4), textcoords="offset points",
+                        xycoords=("axes fraction", ax.xaxis.label), xytext=(0, -4),
+                        textcoords="offset points",
                         ha="left", va="top", fontsize=tick_pt, color=colors["text"],
                         annotation_clip=False)
 
@@ -220,7 +335,7 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             fig = Figure(figsize=(w_in, h_in), dpi=PT)
             axes = fig.subplots(rows, cols, squeeze=False).ravel()
             for ax, cell in zip(axes, cells[first:first + per_page]):
-                draw(fig, ax, cell, w_in * PT / cols * 0.72)
+                draw(fig, ax, cell, w_in * PT / cols * 0.84)
             for ax in axes[len(cells[first:first + per_page]):]:
                 ax.set_visible(False)  # the last page's empty places
             _layout(fig)
@@ -322,6 +437,14 @@ class PdfExportDialog(QDialog):
             self.prediction.setChecked(bool(s.pdf_chart_prediction))
             grid.addWidget(self.prediction, row, 0, 1, 2)
             row += 1
+            self.stats = QCheckBox("Add a statistics page at the end")
+            self.stats.setToolTip(
+                "The side panel's statistics (all data, the exported rows, the selection), "
+                "the trend line / prediction method with its settings and back-tests, and the "
+                "analysis settings.")
+            self.stats.setChecked(bool(s.pdf_chart_stats))
+            grid.addWidget(self.stats, row, 0, 1, 2)
+            row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
             self.one_page.setChecked(bool(s.pdf_chart_one_page))
             self.one_page.toggled.connect(lambda on: self.rows_spin.setEnabled(not on))
@@ -380,12 +503,13 @@ class PdfExportDialog(QDialog):
             s.pdf_chart_rows = int(self.rows_spin.value())
             s.pdf_chart_one_page = self.one_page.isChecked()
             s.pdf_chart_prediction = self.prediction.isChecked()
+            s.pdf_chart_stats = self.stats.isChecked()
         else:
             s.pdf_plots_landscape = self.landscape.isChecked()
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_plots_landscape",
+                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
@@ -411,7 +535,7 @@ class PdfExportDialog(QDialog):
                     self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
                     s.pdf_chart_range, s.pdf_chart_rows, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
-                    s.pdf_chart_prediction)
+                    s.pdf_chart_prediction, s.pdf_chart_stats)
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
                                          s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols)

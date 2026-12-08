@@ -91,6 +91,27 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
     return v
 
 
+def row_visible(key: str, ignore_naps: bool, merge_wakes: bool, has_cycles: bool) -> bool:
+    """Whether a ROWS row applies: naps rows only with naps ignored, short
+    wake rows only with short wakes ignored, per cycle only with groups."""
+    if key.startswith("naps"):
+        return ignore_naps
+    if key.startswith("brief") or key == "asleep_mean":
+        return merge_wakes
+    if key == "per_cycle":
+        return has_cycles
+    return True
+
+
+def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
+               merge_wakes: bool) -> list[tuple[str, list[str]]]:
+    """(label, one text per summary) for the rows that apply (PDF export)."""
+    cols = [_values(sm) for sm in summaries]
+    has_cycles = bool(summaries) and summaries[0] is not None and summaries[0].per_cycle is not None
+    return [(text, [c.get(key, (DASH, ""))[0] for c in cols])
+            for key, text, _tip in ROWS if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
+
+
 class StatsPanel(QGroupBox):
     def __init__(self):
         super().__init__("")
@@ -125,15 +146,7 @@ class StatsPanel(QGroupBox):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
-            visible = True
-            if key.startswith("naps"):
-                visible = ignore_naps
-            elif key.startswith("brief"):
-                visible = merge_wakes
-            elif key == "asleep_mean":
-                visible = merge_wakes
-            elif key == "per_cycle":
-                visible = has_cycles
+            visible = row_visible(key, ignore_naps, merge_wakes, has_cycles)
             for w in (name, *cells):
                 w.setVisible(visible)
             for cell, values in zip(cells, cols):

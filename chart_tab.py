@@ -538,12 +538,9 @@ class ChartTab(QWidget):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
         items = [
-            ("Show selection in Sleep table", lambda: w.show_selection_in(sel, "table")),
-            ("Show selection in Sleep table and go there",
+            ("Show selection in Sleep table",
              lambda: w.show_selection_in(sel, "table", go=True)),
             ("Show selection in Plots", self._to_analysis),
-            None,
-            ("Clear selection", lambda: w.set_selection(None)),
         ]
         for item in items:
             if item is None:
@@ -567,8 +564,8 @@ class ChartTab(QWidget):
         anchor_menu = menu.addMenu("Set Non-24 anchor")
         anchor_menu.setToolTipsVisible(True)
         for text, with_time, tip in (
-                ("Set anchor day", False,
-                 "Non-24 days are counted from the hovered day (at the anchor time already set)."),
+                ("Set anchor day at 00:00", False,
+                 "Non-24 days are counted from 00:00 on the hovered day."),
                 ("Set anchor time", True,
                  "Non-24 00:00 falls at the hovered time: sets the anchor day and time.")):
             act = QAction(text, anchor_menu)
@@ -576,16 +573,20 @@ class ChartTab(QWidget):
             act.setEnabled(hover is not None and bool(w.log.timestamps))
             act.triggered.connect(lambda _=False, t=hover, wt=with_time: self.set_anchor(t, wt))
             anchor_menu.addAction(act)
+        menu.addSeparator()
+        clear = QAction("Clear selection", menu)
+        clear.setEnabled(sel is not None)
+        clear.triggered.connect(lambda: w.set_selection(None))
+        menu.addAction(clear)
         menu.exec(self.canvas.mapToGlobal(pos))
 
     def set_anchor(self, when: datetime, with_time: bool):
-        """Anchor the Non-24 days to `when`'s day (and with `with_time` its
-        time, to the minute). Also shown in Settings; Save Settings keeps it."""
+        """Anchor the Non-24 days to `when`'s day, at 00:00 or with
+        `with_time` at its time (to the minute). Also shown in Settings; Save Settings keeps it."""
         s = self.window.settings
         s.tau_anchor = "date"
         s.tau_anchor_date = when.date().isoformat()
-        if with_time:
-            s.tau_anchor_time = f"{when:%H:%M}"
+        s.tau_anchor_time = f"{when:%H:%M}" if with_time else "00:00"
         self.window.settings_tab.on_tau_anchor_set()
         self.refresh()
 

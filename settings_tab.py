@@ -852,6 +852,21 @@ class SettingsTab(QWidget):
             "scale with it, and so do the margins around each plot. Crowded grids (more "
             "than 1 x 1) step all of them down a little. Per theme.", self._on_plot_look)
 
+        legend_group = QGroupBox("")
+        legend_layout = QVBoxLayout(legend_group)
+        self.legends_check = QCheckBox("Show plot legends")
+        self.legends_check.setToolTip(
+            "The legend on each plot: its kinds, and the lines (averages, trends, fits, "
+            "levels) it draws. Same as the Plots tab's Plot legends checkbox; also in PDF "
+            "exports. Shared by all themes.")
+        self.legends_check.setChecked(bool(s.plot_legends))
+        self.legends_check.toggled.connect(self._on_legends)
+        legend_layout.addWidget(self.legends_check)
+        self._look_spin(
+            legend_layout, "legend_opacity_pct", "Background opacity", 0, 100, "%",
+            "How opaque the legends' background is (0% = see-through, 100% = hides what is "
+            "behind it), on the Plots tab and in PDF exports. Per theme.", self._on_plot_look)
+
         mouse_group = QGroupBox("")
         mouse_layout = QVBoxLayout(mouse_group)
         self.drag_tol_spin = SliderSpinBox()
@@ -1003,6 +1018,7 @@ class SettingsTab(QWidget):
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
                            grid.block("Text", text_group, "half"),
+                           grid.block("Plot legends", legend_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
@@ -1271,6 +1287,7 @@ class SettingsTab(QWidget):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
         for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
+                    "legend_opacity_pct",
                     "hover_tint_pct", "plot_font_pt", "scatter_size",
                     "scatter_opacity_pct", "moon_wave_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
@@ -1386,6 +1403,17 @@ class SettingsTab(QWidget):
         self._sync_merge_enabled()
         self.window.apply_analysis_options()
         self._changed()
+
+    def _on_legends(self, on: bool):
+        """Same as the Plots tab's Plot legends checkbox (kept in step)."""
+        check = self.window.analysis_tab.legend_check
+        if check.isChecked() != bool(on):
+            check.setChecked(bool(on))  # its handler saves, refreshes and syncs back
+
+    def sync_legends(self):
+        self.legends_check.blockSignals(True)
+        self.legends_check.setChecked(bool(self.window.settings.plot_legends))
+        self.legends_check.blockSignals(False)
 
     def _on_marked(self, *_):
         s = self.window.settings
@@ -1517,6 +1545,7 @@ class SettingsTab(QWidget):
             getattr(widget, setter)(value)
             widget.blockSignals(False)
         self._sync_merge_enabled()
+        self.sync_legends()
         for widget, value in ((self.fit_marked_check, bool(s.fit_skip_marked)),
                               (self.plot_marked_check, bool(s.plot_skip_marked))):
             widget.blockSignals(True)
