@@ -501,3 +501,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## v2026.12.09.1 - "(log)" on log y axes; no AutoDateLocator warning (Ragnar's asks)
 - Plots: a log y axis adds " (log)" to its label ("Count (log)"), in the tab and the Plots PDF (analysis_tab.set_log_y, shared).
 - Date x axes: AutoDateLocator(minticks=3, maxticks=8). With the default minticks 5 a view of 4-5 days fit neither hourly (12 h x 8 ticks = 4 days at most) nor daily ticks, and matplotlib warned "AutoDateLocator was unable to pick an appropriate interval" while zooming. Zooming in also stops at 1 hour wide on date axes (a millionth of the whole on others). Swept zoom from the whole log down to 1 h in 7% steps with warnings as errors: none.
+
+## v2026.12.09.2 - Chart: Use periodogram peak (Ragnar's ask)
+- Chart tab, next to "Use measured": **Use periodogram peak** fills in the Non-24 day length with the strongest period of the main sleeps' periodogram, by Settings → Plots → Periodogram's method (Lomb-Scargle or chi-square) and period range; of the selection's range (first to last day) if there is one, else all data. Computed on press (analysis.periodogram, cached; ~0.15 s on a 4-month log), so it needs no Periodogram plot. The message line names the method and the value. Like Use measured it sets the day length without switching the normalized chart on.

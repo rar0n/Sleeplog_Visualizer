@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
-    QWidget,
+    QApplication, QWidget,
 )
 
 import analysis as A
@@ -115,6 +115,14 @@ class ChartTab(QWidget):
             "if there is one, else of all data (the Statistics panel's \"Day length (τ)\").")
         self.tau_measured_button.clicked.connect(self._on_tau_measured)
         controls.addWidget(self.tau_measured_button)
+        self.tau_pg_button = QPushButton("Use periodogram peak")
+        self.tau_pg_button.setToolTip(
+            "Fill in the strongest period of the main sleeps' periodogram (Settings → Plots → "
+            "Periodogram: method Lomb-Scargle or chi-square, and its period range): of the "
+            "selection (from its first to its last day) if there is one, else of all data. "
+            "The same peak as a Periodogram plot of Sleep over that range.")
+        self.tau_pg_button.clicked.connect(self._on_tau_periodogram)
+        controls.addWidget(self.tau_pg_button)
         controls.addStretch()
         self.selection_label = QLabel("")
         controls.addWidget(self.selection_label)
@@ -749,6 +757,40 @@ class ChartTab(QWidget):
             tau = A.estimate_day_length(a.main_sleeps, limits=limits)
         lo, hi = A.DAY_LENGTH_RANGE
         return tau if tau is not None and lo <= tau <= hi else None
+
+    def _periodogram_day_length(self) -> tuple[float | None, str]:
+        """(peak hours or None, method name) of the main sleeps in the
+        selection's range, else of all data."""
+        w = self.window
+        s = w.settings
+        method = s.periodogram_method
+        name = A.PERIODOGRAM_METHODS.get(method, method)
+        if not w.log.timestamps:
+            return None, name
+        a = w.analysis()
+        rng = w.selected_range
+        mains = [p for p in a.main_sleeps if rng is None or A.in_range(p.start, *rng)]
+        if len(mains) < 3:
+            return None, name
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            pg = A.periodogram(mains, [], None, method, float(s.periodogram_min_hours),
+                               float(s.periodogram_max_hours), float(s.n24_max_hours))
+        finally:
+            QApplication.restoreOverrideCursor()
+        lo, hi = A.DAY_LENGTH_RANGE
+        tau = pg.peak_hours
+        return (tau if tau is not None and lo <= tau <= hi else None), name
+
+    def _on_tau_periodogram(self):
+        tau, name = self._periodogram_day_length()
+        if tau is None:
+            self.click_info_label.setText("No periodogram peak: too few main sleeps, or the "
+                                          "peak is outside the day length range.")
+            return
+        self.click_info_label.setText(f"Day length set to the {name} periodogram peak, "
+                                      f"{A.fmt_hms(tau, 3)}.")
+        self._set_day_length(tau)
 
     def _set_day_length(self, hours: float | None):
         """Apply a day length (None: keep the old one), keeping the top row's

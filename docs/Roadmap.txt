@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.09.2 Chart: Use periodogram peak button for the Non-24 day length
 - 2026.12.09.1 (log) on log y axis labels; date axis zoom warning fixed
 - 2026.12.08.40 Sleepmeter FE export in the real file's format; PDF stats 'Including prediction'
 - 2026.12.08.39 PDF stats header and short last page fixed; Sleepmeter FE export follows Ignore naps / short wakes, with copies in Save / Load
