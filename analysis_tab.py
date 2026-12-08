@@ -94,8 +94,9 @@ HIST_COUNT = "Count per cycle histogram"
 SCATTER_MOON = "Length vs. moon phase"
 HIST_MOON = "Moon phase histogram"
 PERIODOGRAM = "Periodogram"
+CIRCADIAN = "Circadian (hours since waking)"
 PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON, PERIODOGRAM]
+         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN]
 HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
@@ -103,7 +104,8 @@ TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
-          SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period"}
+          SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
+          CIRCADIAN: "awake"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
               "n24": "Non-24 day length", "moon": "Moon"}
@@ -121,6 +123,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return False  # a Non-24 day starts and ends at about the same clock time
     if plot == PERIODOGRAM and kind in ("wake", "n24", "moon"):
         return False  # one asleep/awake series: wake is its mirror image
+    if plot == CIRCADIAN and kind not in ("sleep", "nap"):
+        return False  # x is the time awake before a sleep or nap
     if kind == "moon":  # new / full moon lines on Length over dates
         return plot == SCATTER_DATES
     if kind == "n24":
@@ -209,6 +213,68 @@ def _clock_vs_duration(result: A.LogAnalysis, kind: str, at_onset: bool, start, 
     return layer
 
 
+def _since_waking(result: A.LogAnalysis, kind: str, start, end, max_hours: float) -> Layer:
+    """Circadian plot: each main sleep (or nap) in range against the hours
+    awake before it, from the main sleep before (naps, when ignored, are
+    part of that wake, as everywhere). Longer than max_hours (Non-24 days:
+    Longest day) = a gap in the log: left out."""
+    layer = Layer(kind)
+    mains = result.main_sleeps
+    if kind == "nap":
+        ends = [m.end for m in mains]
+        for n in result.naps:
+            if not A.in_range(n.start, start, end):
+                continue
+            i = bisect_left(ends, n.start) - 1
+            if i < 0:
+                continue
+            awake = (n.start - ends[i]).total_seconds() / 3600.0
+            if 0 <= awake <= max_hours:
+                layer.xs.append(awake)
+                layer.ys.append(n.hours)
+                layer.periods.append(n)
+        return layer
+    for j in range(1, len(mains)):
+        s = mains[j]
+        if not A.in_range(s.start, start, end) or j - 1 >= len(result.wakes):
+            continue
+        awake = result.wakes[j - 1].hours
+        if 0 <= awake <= max_hours:
+            layer.xs.append(awake)
+            layer.ys.append(s.hours)
+            layer.periods.append(s)
+    return layer
+
+
+def circadian_lines(xs: list[float], ys: list[float], top: float, bin_hours: float = 1.0):
+    """Per bin of hours awake (0..top): (centers, share of the starts in %,
+    mean length or nan where fewer than 2)."""
+    edges = np.arange(0.0, top + bin_hours, bin_hours)
+    x, y = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+    counts = np.histogram(x, bins=edges)[0]
+    sums = np.histogram(x, bins=edges, weights=y)[0]
+    share = counts / max(len(x), 1) * 100.0
+    with np.errstate(invalid="ignore", divide="ignore"):
+        mean = np.where(counts >= 2, sums / np.maximum(counts, 1), np.nan)
+    return (edges[:-1] + edges[1:]) / 2.0, share, mean
+
+
+def breakeven_point(centers, mean, day: float) -> tuple[float, float] | None:
+    """Where the mean length line meets awake + asleep = `day`: (hours
+    awake, sleep length), the last crossing from below (long sleeps after
+    long wakes), interpolated; None if it never crosses."""
+    f = [m + c - day for c, m in zip(centers, mean)]
+    best = None
+    for i in range(len(f) - 1):
+        a, b = f[i], f[i + 1]
+        if np.isnan(a) or np.isnan(b) or (a > 0) == (b > 0):
+            continue
+        t = a / (a - b)
+        xc = centers[i] + t * (centers[i + 1] - centers[i])
+        best = (xc, day - xc)
+    return best
+
+
 def n24_periods(result: A.LogAnalysis, start, end,
                 limits: tuple[float, float] = (12.0, 72.0)) -> list[A.Period]:
     """Non-24 days: from each main sleep's onset to the next one's (in
@@ -291,6 +357,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                                 periods=mains))
         elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
             layers.append(_clock_vs_duration(result, kind, plot == SCATTER_ASLEEP, start, end))
+        elif plot == CIRCADIAN:
+            layers.append(_since_waking(result, kind, start, end, n24_limits[1]))
         else:
             if kind == "n24":
                 periods = n24_periods(result, start, end, n24_limits)
@@ -370,6 +438,7 @@ class PlotOptions:
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
+    day_length: float | None = None                 # Circadian: measured day length (h)
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -565,6 +634,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length vs. moon phase"
         infos.append("r: circular-linear correlation (0 = none, 1 = fully tied to the phase)")
+    elif plot == CIRCADIAN:
+        title = _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt)
     elif plot == PERIODOGRAM:
         layer = layers[0]
         pg = layer.pg
@@ -694,6 +765,71 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
     xs = np.array([x.min(), x.max()])
     ax.plot(xs, icpt + slope * xs, **style)
     return f" (trend {slope * 60:+.1f} min per hour)"
+
+
+def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) -> str:
+    """Circadian plot (after SuperMemo's SleepChart): points = each sleep's
+    length against the hours awake before it; per hour of being awake a
+    solid line = the mean length of sleeps started then, a dashed line =
+    the share of sleeps started then (right axis, %); the breakeven line
+    awake + asleep = the day length (24 h, and the measured Non-24 day
+    when it differs), its crossing with the sleep line = the balanced cycle."""
+    all_x = [x for layer in layers for x in layer.xs]
+    all_y = [y for layer in layers for y in layer.ys]
+    top = 24.0
+    if all_x:
+        top = float(min(max(24.0, math.ceil(np.percentile(all_x, 99.5))), 48.0))
+    ymax = max(all_y, default=10.0) * 1.05 or 10.0
+    lines = []
+    for layer in layers:
+        if not layer.xs:
+            infos.append(f"0 {_layer_name(layer, CIRCADIAN)}")
+            continue
+        ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
+                   alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                   label=label(layer), zorder=2)
+        centers, share, mean = circadian_lines(layer.xs, layer.ys, top)
+        lines.append((layer, centers, share, mean))
+        peak = int(np.argmax(share))
+        infos.append(f"{len(layer.xs)} {_layer_name(layer, CIRCADIAN)}, most often after "
+                     f"{centers[peak] - 0.5:.0f}-{centers[peak] + 0.5:.0f} h awake")
+    # Shares of all starts shown (sleeps and naps together, as in SleepChart).
+    total = sum(len(layer.xs) for layer, _, _, _ in lines)
+    lines = [(layer, cn, sh * len(layer.xs) / total, me) for layer, cn, sh, me in lines]
+    max_share = max((float(np.max(sh)) for _, _, sh, _ in lines), default=0.0)
+    scale = ymax * 0.9 / max_share if max_share > 0 else 1.0
+    for layer, centers, share, mean in lines:
+        kind = layer.kind
+        style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5), zorder=4)
+        ax.plot(centers, mean, linestyle="-", **style)
+        ax.plot(centers, share * scale, linestyle="--", **style)
+    sec = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda v: v * scale))
+    sec.tick_params(colors=c["text"], labelcolor=c["text"], labelsize=tick_pt)
+    sec.set_ylabel("Share of starts, %", color=c["text"], fontsize=label_pt)
+    for spine in sec.spines.values():
+        spine.set_color(c["grid"])
+    days = [(24.0, "-")]
+    if o.day_length and abs(o.day_length - 24.0) > 0.25:
+        days.append((o.day_length, "--"))
+    xs = np.array([0.0, top])
+    for day, ls in days:
+        ax.plot(xs, day - xs, color=c["breakeven"], linewidth=1.2, linestyle=ls, zorder=3)
+        sleep = next(((cn, me) for l, cn, _, me in lines if l.kind == "sleep"), None)
+        if sleep is not None:
+            point = breakeven_point(sleep[0], sleep[1], day)
+            if point is not None:
+                ax.plot([point[0]], [point[1]], marker="o", color=c["breakeven"], zorder=5,
+                        markersize=4)
+                infos.append(f"balanced {A.fmt_hm(day)} day: {A.fmt_hm(point[0])} awake "
+                             f"+ {A.fmt_hm(point[1])} asleep")
+    ax.set_xlim(0, top)
+    ax.set_ylim(0, ymax)
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=12))
+    ax.set_xlabel("Hours awake before falling asleep", color=c["text"], fontsize=label_pt)
+    ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
+    infos.append("solid: mean length, dashed: share of starts (right axis), green: awake + "
+                 "asleep = " + " / ".join(A.fmt_hm(d) for d, _ in days))
+    return "Circadian: sleep vs. hours awake"
 
 
 def _moon_axis(ax):
@@ -990,6 +1126,8 @@ class PlotCell(QWidget):
             return 0.0, top * 1.15 if top > 0 else 1.0
         lo, hi = min(ys), max(ys)
         pad = max((hi - lo) * 0.06, 0.25)
+        if self.plot == CIRCADIAN:  # from 0, so the share-of-starts lines (scaled to it) show
+            return 0.0, hi * 1.05
         if self.plot == SCATTER_PHASE:  # clock times: the whole day, or within it
             if self.xlim is None:
                 return 0.0, 24.0
@@ -1731,6 +1869,11 @@ class AnalysisTab(QWidget):
         if result is not None:
             start, end, range_text = self._range(result)
         crowd = max(self._rows, self._cols)
+        limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+        day_length = None
+        if result is not None and any(c.plot == CIRCADIAN for c in self.cells):
+            mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
+            day_length = A.estimate_day_length(mains, limits=limits)
         options = PlotOptions(
             colors=w.theme["plot"],
             naps_note=(f"naps under {s.nap_max_minutes} min left out" if s.ignore_naps else ""),
@@ -1744,7 +1887,8 @@ class AnalysisTab(QWidget):
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
-            to_utc=w.display_tz.to_utc)
+            to_utc=w.display_tz.to_utc,
+            day_length=day_length)
         began = time.monotonic()
         self.progress.setRange(0, len(self.cells))
         for i, cell in enumerate(self.cells):

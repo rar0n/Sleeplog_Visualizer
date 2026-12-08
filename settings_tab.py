@@ -893,6 +893,18 @@ class SettingsTab(QWidget):
         pg_layout.addWidget(italic_note(
             "The peak is the measured day length; gaps (see Non-24 days) are left out."))
 
+        circ_group = QGroupBox("")
+        circ_layout = QVBoxLayout(circ_group)
+        self._color_row(circ_layout, "Breakeven line", [(None, "plot.breakeven")],
+                        "Circadian plot: the line where hours awake + sleep length = the day "
+                        "length (solid: 24 h; dashed: the measured day length of the data "
+                        "shown). Where the mean sleep length line crosses it is the balanced "
+                        "cycle.")
+        circ_layout.addWidget(italic_note(
+            "Circadian plot: each sleep's length against the hours awake before it, with the "
+            "mean length and the share of sleeps started per hour awake (after SuperMemo's "
+            "SleepChart). Line colors and styles: Average and trend lines."))
+
 
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Naps", naps_group, "half"),
@@ -900,6 +912,7 @@ class SettingsTab(QWidget):
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
+                           grid.block("Circadian plot", circ_group, "half"),
                            grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
