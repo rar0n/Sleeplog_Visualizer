@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.20 Fourier epicycles projection method (sum of N sine waves, own predicted blocks).
 - 2026.12.08.19 Chart drawing about 2.5x faster (one collection per color, cached rows, windowed trend lines).
 - 2026.12.08.18 Back-test line on the chart (own color).
 - 2026.12.08.17 Faster chart selection with trend/prediction on (back-test cached apart from the selection, one deferred redraw).
@@ -91,8 +92,7 @@ Planned
   (7 periodogram: done in 2026.12.08.9)
 - (Projection algorithms: done in 2026.12.08.16; more methods can be added to
   analysis.PROJECTION_METHODS.)
-- Next (Ragnar, 2026-12-08): another projection type he has in mind (he'll look
-  it up); read his saved SuperMemo SleepChart pages for ideas; possibly more
+- Next (Ragnar, 2026-12-08): read his saved SuperMemo SleepChart pages for ideas; possibly more
   plot types. (Chart drawing optimized in 2026.12.08.19.)
 - More chart types (Ragnar to describe); more plot types later. Ragnar has a saved web page of an
   old sleep program to read for plot ideas (after the projection algorithms).

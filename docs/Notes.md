@@ -378,3 +378,11 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - trend_segments only walks onsets near the shown rows (bisect); ChartTab._onsets caches a trend's onsets list per (trend, end).
 - Moon markers drawn with plot() markers instead of scatter().
 - Left as is: ax.clear() and the per-row date labels (Text) are most of what remains.
+
+## Fourier epicycles projection (2026.12.08.20)
+- Ragnar's idea: fit the sleep data with Fourier epicycles, with a varying number of them, with or without naps and short wakes. New method **Fourier epicycles** (projection_method "fourier"; **Epicycles** fourier_terms 6, 1-32, Settings → Chart → Trend line and prediction, enabled only for this method).
+- analysis.fourier_fit: the asleep/awake series (sleep_series, 10-min samples, 30 for fits over 120 days; naps as sleep / short wakes cut out per Use naps / Use short wakes) = mean + N sine waves. Greedy: each next period is the Lomb-Scargle peak of the residual (exact period, not an FFT bin), then all waves refitted together by least squares, so gaps don't matter.
+- The curve is "asleep" above the level that gives the log's own asleep share (quantile). Runs at least half the mean main sleep (min 1 h) are main sleeps: their starts are the trend line's onsets (OnsetTrend.fixed_onsets, so the line follows the curve and can wiggle); runs of 20 min+ past the fit's end are the predicted blocks (OnsetTrend.blocks, naps included if the curve has them). Worked out to FOURIER_HORIZON_DAYS 100 past the fit; beyond, steps of tau.
+- Day length shown = period of the biggest wave within the day limits. The side panel lists the first periods.
+- Speed: 14-day fits are instant; a whole 6-year log is about 0.4 s per fit at 6 epicycles, so its back-test (14 fits) takes some seconds after a settings change (cached after that).
+- Back-test on Ragnar's 3-week excerpt: about 2:15-2:30 average error (periodogram peak 1:41, linear 3:22). More epicycles fit the past closer but are not automatically better forward.

@@ -233,12 +233,14 @@ class AppSettings:
     trend_fit_selection: bool = True
     predict_days: int = 7
     # Projection (trend line + prediction) method, analysis.PROJECTION_METHODS
-    # (global): linear / weighted (half-life in days) / periodogram / median;
+    # (global): linear / weighted (half-life in days) / periodogram / median /
+    # fourier (fourier_terms sine waves, "epicycles");
     # use naps (predict them; periodogram: as sleep) and short wakes
     # (predicted sleep = time asleep; periodogram: cut out); back-test this
     # many of the last onsets (0 = off).
     projection_method: str = "linear"
     projection_half_life_days: int = 7
+    fourier_terms: int = 6
     projection_use_naps: bool = False
     projection_use_brief: bool = False
     backtest_onsets: int = 14

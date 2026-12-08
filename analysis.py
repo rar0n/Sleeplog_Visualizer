@@ -380,6 +380,13 @@ class OnsetTrend:
     # Predicted naps (projection with Use naps): (share of cycles with a
     # nap, hours from the main sleep's end to the nap, nap length), or None.
     naps: tuple[float, float, float] | None = None
+    # Fourier (epicycles) projection: the fitted curve's onsets, from the
+    # fit's first sleep on through FOURIER_HORIZON_DAYS past its end (onset
+    # k is fixed_onsets[k - first_k]; past the list, steps of tau_hours),
+    # and its predicted sleep blocks past the fit's end (display time).
+    fixed_onsets: tuple[datetime, ...] | None = None
+    blocks: tuple[tuple[datetime, datetime], ...] | None = None
+    terms: tuple[float, ...] = ()  # Fourier: the epicycles' periods (hours)
 
     def nap_after(self, k: int) -> tuple[datetime, datetime] | None:
         """The predicted nap in cycle k (after onset k's sleep), if naps are
@@ -393,6 +400,14 @@ class OnsetTrend:
         return start, start + timedelta(hours=length)
 
     def onset(self, k: int) -> datetime:
+        fixed = self.fixed_onsets
+        if fixed:
+            i = k - self.first_k
+            if i < 0:
+                return fixed[0] + timedelta(hours=i * self.tau_hours)
+            if i >= len(fixed):
+                return fixed[-1] + timedelta(hours=(i - len(fixed) + 1) * self.tau_hours)
+            return fixed[i]
         return self.ref + timedelta(hours=k * self.tau_hours)
 
     def onsets_until(self, end: datetime) -> list[datetime]:
@@ -423,7 +438,9 @@ PROJECTION_METHODS = {
     "weighted": "Weighted trend (recent days count more)",
     "periodogram": "Periodogram peak",
     "median": "Last onset + median day",
+    "fourier": "Fourier epicycles",
 }
+FOURIER_HORIZON_DAYS = 100  # how far past the fit a Fourier curve is worked out
 
 
 def _line_fit(ks: list[float], hs: list[float],
@@ -468,7 +485,8 @@ def project(main_sleeps: list[Period], method: str = "linear",
             half_life_days: float = 7.0, naps: list[Period] | None = None,
             brief: list[Period] | None = None, use_naps: bool = False,
             use_brief: bool = False,
-            pg_range: tuple[float, float] = (16.0, 36.0)) -> OnsetTrend | None:
+            pg_range: tuple[float, float] = (16.0, 36.0),
+            fourier_terms: int = 6) -> OnsetTrend | None:
     """A projection of the onsets of `main_sleeps` (the fit), by `method`
     (PROJECTION_METHODS), as an OnsetTrend: onset k at ref + k * tau.
     - linear: least-squares line through the numbered onsets (see
@@ -480,12 +498,18 @@ def project(main_sleeps: list[Period], method: str = "linear",
       use_brief), the line's position the least-squares fit at that slope.
     - median: the median day (onset to onset, within `limits`) from the last
       onset itself.
+    - fourier: the sleep series (naps and short wakes as for periodogram)
+      as a sum of fourier_terms sine waves ("epicycles"), see fourier_fit;
+      onsets and predicted blocks are where the curve says asleep.
     Sleep length: the mean main sleep, its time asleep with use_brief.
     use_naps also predicts naps (OnsetTrend.naps). None with too few
     sleeps or a day length outside DAY_LENGTH_RANGE."""
     if len(main_sleeps) < min_points:
         return None
     t0 = main_sleeps[0].start
+    if method == "fourier":
+        return _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
+                                   fourier_terms)
     points = numbered_onsets(main_sleeps, limits)
     ks = [float(k) for k, _ in points]
     hs = [h for _, h in points]
@@ -495,11 +519,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
         weights = [0.5 ** ((last - h) / 24.0 / max(half_life_days, 0.1)) for h in hs]
         fit = _line_fit(ks, hs, weights)
     elif method == "periodogram":
-        pool = list(main_sleeps)
-        if use_naps and naps:
-            pool += [n for n in naps if t0 <= n.start <= main_sleeps[-1].end]
-        cut = ([p for p in brief if t0 <= p.start <= main_sleeps[-1].end]
-               if use_brief and brief else [])
+        pool, cut = _fit_pool(main_sleeps, naps, brief, use_naps, use_brief)
         pg = periodogram(pool, cut, None, "lomb_scargle", pg_range[0], pg_range[1], limits[1])
         if pg.peak_hours is not None:
             tau = pg.peak_hours
@@ -524,6 +544,119 @@ def project(main_sleeps: list[Period], method: str = "linear",
     sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / n
     pattern = nap_pattern(main_sleeps, naps) if use_naps and naps is not None else None
     return OnsetTrend(ref, tau, sleep, -last_k, n, method, pattern)
+
+
+def _fit_pool(main_sleeps, naps, brief, use_naps, use_brief):
+    """The sleeps and the cut-out short wakes a series fit uses."""
+    t0, t1 = main_sleeps[0].start, main_sleeps[-1].end
+    pool = list(main_sleeps)
+    if use_naps and naps:
+        pool += [n for n in naps if t0 <= n.start <= t1]
+    cut = [p for p in brief if t0 <= p.start <= t1] if use_brief and brief else []
+    return pool, cut
+
+
+def fourier_fit(t, x, terms: int, step_hours: float, lo_hours: float = 3.0,
+                hi_hours: float | None = None):
+    """x(t) (hours, samples may be missing) as mean + `terms` sine waves.
+    Greedy, like drawing with epicycles from the biggest circle down: the
+    period of each next wave is the Lomb-Scargle peak of what the waves so
+    far leave unexplained, then all of them are fitted again together
+    (least squares, so gaps in the log don't matter). Periods lo..hi hours
+    (hi: half the span, at most 30 days). Returns (periods, coefficients
+    [mean, a1, b1, a2, b2, ...] for mean + sum a cos(2 pi t/p) + b sin(...))."""
+    import numpy as np
+    span = float(t[-1] - t[0]) if len(t) else 0.0
+    hi = min(hi_hours or span / 2.0, span / 2.0, 30 * 24.0)
+    periods: list[float] = []
+    coef = np.array([float(x.mean())]) if len(x) else np.array([0.0])
+    resid = x - coef[0]
+    design = None
+    for _ in range(max(0, int(terms))):
+        if hi <= lo_hours:
+            break
+        _, _, _, (peak, _) = lomb_scargle(t, resid, step_hours, lo_hours, hi)
+        if peak is None or any(abs(peak - p) < 1e-6 for p in periods):
+            break
+        periods.append(float(peak))
+        design = (_fourier_design(t, periods) if design is None
+                  else np.column_stack([design, _fourier_design(t, [peak])[:, 1:]]))
+        coef, *_ = np.linalg.lstsq(design, x, rcond=None)
+        resid = x - design @ coef
+    return periods, coef
+
+
+def _fourier_design(t, periods):
+    import numpy as np
+    cols = [np.ones(len(t))]
+    for p in periods:
+        w = 2 * math.pi / p
+        cols += [np.cos(w * t), np.sin(w * t)]
+    return np.column_stack(cols)
+
+
+def _runs(above, t, step: float, merge_hours: float, min_hours: float):
+    """(start, end) hours of the runs where `above` holds, runs closer than
+    merge_hours joined, shorter than min_hours dropped."""
+    import numpy as np
+    d = np.diff(np.concatenate(([0], above.astype(np.int8), [0])))
+    starts, ends = np.flatnonzero(d == 1), np.flatnonzero(d == -1)
+    out: list[list[float]] = []
+    for a, b in zip(starts, ends):
+        ta, tb = t[a] - step / 2, t[b - 1] + step / 2
+        if out and ta - out[-1][1] < merge_hours:
+            out[-1][1] = tb
+        else:
+            out.append([ta, tb])
+    return [(a, b) for a, b in out if b - a >= min_hours]
+
+
+def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
+                        terms) -> OnsetTrend | None:
+    import numpy as np
+    pool, cut = _fit_pool(main_sleeps, naps, brief, use_naps, use_brief)
+    # 10-minute samples; 30 for fits over 120 days (a third of the work).
+    span_days = (main_sleeps[-1].end_utc - main_sleeps[0].start_utc).total_seconds() / 86400.0
+    step_min = 10.0 if span_days <= 120 else 30.0
+    t, x = sleep_series(pool, cut, None, step_min, limits[1])
+    if len(t) < 100 or x.var() <= 0:
+        return None
+    step = step_min / 60.0
+    periods, coef = fourier_fit(t, x, terms, step)
+    if not periods:
+        return None
+    # Asleep where the curve is over the level that makes it asleep as
+    # much of the time as the log was (a few waves can't reach 0 and 1).
+    level = float(np.quantile(_fourier_design(t, periods) @ coef, 1.0 - float(x.mean())))
+    first = min(p.start_utc for p in pool)
+    p0 = min(pool, key=lambda p: p.start_utc)
+    origin = p0.start  # display time of `first` (the Display zone is a fixed offset)
+    end_h = (main_sleeps[-1].end_utc - first).total_seconds() / 3600.0
+    grid = np.arange(0.0, end_h + FOURIER_HORIZON_DAYS * 24.0, step) + step / 2.0
+    above = (_fourier_design(grid, periods) @ coef) > level
+    mean_sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / len(main_sleeps)
+    # Main sleeps: runs at least half the mean main sleep (at least 1 h).
+    runs = _runs(above, grid, step, 0.5, max(1.0, mean_sleep / 2.0))
+    if len(runs) < 2:
+        return None
+    def at(h):
+        return origin + timedelta(hours=float(h))
+    onsets = tuple(at(a) for a, _ in runs)
+    blocks = tuple((at(a), at(b)) for a, b in _runs(above, grid, step, 0.5, 1.0 / 3.0)
+                   if b > end_h)
+    # Day length: the biggest epicycle with a period within the day limits,
+    # else the median onset to onset of the curve.
+    amps = [(math.hypot(coef[1 + 2 * i], coef[2 + 2 * i]), p) for i, p in enumerate(periods)
+            if limits[0] <= p <= limits[1]]
+    if amps:
+        tau = max(amps)[1]
+    else:
+        days = [b[0] - a[0] for a, b in zip(runs, runs[1:])]
+        tau = float(statistics.median(days))
+    last_start = (main_sleeps[-1].start_utc - first).total_seconds() / 3600.0
+    k_last = min(range(len(runs)), key=lambda i: abs(runs[i][0] - last_start))
+    return OnsetTrend(onsets[k_last], tau, mean_sleep, -k_last, len(main_sleeps), "fourier",
+                      None, onsets, blocks, tuple(periods))
 
 
 def next_onset(trend: OnsetTrend, after: datetime) -> datetime | None:
@@ -762,7 +895,8 @@ def _peak(periods, power) -> tuple[float | None, float | None]:
     neighbours (not at the ends of the range)."""
     if len(power) == 0:
         return None, None
-    k = max(range(len(power)), key=lambda i: power[i])
+    import numpy as np
+    k = int(np.argmax(np.asarray(power)))
     if 0 < k < len(power) - 1:
         y0, y1, y2 = power[k - 1], power[k], power[k + 1]
         den = y0 - 2 * y1 + y2

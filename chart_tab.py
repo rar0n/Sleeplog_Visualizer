@@ -227,7 +227,7 @@ class ChartTab(QWidget):
                int(s.nap_max_minutes), bool(s.merge_wakes), int(s.merge_max_minutes),
                int(s.trend_fit_days),
                int(s.n24_min_hours), int(s.n24_max_hours),
-               str(s.projection_method), int(s.projection_half_life_days),
+               str(s.projection_method), int(s.projection_half_life_days), int(s.fourier_terms),
                bool(s.projection_use_naps), bool(s.projection_use_brief),
                int(s.backtest_onsets), bool(s.chart_backtest_line), int(s.periodogram_min_hours),
                int(s.periodogram_max_hours),
@@ -252,7 +252,8 @@ class ChartTab(QWidget):
                     brief=a.brief if a.merge_wakes else None,
                     use_naps=bool(s.projection_use_naps) and a.ignore_naps,
                     use_brief=bool(s.projection_use_brief) and a.merge_wakes,
-                    pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)))
+                    pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
+                    fourier_terms=int(s.fourier_terms))
         method = str(s.projection_method)
         trend = A.project(mains, method, limits, **opts)
         if trend is None:
@@ -260,6 +261,10 @@ class ChartTab(QWidget):
         else:
             text = (f"Day length {A.fmt_hms(trend.tau_hours)} from {trend.points} sleeps in "
                     f"{source}; mean sleep {A.fmt_hm(trend.sleep_hours)}.")
+            if trend.terms:
+                text += (f" {len(trend.terms)} epicycles: "
+                         + ", ".join(A.fmt_hm(p) for p in trend.terms[:4])
+                         + (", ..." if len(trend.terms) > 4 else "") + " h.")
             if trend.naps is not None and trend.naps[0] >= 0.5:
                 text += (f" Naps predicted ({trend.naps[0]:.0%} of days, "
                          f"{A.fmt_hm(trend.naps[2])} long).")
@@ -340,7 +345,9 @@ class ChartTab(QWidget):
             end = last + timedelta(days=int(s.predict_days))
             dur = timedelta(hours=trend.sleep_hours)
             k = 0
-            while True:
+            if trend.blocks is not None:  # Fourier: the curve's own sleep blocks
+                predictions = [(max(a, last), b) for a, b in trend.blocks if b > last and a <= end]
+            while trend.blocks is None:
                 t = trend.onset(k)
                 if t > end:
                     break

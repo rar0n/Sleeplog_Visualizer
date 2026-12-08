@@ -437,7 +437,9 @@ class SettingsTab(QWidget):
             "sleeps. Linear trend: a least-squares line through the onsets. Weighted trend: "
             "the same with recent days counting more (Half-life). Periodogram peak: the day "
             "length from the periodogram of the fitted days, the line placed to fit them. "
-            "Last onset + median day: steps of the typical day on from the last onset. The "
+            "Last onset + median day: steps of the typical day on from the last onset. "
+            "Fourier epicycles: the asleep/awake pattern as a sum of sine waves (Epicycles), "
+            "carried on into the future; predicted sleep is where it says asleep. The "
             "Chart tab's side panel shows how far off each would have been lately "
             "(back-test). Also in the side panel. Shared by all themes.")
         self.proj_combo = QComboBox()
@@ -459,13 +461,18 @@ class SettingsTab(QWidget):
                 ("projection_half_life_days", "Half-life", 1, 90,
                  "Weighted trend: a sleep this many days before the last one counts half, "
                  "twice that a quarter, and so on."),
+                ("fourier_terms", "Epicycles", 1, 32,
+                 "Fourier epicycles: how many sine waves the sleep pattern is built from, "
+                 "biggest first (each the strongest period left over: the day, its halves "
+                 "and thirds, weekly rhythms...). Few = smooth and steady, many = closer to "
+                 "the fitted days but wilder further out."),
                 ("backtest_onsets", "Back-test onsets", 0, 60,
                  "How many of the log's last onsets the back-test predicts, each from the "
                  "sleeps before it, to show how far off each method would have been "
                  "(Chart tab side panel). 0 = no back-test.")):
             spin = SliderSpinBox()
             spin.setRange(lo, hi)
-            spin.setSuffix("" if key == "backtest_onsets" else " d")
+            spin.setSuffix("" if key in ("backtest_onsets", "fourier_terms") else " d")
             if key == "backtest_onsets":
                 spin.setSpecialValueText("off")
             if key == "trend_fit_days":
@@ -489,21 +496,21 @@ class SettingsTab(QWidget):
         self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
         self.trend_sel_check.toggled.connect(self._on_trend_options)
         trend_layout.addWidget(self.trend_sel_check)
-        self.proj_naps_check = QCheckBox("Use naps (predict them; periodogram: count as sleep)")
+        self.proj_naps_check = QCheckBox("Use naps (predict them; periodogram, Fourier: count as sleep)")
         self.proj_naps_check.setToolTip(
             "On, with Ignore naps on: the prediction also draws a nap in each predicted day "
             "when at least half the fitted days had one (at their typical time after the "
-            "main sleep and length), and the Periodogram peak method counts naps as sleep. "
+            "main sleep and length), and the Periodogram peak and Fourier methods count naps as sleep. "
             "Shared by all themes.")
         self.proj_naps_check.setChecked(bool(s.projection_use_naps))
         self.proj_naps_check.toggled.connect(self._on_trend_options)
         trend_layout.addWidget(self.proj_naps_check)
         self.proj_brief_check = QCheckBox(
-            "Use short wakes (sleep = time asleep; periodogram: cut out)")
+            "Use short wakes (sleep = time asleep; periodogram, Fourier: cut out)")
         self.proj_brief_check.setToolTip(
             "On, with Ignore short wakes on: predicted sleeps are as long as the fitted "
             "sleeps' time asleep (short wakes taken off) instead of onset to final wake, and "
-            "the Periodogram peak method cuts the short wakes out as wake. Shared by all "
+            "the Periodogram peak and Fourier methods cut the short wakes out as wake. Shared by all "
             "themes.")
         self.proj_brief_check.setChecked(bool(s.projection_use_brief))
         self.proj_brief_check.toggled.connect(self._on_trend_options)
@@ -1201,6 +1208,7 @@ class SettingsTab(QWidget):
         s.trend_fit_selection = self.trend_sel_check.isChecked()
         s.projection_half_life_days = int(self.trend_spins["projection_half_life_days"].value())
         s.backtest_onsets = int(self.trend_spins["backtest_onsets"].value())
+        s.fourier_terms = int(self.trend_spins["fourier_terms"].value())
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
         self.window.chart_tab.refresh()
@@ -1223,9 +1231,11 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _sync_projection_enabled(self):
-        on = self.window.settings.projection_method == "weighted"
-        self.trend_spins["projection_half_life_days"].setEnabled(on)
-        self.trend_spins["projection_half_life_days"].spin_title_label.setEnabled(on)
+        method = self.window.settings.projection_method
+        for key, on in (("projection_half_life_days", method == "weighted"),
+                        ("fourier_terms", method == "fourier")):
+            self.trend_spins[key].setEnabled(on)
+            self.trend_spins[key].spin_title_label.setEnabled(on)
 
     def _on_phase_swap(self, on: bool):
         self.window.settings.phase_swap_wake = bool(on)
