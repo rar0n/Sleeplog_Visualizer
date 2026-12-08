@@ -134,7 +134,7 @@ BUILTIN_LOOK = {
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction",
-              "chart_moon")
+              "chart_moon", "plot_legends")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -219,6 +219,8 @@ class AppSettings:
     chart_trend_line: bool = False
     chart_prediction: bool = False
     chart_moon: bool = False
+    # Working state: the Plots tab's "Plot legends" checkbox.
+    plot_legends: bool = True
     # Chart moon markers (global): "new_full", "quarters" or "eight" phases
     # (analysis.MOON_MARKER_SETS).
     moon_markers: str = "quarters"

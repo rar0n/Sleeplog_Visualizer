@@ -26,14 +26,16 @@ day length over time) and the Duration histogram.
 
 Mouse, in a plot:
   - Left-drag selects: in the plot an x range (on histograms snapped
-    outward to whole bins), or on scatter / line plots a rectangle (x and
-    y range); below the x axis always an x range; left of
+    outward to whole bins), or on scatter / line plots with Y axis auto
+    range off a rectangle (x and y range); below the x axis always an x
+    range; left of
     the y axis it sets the y view to the dragged range (Auto range off).
     The stats line describes what's selected. A click inside the selection
     zooms to it (x, and y for a rectangle); a click outside clears it.
-  - Wheel zooms around the pointer: over a histogram along x, over a
-    scatter / line plot along both; below the x axis along x only; left of
-    the y axis, or with Ctrl, along y only (zooming y turns Auto range off).
+  - Wheel zooms around the pointer: over the plot along x (with Y axis
+    auto range off, scatter / line plots along both); below the x axis
+    along x only; left of the y axis, or with Ctrl, along y only (which
+    turns Y axis auto range off).
   - Right-drag pans (x, and y when Auto range is off). A right-click that
     moves no more than the Right-drag tolerance opens the menu on release:
     Select in chart / Select in Sleep table (every sleep, wake or Non-24
@@ -363,6 +365,7 @@ class PlotOptions:
     ma_days: int = 7
     n24_limits: tuple[float, float] = (12.0, 72.0)  # hours; outside = a gap
     trend_enabled: bool = True     # least-squares lines on the X-Y scatters
+    legends: bool = True           # Plot legends checkbox on the tab
     phase_swap_wake: bool = True   # Phase shift: wakes as (waking up, falling asleep)
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
@@ -632,7 +635,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     ax.set_title(f"{title} ({range_text})", color=c["text"], fontsize=title_pt)
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
-    if both and any(layer.xs for layer in layers):
+    if both and o.legends and any(layer.xs for layer in layers):
         handles = [Patch(color=color(layer), label=label(layer)) for layer in layers]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
                   loc="upper right" if plot in HISTOGRAMS else "best",
@@ -801,11 +804,13 @@ class PlotCell(QWidget):
             "5% level and smaller peaks show too); saved with the plot.")
         self.log_check.setChecked(len(choice) > 2 and choice[2] == "log")
         self.log_check.toggled.connect(self._on_log)
-        self.auto_check = QCheckBox("Auto range")
+        self.auto_check = QCheckBox("Y axis auto range")
         self.auto_check.setChecked(True)
         self.auto_check.setToolTip(
             "On: the y axis fits what's visible as you zoom and pan. Off: it stays where it "
-            "is; Set range fits it once. Zooming y by hand turns this off.")
+            "is; Set range fits it once, and on scatter / line plots dragging selects a "
+            "rectangle and the wheel zooms both axes. Zooming y by hand (left of the y axis, "
+            "or Ctrl + wheel) turns this off.")
         self.auto_check.toggled.connect(self._on_auto)
         self.set_range_button = QPushButton("Set range")
         self.set_range_button.setToolTip("Fit the y axis to what's visible now (once).")
@@ -1065,10 +1070,12 @@ class PlotCell(QWidget):
         factor = ZOOM_STEP ** event.step  # step > 0: wheel away from you = zoom in
         ctrl = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
         region = self._region(event)
-        zoom_y = region == "left" or ctrl or (region == "plot" and self._hist is None)
+        zoom_y = region == "left" or ctrl or (
+            region == "plot" and self._hist is None and not self.auto_check.isChecked())
         zoom_x = not (region == "left" or ctrl)
-        # Over a scatter / line plot both axes zoom around the pointer; under
-        # the x axis only x, left of the y axis (or with Ctrl) only y.
+        # Over a scatter / line plot with Y axis auto range off both axes zoom
+        # around the pointer (on: y stays fitted, x only); under the x axis
+        # only x, left of the y axis (or with Ctrl) only y.
         x, y = self.ax.transData.inverted().transform((event.x, event.y))
         if zoom_y:
             y, (y0, y1) = self._y_fwd(y), (self._y_fwd(v) for v in self.ax.get_ylim())
@@ -1121,8 +1128,8 @@ class PlotCell(QWidget):
             x, y = self._data_xy(event)
             if region == "left":
                 mode = "yzoom"
-            elif region == "plot" and self._hist is None:
-                mode = "rect"  # scatter / line plots: a 2D selection (below the x axis: x only)
+            elif region == "plot" and self._hist is None and not self.auto_check.isChecked():
+                mode = "rect"  # scatter / line plots with a fixed y range: a 2D selection
             else:
                 mode = "x"
             self._drag = dict(mode=mode, x0=x, y0=y, before=(self.span, self.yspan),
@@ -1571,6 +1578,12 @@ class AnalysisTab(QWidget):
             "\u2192 Average and trend lines.")
         self.trend_check.toggled.connect(lambda on: window.set_plot_lines(trend=on))
         controls.addWidget(self.trend_check)
+        self.legend_check = QCheckBox("Plot legends")
+        self.legend_check.setChecked(bool(window.settings.plot_legends))
+        self.legend_check.setToolTip(
+            "Show the legend (which color is which kind) on plots with more than one kind.")
+        self.legend_check.toggled.connect(self._on_legends)
+        controls.addWidget(self.legend_check)
         controls.addStretch(1)
         self.grid_note = QLabel("")
         controls.addWidget(self.grid_note)
@@ -1654,6 +1667,12 @@ class AnalysisTab(QWidget):
 
     # ---------- refreshing ----------
 
+    def _on_legends(self, on: bool):
+        s = self.window.settings
+        s.plot_legends = bool(on)
+        s.save_quiet()
+        self.refresh()
+
     def _on_range(self, *_):
         self._sync_days_enabled()
         self.refresh()
@@ -1712,6 +1731,7 @@ class AnalysisTab(QWidget):
             ma_enabled=bool(s.moving_average_enabled),
             ma_days=int(s.moving_average_days),
             trend_enabled=bool(s.plot_trend_lines),
+            legends=bool(s.plot_legends),
             phase_swap_wake=bool(s.phase_swap_wake),
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),

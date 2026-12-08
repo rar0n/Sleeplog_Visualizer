@@ -347,3 +347,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Settings → Plots → Phase shift → Swap x and y for wake times** (phase_swap_wake, shared, default on = the 2026.12.08.12 look Ragnar preferred): wakes as (waking up, falling asleep); off = the .13 look (same axes as sleeps). Mixed sleep + wake plots label the axes Start / End.
 - Rectangle selection on scatter / line plots now works with Auto range on too (was only with it off). Below the x axis still selects an x range only.
 - Wheel over a scatter / line plot zooms both axes around the pointer (turns Auto range off); over a histogram x only; below the x axis x only; left of the y axis or with Ctrl y only.
+
+## Y axis auto range locks y, Plot legends (2026.12.08.15)
+- Ragnar's rule: **Y axis auto range** (renamed from Auto range) on = y stays fitted: wheel over the plot zooms x only, drag selects an x range. Off: rectangle selection and 2D wheel zoom on scatter / line plots. Left of the y axis / Ctrl + wheel still zoom y and turn it off (explicit y actions).
+- **Plot legends** checkbox on the Plots tab top bar (quiet key plot_legends, default on): legends on multi-kind plots.

@@ -8,7 +8,7 @@ constants.py           -    28 - app name/version/window title, Settings page ti
 chart_tab.py           -   603 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   142 - Statistics block of the Chart tab's side panel (All | Selection columns)
 analysis.py            -   800 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, moon, periodogram, formatting
-analysis_tab.py        -  1731 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
+analysis_tab.py        -  1751 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -   893 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   183 - Data tab: editable table with Add Row / Delete Selected Row, selection and its right-click menu
 table_model.py         -   288 - Qt table model and delegates (date picker, multi-line notes) for the Data tab
@@ -18,7 +18,7 @@ sleepmeter_import.py   -   217 - Sleepmeter FE (Android) .csv export parser
 settings_tab.py        -  1364 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
 color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
 settings_page.py       -   161 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes
-settings_manager.py    -   409 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
+settings_manager.py    -   411 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
 custom_widgets.py      -   988 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
 marker_scrollbar.py    -   762 - from DirComp: themed scrollbar with handle styles and selection markers on the track
 themes.py              -   446 - built-in themes, color table rows, overrides, palette + disabled fade, app stylesheet
