@@ -62,6 +62,13 @@ TAU_TICK_STYLES = [("mars", "Mars-style (24 stretched hours)"),
                    ("wrap", "Non-24 wrap-around (real hours)")]
 
 
+def _short_slider(spin) -> SpinSlider:
+    """A slider for a spin box that shares its line with other controls
+    (style combo, swatch): it takes whatever is left of the line, so it
+    ends where the full sliders do."""
+    return SpinSlider(spin, width=80, min_width=40)
+
+
 def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
     """A QGridLayout boxed in a QHBoxLayout with a trailing stretch, so the
     columns keep their natural width instead of spreading out."""
@@ -455,13 +462,14 @@ class SettingsTab(QWidget):
         self.trend_sel_check.toggled.connect(self._on_trend_options)
         trend_layout.addWidget(self.trend_sel_check)
         style_tip = "Line style, thickness and color of the chart's trend line. Per theme."
+        trend_width = self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
+                                        "Thickness of the chart's trend line. Per theme.",
+                                        self._on_trend_look)
         self._titled_line(
             trend_layout, "Trend line", style_tip,
+            self._swatch("chart.trend_line", "Trend line", "Color of the chart's trend line."),
             self._look_combo("trend_line_style", LINE_STYLES, style_tip, self._on_trend_look),
-            self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
-                              "Thickness of the chart's trend line. Per theme.",
-                              self._on_trend_look),
-            self._swatch("chart.trend_line", "Trend line", "Color of the chart's trend line."))
+            trend_width, _short_slider(trend_width), fill=True)
         self._look_spin(
             trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
             "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "
@@ -484,9 +492,10 @@ class SettingsTab(QWidget):
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.setToolTip(moon_tip)
         self.moon_combo.currentIndexChanged.connect(self._on_moon_markers)
-        self._titled_line(moon_layout, "Moon markers", moon_tip, self.moon_combo,
+        self._titled_line(moon_layout, "Moon markers", moon_tip,
                           self._swatch("chart.moon", "Moon phases",
-                                       "Outline and lit part of the moon markers."))
+                                       "Outline and lit part of the moon markers."),
+                          self.moon_combo)
         moon_layout.addWidget(italic_note(
             "Shown as seen from the northern hemisphere (waxing moon lit on the right)."))
 
@@ -627,30 +636,26 @@ class SettingsTab(QWidget):
         ma_line.addStretch(1)
         lines_layout.addLayout(ma_line)
         self.ma_spin.valueChanged.connect(self._on_moving_average)
-        lines_row, lines_grid = _boxed_grid()
         self.ma_line_widgets: list[QWidget] = []
-        for r, (kind, name) in enumerate((("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
-                                          ("brief", "Short wakes"),
-                                          ("n24", "Non-24 day length"))):
+        for kind, name in (("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
+                           ("brief", "Short wakes"), ("n24", "Non-24 day length")):
             row_label = QLabel(name)
-            lines_grid.addWidget(row_label, r, 0)
-            self.ma_line_widgets.append(row_label)
+            row_label.setToolTip(f"Color, line style and thickness of the {name.lower()} "
+                                 "moving average line. Per theme.")
+            swatch = self._swatch(f"plot.ma_{kind}", f"Moving average ({name.lower()})",
+                                  f"Color of the {name.lower()} moving average line.")
             combo = self._look_combo(
                 f"ma_{kind}_style", LINE_STYLES,
                 f"Line style of the {name.lower()} moving average line. Per theme.")
-            lines_grid.addWidget(combo, r, 1)
-            self.ma_line_widgets.append(combo)
             width = self._look_double(
                 f"ma_{kind}_width", 0.5, 6.0, 0.5, " pt",
                 f"Thickness of the {name.lower()} moving average line. Per theme.")
-            lines_grid.addWidget(width, r, 2)
-            self.ma_line_widgets.append(width)
-            swatch = self._swatch(f"plot.ma_{kind}", f"Moving average ({name.lower()})",
-                                  f"Color of the {name.lower()} moving average line.")
-            lines_grid.addWidget(swatch, r, 3, Qt.AlignVCenter)
-            self.ma_line_widgets.append(swatch)
-        lines_row.insertSpacing(0, 20)  # dependent on the checkbox: indented like the days
-        lines_layout.addLayout(lines_row)
+            line = QHBoxLayout()
+            line.addSpacing(20)  # dependent on the checkbox: indented like the days
+            line.addWidget(titled_row(row_label, swatch, combo, width, _short_slider(width),
+                                      indent=20))
+            lines_layout.addLayout(line)
+            self.ma_line_widgets += [row_label, swatch, combo, width]
         lines_layout.addWidget(italic_note(
             "On Length over dates: style, thickness and color per kind."))
         self._sync_ma_enabled()
@@ -914,14 +919,16 @@ class SettingsTab(QWidget):
         line.addStretch(1)
         layout.addLayout(line)
 
-    def _titled_line(self, layout, title: str, tooltip: str, *items):
+    def _titled_line(self, layout, title: str, tooltip: str, *items, fill: bool = False):
         """A line of `layout`: a title in the spin box title column, then
-        `items` (combo boxes, swatches, small labels)."""
+        `items` (combo boxes, swatches, small labels). fill: the last item
+        (a _short_slider) stretches to the end of the line."""
         label = QLabel(title)
         label.setToolTip(tooltip)
         line = QHBoxLayout()
         line.addWidget(titled_row(label, *items))
-        line.addStretch(1)
+        if not fill:
+            line.addStretch(1)
         layout.addLayout(line)
 
     def _color_block(self, title: str) -> QGroupBox:

@@ -312,3 +312,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Scrollbar style name (2026.12.08.6)
 - Handle style "Circle" is now shown as **More fisheye** (saved value still `circle`, so old settings files keep working).
+
+## Short sliders on style rows (2026.12.08.7)
+- Rows with a line style: name, color swatch, style, thickness spin, then a short slider that fills the rest of the line (ends where the full sliders end). Settings → Plots → Moving average (each kind) and Settings → Chart → Trend line. Moon markers: swatch before the combo too.
+- settings_tab._short_slider (SpinSlider with min_width, expanding); titled_row gives an expanding item the rest of the line; _titled_line(fill=True) leaves out the trailing stretch.
