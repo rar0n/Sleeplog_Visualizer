@@ -240,7 +240,7 @@ class PdfExportDialog(QDialog):
     """Asks how to export the chart or the plots (remembered), then the
     file name, and writes the PDF."""
 
-    def __init__(self, window: "MainWindow", what: str, save_tab):
+    def __init__(self, window: "MainWindow", what: str, save_tab, chart_range: str | None = None):
         super().__init__(window)
         self.window, self.what, self.save_tab = window, what, save_tab
         s = window.settings
@@ -298,7 +298,8 @@ class PdfExportDialog(QDialog):
                     box.addWidget(radio)
             has_sel = bool(window.chart_tab.canvas.selection)
             self.range_radios["selection"].setEnabled(has_sel)
-            key = s.pdf_chart_range if s.pdf_chart_range in CHART_RANGES else "all"
+            key = chart_range or s.pdf_chart_range
+            key = key if key in CHART_RANGES else "all"
             if key == "selection" and not has_sel:
                 key = "all"
             self.range_radios[key].setChecked(True)

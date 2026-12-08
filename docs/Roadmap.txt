@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.37 Chart right-click: Export chart as PDF.
 - 2026.12.08.36 Chart PDF: include the prediction rows when the range reaches the log's end.
 - 2026.12.08.35 Save / Load reorganized (file, import, export); Chart and Plots as PDF.
 - 2026.12.08.34 Fourier option: keep the day length past the log (day + harmonics only).

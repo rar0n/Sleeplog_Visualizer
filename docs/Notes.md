@@ -475,3 +475,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Chart PDF: include the prediction (2026.12.08.36, Ragnar's ask)
 - Chart as PDF dialog: "Include the prediction when the rows reach the log's end" (quiet key pdf_chart_prediction, default on). pdf_export.chart_row_span: a range (selection, dates, rows on screen) that reaches the log's last row gets the rows past it (the predicted days, when the chart shows a prediction or trend line); off leaves them out, also for Whole log. Fix: a selection's range now ends at its last block's end.
+
+## Chart right-click: Export chart as PDF (2026.12.08.37, Ragnar's ask)
+- Chart right-click menu: "Export chart as PDF..." ("... (selection)..." with a selection) opens the Chart as PDF dialog (SaveLoadTab.on_export_pdf(what, chart_range)), with Rows preset to Chart selection when there is one; otherwise the remembered range.

@@ -536,6 +536,7 @@ class ChartTab(QWidget):
         sel = self.canvas.selection
         w = self.window
         menu = QMenu(self)
+        menu.setToolTipsVisible(True)
         items = [
             ("Show selection in Sleep table", lambda: w.show_selection_in(sel, "table")),
             ("Show selection in Sleep table and go there",
@@ -552,6 +553,15 @@ class ChartTab(QWidget):
             act.setEnabled(sel is not None)
             act.triggered.connect(item[1])
             menu.addAction(act)
+        menu.addSeparator()
+        export = QAction("Export chart as PDF..." if sel is None
+                         else "Export chart as PDF (selection)...", menu)
+        export.setToolTip("The Chart as PDF dialog (also on Save / Load), set to the selection "
+                          "when there is one.")
+        export.setEnabled(bool(w.log.timestamps))
+        export.triggered.connect(lambda: w.save_load_tab.on_export_pdf(
+            "chart", "selection" if sel is not None else None))
+        menu.addAction(export)
         menu.addSeparator()
         hover = self.canvas.hover_time
         anchor_menu = menu.addMenu("Set Non-24 anchor")

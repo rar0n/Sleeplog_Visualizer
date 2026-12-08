@@ -453,12 +453,12 @@ class SaveLoadTab(QWidget):
             return
         self.export_rows(rows)
 
-    def on_export_pdf(self, what: str):
+    def on_export_pdf(self, what: str, chart_range: str | None = None):
         from pdf_export import PdfExportDialog
         if not self.window.log.timestamps:
             QMessageBox.information(self, "Export PDF", "Load or import a sleep log first.")
             return
-        PdfExportDialog(self.window, what, self).exec()
+        PdfExportDialog(self.window, what, self, chart_range).exec()
 
     def export_rows(self, rows: list[int]):
         """Save the Sleep table rows `rows` (pairs) as a new file; the
