@@ -303,3 +303,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
   - Plots: the "Plot grid" block is now **Plots** (first): Plot area (Text, Background), Grid lines, then the grid settings. Moving average: a low swatch after each width spin. Histograms: Hover color, Hover info, Selection info. Moon wave: Wave color.
   - Still in tables: GUI colors, Button colors, chart area/asleep/awake/unlogged/grid, plot Sleep/Wake/Naps/Short wakes/Non-24.
 - Moving average row titles lost their trailing colon.
+
+## Color row tweaks (2026.12.08.5)
+- Moving average swatches are normal size again.
+- Summer time (DST): the color line comes first, Tint before Change; DST tint opacity is the second line.
+- Crosshair line and Hover color swatches line up above the Text swatch of the row below (titled_row: a "!label" item is an invisible label that keeps its width).
+- Plots block: one Plot area line with Grid lines, Background and Text (the separate Grid lines row is gone).

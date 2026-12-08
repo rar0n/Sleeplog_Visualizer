@@ -347,7 +347,7 @@ class SettingsTab(QWidget):
             "all themes.")
         self.crosshair_local_check.toggled.connect(self._on_crosshair_local)
         crosshair_layout.addWidget(self.crosshair_local_check)
-        self._color_row(crosshair_layout, "Crosshair line", [(None, "chart.crosshair")],
+        self._color_row(crosshair_layout, "Crosshair line", [("!Text", "chart.crosshair")],
                         "The hover line.")
         self._color_row(crosshair_layout, "Crosshair label",
                         [("Text", "chart.crosshair_label_text"),
@@ -358,15 +358,15 @@ class SettingsTab(QWidget):
 
         dst_group = QGroupBox("")
         dst_layout = QVBoxLayout(dst_group)
+        self._color_row(dst_layout, "DST colors",
+                        [("Tint", "chart.dst_tint"), ("Change", "chart.dst_label")],
+                        "The tint over summer time (its strength: DST tint opacity) and the "
+                        "+1h / \u22121h markers where local time changes.")
         self._look_spin(
             dst_layout, "dst_tint_opacity_pct", "DST tint opacity", 0, 100, "%",
             "How strong the tint is over the parts of the chart where local time (the Sleep "
             "logged zone) is summer time (0% = no tint). Per theme.",
             self._on_selection_opacity)
-        self._color_row(dst_layout, "DST colors",
-                        [("Change", "chart.dst_label"), ("Tint", "chart.dst_tint")],
-                        "The +1h / \u22121h markers where local time changes, and the tint over "
-                        "summer time (its strength: DST tint opacity).")
         dst_layout.addWidget(italic_note(
             "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "
             "show where local time is on summer time."))
@@ -567,10 +567,9 @@ class SettingsTab(QWidget):
         plot_grid_group = QGroupBox("")
         plot_grid_layout = QVBoxLayout(plot_grid_group)
         self._color_row(plot_grid_layout, "Plot area",
-                        [("Text", "plot.text"), ("Background", "plot.background")],
-                        "Labels and background of the plots.")
-        self._color_row(plot_grid_layout, "Grid lines", [(None, "plot.grid")],
-                        "Grid lines and frame of the plots.")
+                        [("Grid lines", "plot.grid"), ("Background", "plot.background"),
+                         ("Text", "plot.text")],
+                        "Grid lines and frame, background, and labels of the plots.")
         self.grid_spins: dict[str, SliderSpinBox] = {}
         for key, label, tip in (
                 ("analysis_grid_rows", "Plot grid: rows",
@@ -647,8 +646,7 @@ class SettingsTab(QWidget):
             lines_grid.addWidget(width, r, 2)
             self.ma_line_widgets.append(width)
             swatch = self._swatch(f"plot.ma_{kind}", f"Moving average ({name.lower()})",
-                                  f"Color of the {name.lower()} moving average line.",
-                                  height=max(12, width.sizeHint().height() - 6))
+                                  f"Color of the {name.lower()} moving average line.")
             lines_grid.addWidget(swatch, r, 3, Qt.AlignVCenter)
             self.ma_line_widgets.append(swatch)
         lines_row.insertSpacing(0, 20)  # dependent on the checkbox: indented like the days
@@ -693,7 +691,7 @@ class SettingsTab(QWidget):
             hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
             "How far the bar under the pointer blends toward the Hover color. 0% turns "
             "the highlight off. Per theme.", self._on_plot_look)
-        self._color_row(hist_layout, "Hover color", [(None, "plot.hover")],
+        self._color_row(hist_layout, "Hover color", [("!Text", "plot.hover")],
                         "Histogram bars under the pointer are tinted toward this color, by "
                         "Hover tint.")
         self._color_row(hist_layout, "Hover info",
@@ -909,7 +907,8 @@ class SettingsTab(QWidget):
                 items.append(8)
             if sub:
                 items.append(sub)
-            items.append(self._swatch(dotted, f"{title}: {sub}" if sub else title, tooltip))
+            items.append(self._swatch(dotted, f"{title}: {sub}" if sub and not sub.startswith("!") else title,
+                                     tooltip))
         line = QHBoxLayout()
         line.addWidget(titled_row(label, *items))
         line.addStretch(1)

@@ -373,7 +373,9 @@ def titled_row(title, *items, spacing: int = 6, indent: int = 0) -> QWidget:
     """[title][items...] on one line, the title in the same column as the
     spin_slider_inline titles (align_spin_sliders lines them up), so rows of
     color swatches or combo boxes start where the spin boxes do. `items`
-    are widgets, strings (small labels) or ints (extra spacing)."""
+    are widgets, strings (small labels) or ints (extra spacing). A string
+    starting with "!" is an invisible label that keeps its width, so a
+    lone swatch can line up with a labelled one on the next line."""
     cell = QWidget()
     layout = QHBoxLayout(cell)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -383,7 +385,13 @@ def titled_row(title, *items, spacing: int = 6, indent: int = 0) -> QWidget:
         if isinstance(item, int):
             layout.addSpacing(item)
         elif isinstance(item, str):
-            layout.addWidget(QLabel(item), 0, Qt.AlignVCenter)
+            label = QLabel(item.lstrip("!"))
+            if item.startswith("!"):
+                policy = label.sizePolicy()
+                policy.setRetainSizeWhenHidden(True)
+                label.setSizePolicy(policy)
+                label.hide()
+            layout.addWidget(label, 0, Qt.AlignVCenter)
         else:
             layout.addWidget(item, 0, Qt.AlignVCenter)
     cell.spin_title, cell.spin_box, cell.spin_indent = title, None, indent

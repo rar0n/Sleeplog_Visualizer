@@ -15,11 +15,11 @@ table_model.py         -   288 - Qt table model and delegates (date picker, mult
 save_load_tab.py       -   362 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
 data_model.py          -   385 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
 sleepmeter_import.py   -   217 - Sleepmeter FE (Android) .csv export parser
-settings_tab.py        -  1272 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
+settings_tab.py        -  1271 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
 color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
 settings_page.py       -   161 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes
 settings_manager.py    -   398 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
-custom_widgets.py      -   977 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
+custom_widgets.py      -   985 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
 marker_scrollbar.py    -   762 - from DirComp: themed scrollbar with handle styles and selection markers on the track
 themes.py              -   442 - built-in themes, color table rows, overrides, palette + disabled fade, app stylesheet
 timezone_settings.py   -   159 - TimezoneSettings: IANA zone or manual UTC offset + DST rule
