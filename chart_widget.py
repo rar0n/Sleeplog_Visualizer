@@ -54,7 +54,8 @@ Built on matplotlib's `broken_barh`, which takes exactly this kind of
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from bisect import bisect_left, bisect_right
+from dataclasses import astuple, dataclass, field
 from datetime import datetime, timedelta
 
 from matplotlib.colors import to_rgba
@@ -192,7 +193,27 @@ def _beginning_of_day(dt: datetime) -> datetime:
     return dt.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+_ROWS_CACHE: list = []  # [(key, rows)]: the last few build_rows results
+
+
 def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[datetime, datetime]]]]:
+    """Rows of `log` (see _build_rows), cached: a scroll or a redraw with
+    the same log object and config reuses them (the Chart tab keeps one
+    display log per log revision, so an edited log is a new object). The
+    returned list is shared: don't change it."""
+    ts = log.timestamps
+    key = (id(log), id(ts), len(ts), ts[0] if ts else None, ts[-1] if ts else None,
+           astuple(config))
+    for k, rows in _ROWS_CACHE:
+        if k == key:
+            return rows
+    rows = _build_rows(log, config)
+    _ROWS_CACHE.insert(0, (key, rows))
+    del _ROWS_CACHE[4:]
+    return rows
+
+
+def _build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[datetime, datetime]]]]:
     """
     Split the log's sleep/wake pairs into chart rows.
 
@@ -264,6 +285,11 @@ def build_rows(log, config: ChartConfig) -> list[tuple[datetime, list[tuple[date
     return rows
 
 
+def _rect(x: float, w: float, y0: float, y1: float) -> list[tuple[float, float]]:
+    """A bar's corners for a PolyCollection."""
+    return [(x, y0), (x + w, y0), (x + w, y1), (x, y1)]
+
+
 def segment_state(log, seg_start: datetime) -> str:
     """'asleep' / 'awake' / 'unlogged' for a segment, by locating seg_start in the log."""
     ts = log.timestamps
@@ -319,10 +345,15 @@ def trend_segments(onsets: list[datetime], row_starts: list[datetime], day: time
     if len(onsets) < 2 or not row_starts:
         return []
     starts = [row_starts[0] - day] + list(row_starts)
+    # Only onsets near the shown rows can reach them (sorted onsets).
+    span = timedelta(hours=total_hours)
+    i0 = max(bisect_left(onsets, starts[0] - span - day) - 1, 0)
+    i1 = min(bisect_right(onsets, starts[-1] + span + 2 * day) + 1, len(onsets))
+    near = onsets[i0:i1]
     segs = []
     for y, rs in enumerate(starts, start=-1):
         below = rs + day
-        for a, b in zip(onsets, onsets[1:]):
+        for a, b in zip(near, near[1:]):
             xa = (a - rs).total_seconds() / 3600.0
             xb = (b - below).total_seconds() / 3600.0
             if (0.0 <= xa <= total_hours) or (0.0 <= xb <= total_hours):
@@ -735,22 +766,27 @@ class ActogramCanvas(FigureCanvasQTAgg):
             for kind, (xs, ys) in by_kind.items():
                 deg = MOON_PHASE_DEG.get(kind, 0.0)
                 # the dark disc (chart background) with an outline, then the lit part
-                self.ax.scatter(xs, ys, s=size ** 2, marker="o", facecolors=c["background"],
-                                edgecolors=c["moon"], linewidths=0.8, zorder=6)
+                # (plot() with markers: much cheaper than scatter() per redraw)
+                self.ax.plot(xs, ys, linestyle="none", marker="o", markersize=size,
+                             markerfacecolor=c["background"], markeredgecolor=c["moon"],
+                             markeredgewidth=0.8, zorder=6)
                 if deg % 360.0 != 0.0:
-                    self.ax.scatter(xs, ys, s=size ** 2, marker=moon_marker_path(deg),
-                                    facecolors=c["moon"], edgecolors="none", zorder=6)
+                    self.ax.plot(xs, ys, linestyle="none", marker=moon_marker_path(deg),
+                                 markersize=size, markerfacecolor=c["moon"],
+                                 markeredgecolor="none", markeredgewidth=0, zorder=6)
         if ov.predictions and ov.prediction_opacity > 0:
             color = to_rgba(c["prediction"], ov.prediction_opacity)
             span = timedelta(hours=total_hours)
+            rects = []
             for y, (rs, _segs) in enumerate(rows):
                 re = rs + span
-                bars = [((max(a, rs) - rs).total_seconds() / 3600.0,
-                         (min(b, re) - max(a, rs)).total_seconds() / 3600.0)
-                        for a, b in ov.predictions if a < re and b > rs]
-                if bars:
-                    self.ax.broken_barh(bars, (y - bar_half_height, 2 * bar_half_height),
-                                        facecolors=color, edgecolors="none", zorder=2)
+                rects += [_rect((max(a, rs) - rs).total_seconds() / 3600.0,
+                                (min(b, re) - max(a, rs)).total_seconds() / 3600.0,
+                                y - bar_half_height, y + bar_half_height)
+                          for a, b in ov.predictions if a < re and b > rs]
+            if rects:
+                self.ax.add_collection(PolyCollection(rects, facecolors=color, edgecolors="none",
+                                                      linewidths=0, zorder=2), autolim=False)
         for onsets, key in ((ov.backtest_onsets, "backtest_line"), (ov.onsets, "trend_line")):
             segs = trend_segments(onsets, [rs for rs, _ in rows], day, total_hours)
             if segs:
@@ -796,21 +832,22 @@ class ActogramCanvas(FigureCanvasQTAgg):
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
         self._last_rows = []
 
+        # Every bar of one color, over all shown rows, goes into one
+        # collection (far cheaper to build and draw than one per row).
+        bars_by_color: dict[str, list] = {}
+        dst_tints: list = []
         for row_i, (row_start, segments) in enumerate(rows):
             y = row_i
-            bars_by_color: dict[str, list[tuple[float, float]]] = {}
+            y0, y1 = y - bar_half_height, y + bar_half_height
             segs_with_state = []
             for seg_start, seg_end in segments:
                 hours_start = (seg_start - row_start).total_seconds() / 3600.0
                 hours_width = (seg_end - seg_start).total_seconds() / 3600.0
                 state = segment_state(display_log, seg_start)
-                bars_by_color.setdefault(color_map[state], []).append((hours_start, hours_width))
+                bars_by_color.setdefault(color_map[state], []).append(
+                    _rect(hours_start, hours_width, y0, y1))
                 segs_with_state.append((seg_start, seg_end, state))
             self._last_rows.append((row_start, segs_with_state))
-
-            for color, bars in bars_by_color.items():
-                ax.broken_barh(bars, (y - bar_half_height, 2 * bar_half_height),
-                                facecolors=color, edgecolors="none")
 
             label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
             ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=fs(8))
@@ -818,18 +855,23 @@ class ActogramCanvas(FigureCanvasQTAgg):
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
                 if spans and self.dst_tint_opacity > 0:
-                    ax.broken_barh(
-                        [((a - row_start).total_seconds() / 3600.0, (b - a).total_seconds() / 3600.0)
-                         for a, b in spans],
-                        (y - bar_half_height, 2 * bar_half_height),
-                        facecolors=to_rgba(c["dst_tint"], self.dst_tint_opacity),
-                        edgecolors="none", zorder=3)
+                    dst_tints += [_rect((a - row_start).total_seconds() / 3600.0,
+                                        (b - a).total_seconds() / 3600.0, y0, y1)
+                                  for a, b in spans]
                 for when, to_dst in changes:
                     hx = (when - row_start).total_seconds() / 3600.0
                     ax.plot([hx, hx], [y - 0.5, y + 0.5], color=c["dst_label"], linewidth=1.2,
                             linestyle=(0, (2, 1)), zorder=4)
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
                             color=c["dst_label"], fontsize=fs(7), zorder=4)
+
+        for color, rects in bars_by_color.items():
+            ax.add_collection(PolyCollection(rects, facecolors=color, edgecolors="none",
+                                             linewidths=0), autolim=False)
+        if dst_tints:
+            ax.add_collection(PolyCollection(
+                dst_tints, facecolors=to_rgba(c["dst_tint"], self.dst_tint_opacity),
+                edgecolors="none", linewidths=0, zorder=3), autolim=False)
 
         self._draw_overlay(rows, timedelta(hours=day_len), total_hours, bar_half_height,
                            row_height_px)

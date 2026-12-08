@@ -370,3 +370,11 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Back-test line (2026.12.08.18)
 - **Chart side panel → Overlays → Back-test line** (quiet key chart_backtest_line): the projection as it stood before the last Back-test onsets, fitted with the current method to the sleeps before them (Fit to the last window ending at the last sleep before them), drawn from its fit through the back-tested onsets and on to the prediction's end (or one day past the log). Same style/width as the trend line; color **Back-test line** (chart.backtest_line, swatch in Settings → Chart → Trend line and prediction).
 - Back-test numbers: the side panel text = the current method; its tooltip = all four.
+
+## Faster chart drawing (2026.12.08.19)
+- Measured on a 6-year synthetic log (about 4,800 entries), 1600x1000 window, offscreen: scroll step 208 -> 81 ms, refresh 197 -> 91 ms, scroll with all overlays 208 -> 79 ms, selection with overlays 284 -> 121 ms.
+- Bars: one PolyCollection per color over all shown rows (was one broken_barh per color per row, each autoscaling); DST tint and predicted blocks the same way (chart_widget._rect).
+- build_rows results cached (chart_widget._ROWS_CACHE, keyed by the display log object and the config): refresh() and render() each built every row of the whole log on every scroll.
+- trend_segments only walks onsets near the shown rows (bisect); ChartTab._onsets caches a trend's onsets list per (trend, end).
+- Moon markers drawn with plot() markers instead of scatter().
+- Left as is: ax.clear() and the per-row date labels (Text) are most of what remains.

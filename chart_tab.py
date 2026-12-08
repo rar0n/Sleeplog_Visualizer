@@ -351,15 +351,25 @@ class ChartTab(QWidget):
                     predictions.append(nap)
                 k += 1
         if trend is not None and s.chart_trend_line:
-            onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours))
-        bt_onsets = (bt_trend.onsets_until(end + timedelta(hours=bt_trend.tau_hours))
-                     if bt_trend is not None else [])
+            onsets = self._onsets(trend, end)
+        bt_onsets = self._onsets(bt_trend, end) if bt_trend is not None else []
         moons = self._moon_markers(end) if s.chart_moon else []
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
             int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets)
         return overlay, (end if predictions else None)
+
+    def _onsets(self, trend: A.OnsetTrend, end: datetime) -> list[datetime]:
+        """A trend's onsets up to a day past `end`, kept for the next redraw
+        (scrolling redraws often; the trend rarely changes)."""
+        cache = self.__dict__.setdefault("_onsets_cache", {})
+        key = (trend, end)
+        if key not in cache:
+            if len(cache) > 8:
+                cache.clear()
+            cache[key] = trend.onsets_until(end + timedelta(hours=trend.tau_hours))
+        return cache[key]
 
     def _fit_trend_label(self):
         """A word-wrapped label in the scrolling side panel doesn't get the
