@@ -626,12 +626,13 @@ def lomb_scargle(t, x, step_hours: float, lo_hours: float, hi_hours: float,
     DFT: one zero-padded FFT of the series and one of the sample mask give
     the exact power on a frequency grid 5x finer than the data's natural
     resolution, at FFT speed (a few years of log in a fraction of a
-    second). Thinned to at most max_points, keeping each stretch's top."""
+    second). Thinned to at most max_points, keeping each stretch's top;
+    the peak (last item) comes from the full grid."""
     import numpy as np
     n = len(t)
     var = float(x.var()) if n else 0.0
     if n < 10 or var <= 0:
-        return [], [], []
+        return [], [], [], (None, None)
     idx = np.rint((t - t[0]) / step_hours).astype(np.int64)
     length = int(idx[-1]) + 1
     span = length * step_hours
@@ -648,7 +649,7 @@ def lomb_scargle(t, x, step_hours: float, lo_hours: float, hi_hours: float,
     k_lo = max(1, int(math.ceil(f_lo * step_hours * pad)))
     k_hi = int(f_hi * step_hours * pad)
     if k_hi < k_lo or 2 * k_hi >= len(fm):
-        return [], [], []
+        return [], [], [], (None, None)
     k = np.arange(k_lo, k_hi + 1)
     yc, ys = fy[k].real, -fy[k].imag          # sum y cos(wt), sum y sin(wt)
     c2, s2 = fm[2 * k].real, -fm[2 * k].imag  # sum cos(2wt), sum sin(2wt)
@@ -661,6 +662,8 @@ def lomb_scargle(t, x, step_hours: float, lo_hours: float, hi_hours: float,
     ss = np.maximum((n - r) / 2.0, 1e-12)
     power = (yc_t ** 2 / cc + ys_t ** 2 / ss) / (2 * var)
     periods = step_hours * pad / k
+    # The peak from the full grid, before thinning (ascending periods).
+    peak = _peak(list(periods[::-1]), list(power[::-1]))
     if len(k) > max_points:  # thin out, keeping the highest of each group
         g = int(math.ceil(len(k) / max_points))
         cut = len(k) // g * g
@@ -669,7 +672,7 @@ def lomb_scargle(t, x, step_hours: float, lo_hours: float, hi_hours: float,
         power, periods = power[pick], periods[pick]
     independent = max((f_hi - f_lo) * span, 1.0)
     level = -math.log(1.0 - 0.95 ** (1.0 / independent))
-    return list(periods[::-1]), list(power[::-1]), [level] * len(power)
+    return list(periods[::-1]), list(power[::-1]), [level] * len(power), peak
 
 
 def chi_square(t, x, step_hours: float, lo_hours: float, hi_hours: float):
@@ -732,8 +735,9 @@ def _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours) 
     else:
         step = 10.0
         t, x = sleep_series(sleeps, cut, spans_utc, step, gap_hours)
-        periods, power, level = lomb_scargle(t, x, step / 60.0, lo_hours, hi_hours)
-    peak, top = _peak(periods, power)
+        periods, power, level, (peak, top) = lomb_scargle(t, x, step / 60.0, lo_hours, hi_hours)
+    if method == "chi_square":
+        peak, top = _peak(periods, power)
     return Periodogram(method, periods, power, level, peak, top, len(t) * step / 60.0 / 24.0, step)
 
 

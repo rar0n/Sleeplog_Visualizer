@@ -330,3 +330,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Faster periodogram, progress bar (2026.12.08.10)
 - Lomb-Scargle now uses FFTs: the samples sit on a regular 10-min grid (some missing), so all its sums are DFTs of the zero-padded series and its sample mask (exact, 5x oversampled; thinned to 4000 points keeping each group's top). About 0.1 s for 6 years (was several seconds with the old per-frequency sums). Chi-square uses 10-min steps for logs over 400 days.
 - **Plots tab progress bar** (bottom, "Drawing plots: n of m"): appears when a redraw (refresh, data range, plot type change) has taken over 0.25 s (analysis_tab.PROGRESS_DELAY_S), one step per plot, hidden when done. Painted with repaint() only, so no other events run mid-draw.
+
+## Periodogram peak precision (2026.12.08.11)
+- Lomb-Scargle's peak is now found on the full 5x-oversampled grid before the curve is thinned for drawing (matches a brute-force search to the second on a 6-year test log). Ragnar saw 25:29 -> 25:26 going from .9 to .10: .9 used 30-min samples and a 1500-point grid, coarser than the data's own resolution on multi-year logs, so its peak could miss the top of a lumpy peak.
