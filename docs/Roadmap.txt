@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.14 Phase shift wake swap setting; rectangle select with Auto range on; wheel zooms both axes.
 - 2026.12.08.13 Phase shift: same axes for all kinds; trend lines on X-Y scatters; Plots tab line checkboxes.
 - 2026.12.08.12 Phase shift plot (clock time falling asleep vs waking up).
 - 2026.12.08.11 Periodogram peak taken from the full frequency grid (before thinning).

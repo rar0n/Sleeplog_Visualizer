@@ -342,3 +342,8 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Trend lines** (setting plot_trend_lines, shared, default on): least-squares line per kind on Length vs. time falling asleep / waking up and Phase shift, in that kind's line look (color / style / width rows shared with the moving averages). On Phase shift the length from x to y (around the clock) is fitted against x and the line is drawn wrapped at midnight; info: length at a 12:00 start and the change per hour later.
 - Settings block "Moving average" is now **Average and trend lines** (Moving average lines + days, Trend lines (X-Y scatter plots), the per-kind look rows; rows greyed only when both are off).
 - **Plots tab top bar**: Moving average and Trend lines checkboxes after Link x axes, copies of the Settings ones (MainWindow.set_plot_lines keeps all four in step).
+
+## Phase shift swap, rectangle select, 2D wheel zoom (2026.12.08.14)
+- **Settings → Plots → Phase shift → Swap x and y for wake times** (phase_swap_wake, shared, default on = the 2026.12.08.12 look Ragnar preferred): wakes as (waking up, falling asleep); off = the .13 look (same axes as sleeps). Mixed sleep + wake plots label the axes Start / End.
+- Rectangle selection on scatter / line plots now works with Auto range on too (was only with it off). Below the x axis still selects an x range only.
+- Wheel over a scatter / line plot zooms both axes around the pointer (turns Auto range off); over a histogram x only; below the x axis x only; left of the y axis or with Ctrl y only.

@@ -26,13 +26,14 @@ day length over time) and the Duration histogram.
 
 Mouse, in a plot:
   - Left-drag selects: in the plot an x range (on histograms snapped
-    outward to whole bins), or on scatter plots with Auto range off a
-    rectangle (x and y range); below the x axis always an x range; left of
+    outward to whole bins), or on scatter / line plots a rectangle (x and
+    y range); below the x axis always an x range; left of
     the y axis it sets the y view to the dragged range (Auto range off).
     The stats line describes what's selected. A click inside the selection
     zooms to it (x, and y for a rectangle); a click outside clears it.
-  - Wheel zooms around the pointer: over the plot along x; left of the y
-    axis, or with Ctrl, along y (which turns Auto range off).
+  - Wheel zooms around the pointer: over a histogram along x, over a
+    scatter / line plot along both; below the x axis along x only; left of
+    the y axis, or with Ctrl, along y only (zooming y turns Auto range off).
   - Right-drag pans (x, and y when Auto range is off). A right-click that
     moves no more than the Right-drag tolerance opens the menu on release:
     Select in chart / Select in Sleep table (every sleep, wake or Non-24
@@ -301,10 +302,11 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 layers.append(Layer(kind, [p.start for p in periods], [p.hours for p in periods],
                                     periods))
             elif plot == SCATTER_PHASE:
-                # x = falling asleep, y = waking up, for every kind: a sleep's
-                # own onset and end; a wake's end (falling asleep again) and
-                # its start (waking up before it).
-                asleep = kind in ("sleep", "nap")
+                # Each period's start (x) and end (y) clock time. Wakes with
+                # Swap off: flipped, so every kind is x = falling asleep,
+                # y = waking up (Settings -> Plots -> Phase shift).
+                swap = options is None or options.phase_swap_wake
+                asleep = kind in ("sleep", "nap") or swap
                 layers.append(Layer(kind, [A.clock_hours(p.start if asleep else p.end)
                                            for p in periods],
                                     [A.clock_hours(p.end if asleep else p.start)
@@ -361,6 +363,7 @@ class PlotOptions:
     ma_days: int = 7
     n24_limits: tuple[float, float] = (12.0, 72.0)  # hours; outside = a gap
     trend_enabled: bool = True     # least-squares lines on the X-Y scatters
+    phase_swap_wake: bool = True   # Phase shift: wakes as (waking up, falling asleep)
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
@@ -525,16 +528,25 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                            alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
                            label=label(layer))
             infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
-                         + (_trend_line(ax, layer, c, o, phase=True) if o.trend_enabled
+                         + (_trend_line(ax, layer, c, o, phase=True,
+                                        flipped=layer.kind in ("wake", "brief")
+                                        and not o.phase_swap_wake) if o.trend_enabled
                             else ""))
         _clock_axis(ax)
         ax.set_ylim(0, 24)
         ax.set_yticks(range(0, 25, 3))
         ax.set_yticklabels([f"{h:02d}" for h in range(0, 25, 3)])
-        ax.set_xlabel("Time falling asleep", color=c["text"], fontsize=label_pt)
-        ax.set_ylabel("Time waking up", color=c["text"], fontsize=label_pt)
+        wakes = [layer.kind in ("wake", "brief") for layer in layers]
+        if not o.phase_swap_wake or not any(wakes):
+            xl, yl = "Time falling asleep", "Time waking up"
+        elif all(wakes):
+            xl, yl = "Time waking up", "Time falling asleep"
+        else:
+            xl, yl = "Start (sleep: falling asleep, wake: waking up)", "End"
+        ax.set_xlabel(xl, color=c["text"], fontsize=label_pt)
+        ax.set_ylabel(yl, color=c["text"], fontsize=label_pt)
         title = "Phase shift"
-        if any(layer.kind in ("wake", "brief") for layer in layers):
+        if any(wakes) and not o.phase_swap_wake:
             infos.append("Wake / Short wakes: woke up (y), then fell asleep again (x)")
     elif plot == SCATTER_MOON:
         for layer in layers:
@@ -636,7 +648,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     return info, hist
 
 
-def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False) -> str:
+def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
+                flipped: bool = False) -> str:
     """Least-squares line through the layer's points, in its moving average
     look (color ma_<kind>, style, width). Phase shift: the length from x to
     y (around the clock) is fitted against x and drawn wrapped at midnight,
@@ -662,9 +675,10 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False) 
         ys = np.insert(ys, jumps + 1, np.nan)
         ax.plot(xs, ys, **style)
         mid = icpt + slope * 12.0
-        if kind in ("wake", "brief"):  # fitted 24 h - its length
+        if flipped:  # a wake's end vs its start: fitted 24 h - its length
             mid, slope = 24.0 - mid, -slope
-        return (f" (trend: {A.fmt_hm(mid)} long when falling asleep at 12:00, "
+        start = "falling asleep" if kind in ("sleep", "nap") or flipped else "waking up"
+        return (f" (trend: {A.fmt_hm(mid)} long when {start} at 12:00, "
                 f"{slope * 60:+.1f} min per hour later)")
     xs = np.array([x.min(), x.max()])
     ax.plot(xs, icpt + slope * xs, **style)
@@ -1050,9 +1064,13 @@ class PlotCell(QWidget):
             return
         factor = ZOOM_STEP ** event.step  # step > 0: wheel away from you = zoom in
         ctrl = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
-        left_of_y_axis = event.x < self.ax.bbox.x0
-        if left_of_y_axis or ctrl:
-            _, y = self.ax.transData.inverted().transform((event.x, event.y))
+        region = self._region(event)
+        zoom_y = region == "left" or ctrl or (region == "plot" and self._hist is None)
+        zoom_x = not (region == "left" or ctrl)
+        # Over a scatter / line plot both axes zoom around the pointer; under
+        # the x axis only x, left of the y axis (or with Ctrl) only y.
+        x, y = self.ax.transData.inverted().transform((event.x, event.y))
+        if zoom_y:
             y, (y0, y1) = self._y_fwd(y), (self._y_fwd(v) for v in self.ax.get_ylim())
             self.ylim = (self._y_back(y - (y - y0) * factor), self._y_back(y + (y1 - y) * factor))
             self.ax.set_ylim(*self.ylim)
@@ -1061,9 +1079,9 @@ class PlotCell(QWidget):
                 self.auto_check.setChecked(False)  # a hand-set y would snap back otherwise
                 self.auto_check.blockSignals(False)
             self._sync_buttons()
-            self.canvas.draw_idle()
-            return
-        x, _ = self.ax.transData.inverted().transform((event.x, event.y))
+            if not zoom_x:
+                self.canvas.draw_idle()
+                return
         x0, x1 = self.ax.get_xlim()
         self.set_x_view((x - (x - x0) * factor, x + (x1 - x) * factor))
 
@@ -1103,8 +1121,8 @@ class PlotCell(QWidget):
             x, y = self._data_xy(event)
             if region == "left":
                 mode = "yzoom"
-            elif region == "plot" and self._hist is None and not self.auto_check.isChecked():
-                mode = "rect"  # scatter plots with a fixed y range: a 2D selection
+            elif region == "plot" and self._hist is None:
+                mode = "rect"  # scatter / line plots: a 2D selection (below the x axis: x only)
             else:
                 mode = "x"
             self._drag = dict(mode=mode, x0=x, y0=y, before=(self.span, self.yspan),
@@ -1694,6 +1712,7 @@ class AnalysisTab(QWidget):
             ma_enabled=bool(s.moving_average_enabled),
             ma_days=int(s.moving_average_days),
             trend_enabled=bool(s.plot_trend_lines),
+            phase_swap_wake=bool(s.phase_swap_wake),
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),

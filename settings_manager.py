@@ -190,6 +190,9 @@ class AppSettings:
     # Analysis plots' trend lines (least squares) on the X-Y scatter plots
     # (Length vs. time falling asleep / waking up, Phase shift), global.
     plot_trend_lines: bool = True
+    # Phase shift plot: wakes drawn as (waking up, falling asleep) like a
+    # sleep's (start, end); False flips them to (falling asleep, waking up).
+    phase_swap_wake: bool = True
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2

@@ -783,6 +783,20 @@ class SettingsTab(QWidget):
         n24_layout.addWidget(italic_note(
             "Spans outside these count as gaps in the log, not days."))
 
+        phase_group = QGroupBox("")
+        phase_layout = QVBoxLayout(phase_group)
+        self.phase_swap_check = QCheckBox("Swap x and y for wake times")
+        self.phase_swap_check.setChecked(bool(s.phase_swap_wake))
+        self.phase_swap_check.setToolTip(
+            "On: a wake (or short wake) is drawn like a sleep, its start against its end: x = "
+            "waking up, y = falling asleep again; wakes and sleeps then lie as two separate "
+            "bands. Off: flipped to x = falling asleep, y = waking up, the same axes as the "
+            "sleeps, so both bands slope the same way. Shared by all themes.")
+        self.phase_swap_check.toggled.connect(self._on_phase_swap)
+        phase_layout.addWidget(self.phase_swap_check)
+        phase_layout.addWidget(italic_note(
+            "Phase shift plot: clock time falling asleep against waking up."))
+
         pg_group = QGroupBox("")
         pg_layout = QVBoxLayout(pg_group)
         pg_tip = ("How the Periodogram plot measures how strongly the log repeats with each "
@@ -827,6 +841,7 @@ class SettingsTab(QWidget):
                            grid.block("Short wakes", merge_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
+                           grid.block("Phase shift", phase_group, "half"),
                            grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
@@ -1153,6 +1168,11 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()  # the trend line uses the same day limits
         self._changed()
 
+    def _on_phase_swap(self, on: bool):
+        self.window.settings.phase_swap_wake = bool(on)
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _on_periodogram(self, *_):
         s = self.window.settings
         s.periodogram_method = self.pg_combo.currentData()
@@ -1252,7 +1272,8 @@ class SettingsTab(QWidget):
         self.drag_tol_spin.blockSignals(True)
         self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
         self.drag_tol_spin.blockSignals(False)
-        for box, on in ((self.ma_check, s.moving_average_enabled),
+        for box, on in ((self.phase_swap_check, s.phase_swap_wake),
+                        (self.ma_check, s.moving_average_enabled),
                          (self.plot_trend_check, s.plot_trend_lines),
                          (self.window.analysis_tab.ma_check, s.moving_average_enabled),
                          (self.window.analysis_tab.trend_check, s.plot_trend_lines)):
