@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import math
 import statistics
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
@@ -998,16 +999,19 @@ def periodogram(sleeps: list[Period], cut: list[Period], spans_utc, method: str,
     few results are kept: redrawing a plot (theme, zoom, grid) costs nothing."""
     key = (tuple(sleeps), tuple(cut), tuple(spans_utc) if spans_utc else None, method,
            float(lo_hours), float(hi_hours), float(gap_hours))
-    for k, result in _PG_CACHE:
-        if k == key:
-            return result
+    with _PG_LOCK:  # back-tests run in a thread of their own (chart_tab)
+        for k, result in _PG_CACHE:
+            if k == key:
+                return result
     result = _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours)
-    _PG_CACHE.insert(0, (key, result))
-    del _PG_CACHE[16:]
+    with _PG_LOCK:
+        _PG_CACHE.insert(0, (key, result))
+        del _PG_CACHE[16:]
     return result
 
 
 _PG_CACHE: list = []
+_PG_LOCK = threading.Lock()
 
 
 def _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours) -> Periodogram:

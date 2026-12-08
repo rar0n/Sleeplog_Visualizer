@@ -2,13 +2,14 @@ State of Sleeplog Visualizer file structure (2026.12.07)
 
 File                   - Lines - Comment
 --------------------------------------------------------------------------------------
-main.py                -    34 - entry point: QApplication, Fusion, app-wide filters, palette, window
-main_window.py         -   339 - MainWindow: app state (settings, time zones, log, cached analysis, selection), the tabs, apply_* methods
+main.py                -    46 - entry point: QApplication, Fusion, app-wide filters, palette, splash, window
+splash.py              -   157 - startup splash (from DirComp): name, version, current step, progress bar
+main_window.py         -   369 - MainWindow: app state (settings, time zones, log, cached analysis, selection), the tabs, apply_* methods
 constants.py           -    28 - app name/version/window title, Settings page title sizes and gaps
-chart_tab.py           -   731 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
+chart_tab.py           -   814 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   142 - Statistics block of the Chart tab's side panel (All | Selection columns)
-analysis.py            -  1089 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
-analysis_tab.py        -  1751 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
+analysis.py            -  1093 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
+analysis_tab.py        -  1759 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -   937 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   183 - Sleep table tab: editable table with Add Row / Delete Selected Row, selection and its right-click menu
 table_model.py         -   288 - Qt table model and delegates (date picker, multi-line notes) for the Sleep table tab

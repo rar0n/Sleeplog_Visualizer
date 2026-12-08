@@ -11,8 +11,10 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from custom_widgets import install_spinbox_wheel_guard, install_wrapped_tooltips
-from main_window import MainWindow
+from constants import APP_AUTHOR, APP_NAME, APP_VERSION
+from main_window import STARTUP_STEPS, MainWindow
 from settings_manager import AppSettings
+from splash import StartupSplash, startup_colors
 from themes import apply_ui_theme, resolve_theme
 
 
@@ -22,11 +24,21 @@ def main():
     install_spinbox_wheel_guard()
     install_wrapped_tooltips()
     settings = AppSettings.load()
+    theme = resolve_theme(settings.theme, settings.color_overrides())
     # Palette first: anything styled at build time reads it.
-    apply_ui_theme(app, resolve_theme(settings.theme, settings.color_overrides()),
-                   int(settings.look_value("disabled_fade_pct")))
-    win = MainWindow(settings)
+    apply_ui_theme(app, theme, int(settings.look_value("disabled_fade_pct")))
+    # A splash with what is being done while the window is built and the
+    # log analyzed and drawn (seconds with a long log and overlays on).
+    splash = StartupSplash(APP_NAME, f"(C) {APP_AUTHOR}  {APP_VERSION}", STARTUP_STEPS,
+                           startup_colors(theme))
+    splash.show_centered()
+    win = MainWindow(settings, splash)
+    splash.step("Opening window")
+    splash.wait_min_visible()
     win.show_as_saved()
+    app.processEvents()  # the window's first layout and paint, still under the splash
+    win.end_startup()
+    splash.finish()
     sys.exit(app.exec())
 
 

@@ -25,9 +25,18 @@ from marker_scrollbar import apply_scrollbar_theme
 from themes import apply_ui_theme, resolve_theme
 
 
+# Steps the startup splash's bar is sized for (_startup_step calls, plus
+# main.py's "Opening window").
+STARTUP_STEPS = 9
+
+
 class MainWindow(QMainWindow):
-    def __init__(self, settings: AppSettings | None = None):
+    def __init__(self, settings: AppSettings | None = None, splash=None):
         super().__init__()
+        # Reports each startup stage to the splash (main.py), if any. While
+        # starting, theme changes don't redraw (on_log_changed draws once).
+        self._splash = splash
+        self._starting = True
         self.setWindowTitle(WINDOW_TITLE)
         self.setMinimumWidth(800)
 
@@ -50,6 +59,7 @@ class MainWindow(QMainWindow):
         self._analysis_key = None
 
         if self.settings.last_log_path:
+            self._startup_step("Reading the sleep log")
             try:
                 self.log, _ = SleepLog.load(self.settings.last_log_path)
             except (SleepLogError, ValueError, OSError):
@@ -58,10 +68,14 @@ class MainWindow(QMainWindow):
             self.log = SleepLog()
 
         tabs = QTabWidget()
+        self._startup_step("Building the chart")
         self.chart_tab = ChartTab(self)
+        self._startup_step("Building the plots")
         self.analysis_tab = AnalysisTab(self)
+        self._startup_step("Building the sleep table")
         self.data_tab = DataTab(self)
         self.save_load_tab = SaveLoadTab(self)
+        self._startup_step("Building the settings")
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
         tabs.addTab(self.analysis_tab, "Plots")
@@ -71,8 +85,23 @@ class MainWindow(QMainWindow):
         self.tabs = tabs
         self.setCentralWidget(tabs)
 
+        self._startup_step("Applying the theme")
         self.apply_theme()
+        self._startup_step("Analyzing the sleep log")
+        self.analysis()
+        self._startup_step("Drawing the chart (trend line, prediction, overlays)")
         self.on_log_changed()
+        if splash is None:
+            self.end_startup()
+
+    def _startup_step(self, text: str):
+        if self._splash is not None:
+            self._splash.step(text)
+
+    def end_startup(self):
+        """Startup is over: the splash is gone, redraws go on as usual."""
+        self._splash = None
+        self._starting = False
 
     # ---------- applying settings ----------
 
@@ -114,7 +143,8 @@ class MainWindow(QMainWindow):
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,
             s.look_value("dst_tint_opacity_pct") / 100.0)
-        self.chart_tab.refresh()
+        if not self._starting:  # while starting, on_log_changed draws it once
+            self.chart_tab.refresh()
         self.apply_scrollbars()  # theme colors and markers
 
     def settings_color(self, dotted: str) -> str:

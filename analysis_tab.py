@@ -663,7 +663,15 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
     x = np.asarray(layer.xs, dtype=float)
     y = np.asarray(layer.ys, dtype=float)
     if phase:
-        y = (y - x) % 24.0  # hours from falling asleep to waking up (wake: 24 - its length)
+        # Hours from x to y around the clock (a sleep's or wake's length, or
+        # for an unswapped wake 24 h - its length), kept within 12 h of their
+        # circular mean: a 26 h wake is 26, not 2, and a 3 h one is 3, not 27
+        # (plain "mod 24" turned such points into outliers on the far side of
+        # the band and skewed the line).
+        d = (y - x) % 24.0
+        ang = d / 24.0 * 2 * np.pi
+        mean = (np.arctan2(np.sin(ang).mean(), np.cos(ang).mean()) / (2 * np.pi) * 24.0) % 24.0
+        y = mean + ((d - mean + 12.0) % 24.0 - 12.0)
     if np.ptp(x) <= 0:
         return ""
     slope, icpt = np.polyfit(x, y, 1)

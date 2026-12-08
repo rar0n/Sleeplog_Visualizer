@@ -11,6 +11,9 @@ it is given.
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+import queue
+import threading
+from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
@@ -21,6 +24,35 @@ from PySide6.QtWidgets import (
 )
 
 import analysis as A
+
+
+class _Worker:
+    """One daemon thread running jobs in order (a daemon, so closing the app
+    never waits for a back-test). submit() returns a concurrent Future."""
+
+    def __init__(self):
+        self._jobs: queue.Queue = queue.Queue()
+        threading.Thread(target=self._run, name="backtest", daemon=True).start()
+
+    def submit(self, fn, *args, **kwargs) -> Future:
+        future: Future = Future()
+        self._jobs.put((future, fn, args, kwargs))
+        return future
+
+    def _run(self):
+        while True:
+            future, fn, args, kwargs = self._jobs.get()
+            if not future.set_running_or_notify_cancel():
+                continue
+            try:
+                future.set_result(fn(*args, **kwargs))
+            except BaseException as e:  # noqa: BLE001 - handed to the GUI side
+                future.set_exception(e)
+
+
+# Back-tests run here, one at a time, so a long log (whole-log fits, the
+# Fourier and periodogram methods: seconds) never holds up the window.
+_BT_POOL = _Worker()
 from chart_widget import (
     ActogramCanvas, ChartConfig, ChartOverlay, build_rows, tau_first_row_start, to_display_log,
     effective_row_height_px, compute_visible_rows,
@@ -284,31 +316,84 @@ class ChartTab(QWidget):
                 since = history[-1].start - timedelta(days=int(s.trend_fit_days))
                 history = [p for p in history if p.start >= since]
             self._bt_trend = A.project(history, method, limits, **opts)
-        bt_text, tip = self._backtest(a, method, limits, opts)
-        if trend is not None:
-            text += bt_text
-        self.trend_label.setToolTip(tip)
+        self._start_backtests(a, method, limits, opts)
         self._trend_cache_key, self._trend_cache = key, (trend, text)
         return trend, text
 
-    def _backtest(self, a, method, limits, opts) -> tuple[str, str]:
-        """The back-test line for `method` and the tooltip comparing every
-        method. Always over the log's last onsets with the Fit to the last
-        days window (not the selection), so selecting doesn't redo it."""
+    def _start_backtests(self, a, method, limits, opts):
+        """Starts the back-test of every method (current one first) in the
+        background, unless already done or running for these inputs.
+        Always over the log's last onsets with the Fit to the last days
+        window (not the selection), so selecting doesn't redo it. Results
+        come in through _collect_backtests."""
         s = self.window.settings
         tests = int(s.backtest_onsets)
         fit_days = int(s.trend_fit_days)
-        key = (id(a), tests, fit_days, limits, tuple(sorted(
-            (k, v if not isinstance(v, list) else len(v)) for k, v in opts.items())))
-        if key != getattr(self, "_bt_key", None):
-            results = {}
-            if tests > 0 and len(a.main_sleeps) > 5:
-                for m in A.PROJECTION_METHODS:
-                    results[m] = A.backtest(a.main_sleeps, m, fit_days, limits, tests, **opts)
-            self._bt_key, self._bt_results = key, results
-        results = self._bt_results
+        key = (self.window.log_revision, id(self.window.log), tests, fit_days, limits,
+               tuple(sorted((k, v if not isinstance(v, list) else len(v))
+                            for k, v in opts.items())))
+        if key == getattr(self, "_bt_key", None):
+            return
+        for future in getattr(self, "_bt_futures", {}).values():
+            future.cancel()  # not started yet: dropped; running: its result is ignored
+        self._bt_key, self._bt_results, self._bt_futures = key, {}, {}
+        if tests > 0 and len(a.main_sleeps) > 5:
+            mains = list(a.main_sleeps)
+            jobs = dict(opts)
+            for k in ("naps", "brief"):
+                if jobs.get(k) is not None:
+                    jobs[k] = list(jobs[k])
+            order = [method] + [m for m in A.PROJECTION_METHODS if m != method]
+            self._bt_futures = {m: _BT_POOL.submit(A.backtest, mains, m, fit_days, limits,
+                                                   tests, **jobs) for m in order}
+            if not hasattr(self, "_bt_timer"):
+                self._bt_timer = QTimer(self)
+                self._bt_timer.setInterval(100)
+                self._bt_timer.timeout.connect(self._collect_backtests)
+            self._bt_timer.start()
+
+    def _collect_backtests(self):
+        """Takes in finished back-tests and updates the side panel text."""
+        futures = self._bt_futures
+        for m, future in list(futures.items()):
+            if future.done():
+                del futures[m]
+                if not future.cancelled():
+                    try:
+                        self._bt_results[m] = future.result()
+                    except Exception:  # noqa: BLE001 - a failed back-test just shows nothing
+                        self._bt_results[m] = None
+        if not futures:
+            self._bt_timer.stop()
+        self._show_trend_text(*getattr(self, "_shown_trend", (None, "")))
+
+    def _show_trend_text(self, trend, text: str):
+        """The side panel's trend line text: the fit (trend()) plus the
+        current method's back-test, and the tooltip comparing all methods."""
+        self._shown_trend = (trend, text)
+        bt_text, tip = self._backtest_text(str(self.window.settings.projection_method))
+        if trend is not None:
+            text += bt_text
+        if text != self.trend_label.text():
+            self.trend_label.setText(text)
+            self._fit_trend_label()
+        self.trend_label.setToolTip(tip)
+
+    def _backtest_text(self, method: str) -> tuple[str, str]:
+        """The back-test sentence for `method` and the tooltip comparing every
+        method (those still being worked out say so)."""
+        s = self.window.settings
+        tests = int(s.backtest_onsets)
+        fit_days = int(s.trend_fit_days)
+        results = getattr(self, "_bt_results", {})
+        pending = getattr(self, "_bt_futures", {})
         rows, text = [], ""
         for m, name in A.PROJECTION_METHODS.items():
+            if m in pending:
+                rows.append(f"{name}: working it out...")
+                if m == method:
+                    text = " Back-test: working it out..."
+                continue
             bt = results.get(m)
             if bt is None:
                 continue
@@ -331,9 +416,7 @@ class ChartTab(QWidget):
         """What to draw over the chart, and how far the rows must go on."""
         s = self.window.settings
         trend, text = self.trend()
-        if text != self.trend_label.text():
-            self.trend_label.setText(text)
-            self._fit_trend_label()
+        self._show_trend_text(trend, text)
         bt_trend = getattr(self, "_bt_trend", None) if s.chart_backtest_line else None
         if trend is None and bt_trend is None and not s.chart_moon:
             return None, None
