@@ -12,7 +12,7 @@ Layout, matching the original Processing app:
     that day; the crosshair label still shows the real time.
   - Each row: black/dark bars = asleep, grey/light bars = awake, red-ish =
     unlogged gap at the very start/end of the whole log.
-  - DST cues, in the *local* zone (the Sleep logged zone; the axis itself is
+  - DST cues, in the *local* zone (the Records zone; the axis itself is
     the Display zone, by default a fixed UTC+1 with no DST, so blocks keep
     their true length): a faint tint over the parts of rows where local
     time is summer time, and at each change a dashed marker with "+1h" /
@@ -585,7 +585,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
     def _crosshair_label(self, t: datetime) -> str:
         """The hovered time with its UTC offset: the chart axis time, or with
-        show_local_time the local (Sleep logged zone) clock time, DST
+        show_local_time the local (Records zone) clock time, DST
         included."""
         disp, local = self._display_tz, self._local_tz
         if disp is None:

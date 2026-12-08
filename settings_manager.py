@@ -172,7 +172,7 @@ class AppSettings:
     # counting as awake). Applied before the nap check.
     merge_wakes: bool = True
     merge_max_minutes: int = 30
-    # Crosshair label (global): show the local (Sleep logged zone) clock
+    # Crosshair label (global): show the local (Records zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False
     # Plots: onset-to-onset spans outside this range (hours) are gaps in the

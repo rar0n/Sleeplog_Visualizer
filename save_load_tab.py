@@ -22,7 +22,10 @@ from PySide6.QtWidgets import (
 
 from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
 from settings_page import flow, group_block, italic_note
-from sleepmeter_import import import_sleepmeter, SleepmeterImportError
+from sleepmeter_import import (
+    SleepmeterImportError, count_mismatches, describe_offsets, import_sleepmeter, suggest_timezone,
+)
+from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
     from main_window import MainWindow
@@ -232,6 +235,60 @@ class SaveLoadTab(QWidget):
             self.log_message(f"Could not read {path}: {e}")
             return None, None
 
+    @staticmethod
+    def _tz_text(tz: TimezoneSettings) -> str:
+        """A time zone in words, as the Settings tab shows it."""
+        if tz.mode == TZMode.IANA:
+            return f"{tz.iana_name} (automatic DST)"
+        sign = "+" if tz.manual_utc_offset_hours >= 0 else ""
+        dst = ", EU DST rule" if tz.manual_dst_rule == DSTRule.EU else ", no DST"
+        return f"UTC{sign}{tz.manual_utc_offset_hours} (manual{dst})"
+
+    def _offer_file_timezone(self, samples, name: str):
+        """Sleepmeter FE stores the UTC offset with every time. If the Sleep
+        logged timezone (Settings) disagrees with any of them, offer a zone
+        that fits the whole file. Accepting changes the setting live, like
+        an edit on the Settings tab: it is kept after Save Settings."""
+        if not samples:
+            return
+        current = self.window.settings.recording_tz()
+        wrong = count_mismatches(current, samples)
+        offsets = describe_offsets(samples)
+        if not wrong:
+            self.log_message(f"Time zone: the file's offsets ({offsets}) match the Records "
+                             f"time zone, {self._tz_text(current)}.")
+            return
+        suggested = suggest_timezone(samples, current)
+        intro = (f"{name} was recorded at {offsets}. The Records (the sleep logs) time zone in Settings, "
+                 f"{self._tz_text(current)}, disagrees with {wrong} of its {len(samples)} times.")
+        if suggested is None:
+            self.log_message(f"Time zone: {intro} No single time zone fits the whole file "
+                             f"(travel?), so the setting is left as it is.")
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
+        box.setWindowTitle("Time zone in the file")
+        box.setText(intro)
+        box.setInformativeText(
+            f"Use {self._tz_text(suggested)}, which fits every time in the file?\n\n"
+            "It is the time zone the whole log is read in, for DST-correct durations. "
+            "The change is kept after Save Settings on the Settings tab.")
+        use = box.addButton("Use the file's time zone", QMessageBox.AcceptRole)
+        keep = box.addButton("Keep Settings", QMessageBox.RejectRole)
+        box.setDefaultButton(use)
+        box.exec()
+        if box.clickedButton() is not use:
+            self.log_message(f"Time zone: kept {self._tz_text(current)} (the file disagrees for "
+                             f"{wrong} of {len(samples)} times).")
+            return
+        settings_tab = self.window.settings_tab
+        self.window.settings.set_recording_tz(suggested)
+        self.window.apply_time_zones()
+        settings_tab.sync_from_settings()
+        settings_tab._changed()
+        self.log_message(f"Time zone: Records time zone set to {self._tz_text(suggested)}. "
+                         f"Save Settings to keep it.")
+
     # ---------- actions ----------
 
     def on_load(self):
@@ -308,7 +365,8 @@ class SaveLoadTab(QWidget):
         self.window.settings.last_log_path = path
         self.window.settings.save_quiet(("last_log_path",))
         self.update_current_file()
-        self.log_message(f"Saved {self.window.log.entry_count} entries to {path}")
+        added = f" (added {Path(path).suffix})" if path != typed else ""
+        self.log_message(f"Saved {self.window.log.entry_count} entries to {path}{added}")
 
     def on_import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import & append sleep log", self._start_dir(), LOG_FILE_FILTER)
@@ -350,6 +408,7 @@ class SaveLoadTab(QWidget):
 
         if not res.cycle_count:
             return
+        self._offer_file_timezone(res.tz_samples, name)
         if not self.window.log.entry_count:
             res.log.source_path = self.window.log.source_path
             self._set_new_log(res.log)

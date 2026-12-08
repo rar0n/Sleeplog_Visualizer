@@ -386,3 +386,24 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Day length shown = period of the biggest wave within the day limits. The side panel lists the first periods.
 - Speed: 14-day fits are instant; a whole 6-year log is about 0.4 s per fit at 6 epicycles, so its back-test (14 fits) takes some seconds after a settings change (cached after that).
 - Back-test on Ragnar's 3-week excerpt: about 2:15-2:30 average error (periodogram peak 1:41, linear 3:22). More epicycles fit the past closer but are not automatically better forward.
+## 2026.12.07.1: names, Save extension, Sleepmeter time zone
+
+- The **Data** tab is now called **Sleep table**.
+- Settings: the **Recording** time zone is now called **Records (the sleep logs)**
+  (the settings file key is still `recording_tz`, so saved settings keep working).
+- **Sleepmeter FE import and time zones**: the file stores a UTC offset with every
+  time ("2024-01-31 07:15+01:00"). The import now checks those offsets against the
+  Records time zone. If they all match, Messages just says so. If not, it offers a
+  zone that fits every time in the file: a manual offset first (one offset: fixed;
+  two offsets one hour apart: the lower one with the EU DST rule), otherwise a named
+  zone, preferring the current zone's region. "Use the file's time zone" changes the
+  setting live, like an edit on the Settings tab (Save Settings keeps it). If no single
+  zone fits (a log with travel), nothing is offered and Messages says so. The ±2 h
+  around a DST change count either way, since the repeated hour can't be told apart.
+- **Save...** adding the extension: the fix from 2026.12.05.1 is on `main` and works
+  (tested headless). Messages now says "(added .json)" when it added one, so it's
+  visible.
+
+## Merged into main (2026.12.08.21)
+- Branch claude/project-thread-fqljxj (PR 2: Sleep table tab name, Records time zone name, Sleepmeter FE time zone offer; section "2026.12.07.1: names, Save extension, Sleepmeter time zone" above) merged into this branch, then everything (PR 3 colors, analysis phases 1-7, projections, multi-select, chart speed-up, Fourier) fast-forwarded into main on Ragnar's request.
+- The tab is **Sleep table** again (it was still "Data" on the analysis branches); comments and tooltips that said "Sleep logged zone" now say "Records" time zone, matching the Settings name.

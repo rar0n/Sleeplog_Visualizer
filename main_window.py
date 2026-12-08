@@ -1,6 +1,6 @@
 """
 MainWindow: holds the app state (settings, time zones, the SleepLog) and the
-tabs: Chart | Analysis | Data | Save / Load | Settings. The apply_* methods
+tabs: Chart | Plots | Sleep table | Save / Load | Settings. The apply_* methods
 are what a settings change calls to take effect at once (see
 settings_tab.py). analysis() gives the cached analysis.LogAnalysis of the
 log; on_log_changed() (every edit, load or import) invalidates it.
@@ -65,7 +65,7 @@ class MainWindow(QMainWindow):
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
         tabs.addTab(self.analysis_tab, "Plots")
-        tabs.addTab(self.data_tab, "Data")
+        tabs.addTab(self.data_tab, "Sleep table")
         tabs.addTab(self.save_load_tab, "Save / Load")
         tabs.addTab(self.settings_tab, "Settings")
         self.tabs = tabs

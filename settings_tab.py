@@ -5,7 +5,7 @@ room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left), Positions.
-  Time Zones:      Recording | Display (fixed order).
+  Time Zones:      Records (the sleep logs) | Display (fixed order).
   GUI:             Colors (GUI color table), Disabled controls.
   Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
                    (Non-24) chart, Colors (chart color table).
@@ -83,7 +83,7 @@ def _boxed_grid() -> tuple[QHBoxLayout, QGridLayout]:
 
 
 class TimezoneBlock(QGroupBox):
-    """The controls of one time zone (Recording or Display). Emits
+    """The controls of one time zone (Records or Display). Emits
     `changed` on every user edit; get_settings()/set_settings() read and
     write a TimezoneSettings."""
 
@@ -233,8 +233,9 @@ class SettingsTab(QWidget):
         # ---- Time Zones ----
         self.recording_block = TimezoneBlock(
             window.recording_tz,
-            "The zone you were in when the log entries were written. Used to read the log "
-            "and to get durations right across DST changes.",
+            "The zone you were in when the sleep was logged (the clock the log's times are "
+            "in). Used to read the log and to get durations right across DST changes. "
+            "A Sleepmeter FE import offers the zone found in its file.",
             "log entries")
         self.display_block = TimezoneBlock(
             window.display_tz,
@@ -244,7 +245,7 @@ class SettingsTab(QWidget):
             "instead, but blocks across a change are drawn an hour too long or short.",
             "chart and table")
         tz_frame, _ = frame_with_flow(
-            grid.block("Recording", self.recording_block, "half"),
+            grid.block("Records (the sleep logs)", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
@@ -344,8 +345,8 @@ class SettingsTab(QWidget):
         self.crosshair_local_check = QCheckBox("Crosshair label: local clock time")
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.setToolTip(
-            "On: the label shows the hovered moment as the local clock read it (the Sleep "
-            "logged zone, summer time included), so in summer it is an hour off the chart's "
+            "On: the label shows the hovered moment as the local clock read it (the Records "
+            "time zone, summer time included), so in summer it is an hour off the chart's "
             "hour axis. Off: it shows the chart's own clock, matching the axis. Shared by "
             "all themes.")
         self.crosshair_local_check.toggled.connect(self._on_crosshair_local)
@@ -372,8 +373,8 @@ class SettingsTab(QWidget):
                         "+1h / \u22121h markers where local time changes.")
         self._look_spin(
             dst_layout, "dst_tint_opacity_pct", "DST tint opacity", 0, 100, "%",
-            "How strong the tint is over the parts of the chart where local time (the Sleep "
-            "logged zone) is summer time (0% = no tint). Per theme.",
+            "How strong the tint is over the parts of the chart where local time (the Records "
+            "time zone) is summer time (0% = no tint). Per theme.",
             self._on_selection_opacity)
         dst_layout.addWidget(italic_note(
             "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "

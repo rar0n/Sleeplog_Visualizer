@@ -8,14 +8,14 @@ constants.py           -    28 - app name/version/window title, Settings page ti
 chart_tab.py           -   731 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   142 - Statistics block of the Chart tab's side panel (All | Selection columns)
 analysis.py            -  1089 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
-analysis_tab.py        -  1751 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
+analysis_tab.py        -  1751 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -   937 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
-data_tab.py            -   183 - Data tab: editable table with Add Row / Delete Selected Row, selection and its right-click menu
-table_model.py         -   288 - Qt table model and delegates (date picker, multi-line notes) for the Data tab
-save_load_tab.py       -   362 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
+data_tab.py            -   183 - Sleep table tab: editable table with Add Row / Delete Selected Row, selection and its right-click menu
+table_model.py         -   288 - Qt table model and delegates (date picker, multi-line notes) for the Sleep table tab
+save_load_tab.py       -   421 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
 data_model.py          -   385 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
-sleepmeter_import.py   -   217 - Sleepmeter FE (Android) .csv export parser
-settings_tab.py        -  1440 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
+sleepmeter_import.py   -   316 - Sleepmeter FE (Android) .csv export parser, offers the file's time zone
+settings_tab.py        -  1441 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
 color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
 settings_page.py       -   161 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes
 settings_manager.py    -   424 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
