@@ -133,7 +133,7 @@ BUILTIN_LOOK = {
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
-              "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction",
+              "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends")
 
 
@@ -217,6 +217,7 @@ class AppSettings:
     tau_hours: float = 0.0
     # Working state: the Chart tab's Trend line / Prediction checkboxes.
     chart_trend_line: bool = False
+    chart_backtest_line: bool = False
     chart_prediction: bool = False
     chart_moon: bool = False
     # Working state: the Plots tab's "Plot legends" checkbox.

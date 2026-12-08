@@ -366,3 +366,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Ragnar noticed selecting was much slower with the trend line / prediction on. Cause: each new selection refitted the trend (fit to selection) and re-ran the back-test of all four methods over the whole log (up to ~4 s on a 6-year log with the periodogram method).
 - The back-test no longer depends on the selection: always the log's last onsets with the Fit to the last window, cached per log/options (ChartTab._backtest), all methods at once, so switching method is free too.
 - The chart redraw for the refitted trend is deferred one event-loop pass (ChartTab._schedule_refresh, coalesced), so the selection and stats show first. Selecting on the 6-year test log: about 0.2 s more than with the overlays off (was 0.5-3.7 s). The remaining chart redraw cost is for the chart drawing optimization step.
+
+## Back-test line (2026.12.08.18)
+- **Chart side panel → Overlays → Back-test line** (quiet key chart_backtest_line): the projection as it stood before the last Back-test onsets, fitted with the current method to the sleeps before them (Fit to the last window ending at the last sleep before them), drawn from its fit through the back-tested onsets and on to the prediction's end (or one day past the log). Same style/width as the trend line; color **Back-test line** (chart.backtest_line, swatch in Settings → Chart → Trend line and prediction).
+- Back-test numbers: the side panel text = the current method; its tooltip = all four.

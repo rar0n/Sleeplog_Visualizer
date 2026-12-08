@@ -289,6 +289,7 @@ class ChartOverlay:
     line_style: str = "dashed"
     prediction_opacity: float = 0.5
     moons: list[tuple[datetime, str]] = field(default_factory=list)  # (display time, phase name)
+    backtest_onsets: list[datetime] = field(default_factory=list)  # the back-test line
 
 
 def moon_marker_path(elongation_deg: float) -> MplPath:
@@ -750,11 +751,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 if bars:
                     self.ax.broken_barh(bars, (y - bar_half_height, 2 * bar_half_height),
                                         facecolors=color, edgecolors="none", zorder=2)
-        segs = trend_segments(ov.onsets, [rs for rs, _ in rows], day, total_hours)
-        if segs:
-            self.ax.add_collection(LineCollection(
-                segs, colors=c["trend_line"], linewidths=ov.line_width,
-                linestyles=ov.line_style, zorder=5), autolim=False)
+        for onsets, key in ((ov.backtest_onsets, "backtest_line"), (ov.onsets, "trend_line")):
+            segs = trend_segments(onsets, [rs for rs, _ in rows], day, total_hours)
+            if segs:
+                self.ax.add_collection(LineCollection(
+                    segs, colors=c[key], linewidths=ov.line_width,
+                    linestyles=ov.line_style, zorder=5), autolim=False)
 
     def render(self, display_log, display_tz: TimezoneSettings,
                config: ChartConfig, row_offset: int, row_count: int, row_height_px: int,

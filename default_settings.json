@@ -104,6 +104,7 @@
   "tau_mode": false,
   "tau_hours": 0.0,
   "chart_trend_line": false,
+  "chart_backtest_line": false,
   "chart_prediction": false,
   "chart_moon": false,
   "plot_legends": true,

@@ -157,6 +157,15 @@ class ChartTab(QWidget):
             "→ Chart → Trend line and prediction.")
         self.predict_check.setChecked(bool(s.chart_prediction))
         self.predict_check.toggled.connect(self._on_trend_toggles)
+        self.backtest_check = QCheckBox("Back-test line")
+        self.backtest_check.setToolTip(
+            "The projection as it stood before the back-tested onsets (the last Back-test "
+            "onsets, Settings \u2192 Chart \u2192 Trend line and prediction): fitted to the "
+            "sleeps before them with the current method, drawn on through them and to the "
+            "end of the prediction, so you can see how far the real onsets strayed from it. "
+            "Color: Back-test line.")
+        self.backtest_check.setChecked(bool(s.chart_backtest_line))
+        self.backtest_check.toggled.connect(self._on_trend_toggles)
         self.moon_check = QCheckBox("Moon phases")
         self.moon_check.setToolTip(
             "Moon markers at their times on the chart: new moon (\u25cb), full moon (\u25cf), "
@@ -170,6 +179,7 @@ class ChartTab(QWidget):
         row.addWidget(self.predict_check)
         row.addStretch(1)
         box.addLayout(row)
+        box.addWidget(self.backtest_check)
         box.addWidget(self.moon_check)
         self.proj_combo = QComboBox()
         for value, label in A.PROJECTION_METHODS.items():
@@ -197,7 +207,9 @@ class ChartTab(QWidget):
         s.chart_trend_line = self.trend_check.isChecked()
         s.chart_prediction = self.predict_check.isChecked()
         s.chart_moon = self.moon_check.isChecked()
-        s.save_quiet(("chart_trend_line", "chart_prediction", "chart_moon"))
+        s.chart_backtest_line = self.backtest_check.isChecked()
+        s.save_quiet(("chart_trend_line", "chart_prediction", "chart_moon",
+                      "chart_backtest_line"))
         top = self.top_row_start()
         self.refresh()
         self.scroll_to_row_start(top)
@@ -206,7 +218,8 @@ class ChartTab(QWidget):
         """The onset trend line (None if off or not enough sleeps) and a
         line saying what it was fitted to."""
         w, s = self.window, self.window.settings
-        if not (s.chart_trend_line or s.chart_prediction) or not w.log.timestamps:
+        if (not (s.chart_trend_line or s.chart_prediction or s.chart_backtest_line)
+                or not w.log.timestamps):
             return None, ""
         chart_sel = self.canvas.selection
         use_sel = bool(s.trend_fit_selection) and chart_sel is not None
@@ -216,7 +229,7 @@ class ChartTab(QWidget):
                int(s.n24_min_hours), int(s.n24_max_hours),
                str(s.projection_method), int(s.projection_half_life_days),
                bool(s.projection_use_naps), bool(s.projection_use_brief),
-               int(s.backtest_onsets), int(s.periodogram_min_hours),
+               int(s.backtest_onsets), bool(s.chart_backtest_line), int(s.periodogram_min_hours),
                int(s.periodogram_max_hours),
                chart_sel if use_sel else None)
         if key == self._trend_cache_key:
@@ -255,6 +268,17 @@ class ChartTab(QWidget):
                 nxt = next((t for t in (trend.onset(k) for k in range(0, 400)) if t > last), None)
                 if nxt is not None:
                     text += f" Next onset ≈ {nxt:%Y.%m.%d %H:%M}."
+        self._bt_trend = None
+        tests = int(s.backtest_onsets)
+        if s.chart_backtest_line and tests > 0 and len(a.main_sleeps) > tests:
+            # The projection before the back-tested onsets, with the fit window
+            # ending at the last sleep before them.
+            j0 = len(a.main_sleeps) - tests
+            history = a.main_sleeps[:j0]
+            if int(s.trend_fit_days) > 0:
+                since = history[-1].start - timedelta(days=int(s.trend_fit_days))
+                history = [p for p in history if p.start >= since]
+            self._bt_trend = A.project(history, method, limits, **opts)
         bt_text, tip = self._backtest(a, method, limits, opts)
         if trend is not None:
             text += bt_text
@@ -305,7 +329,8 @@ class ChartTab(QWidget):
         if text != self.trend_label.text():
             self.trend_label.setText(text)
             self._fit_trend_label()
-        if trend is None and not s.chart_moon:
+        bt_trend = getattr(self, "_bt_trend", None) if s.chart_backtest_line else None
+        if trend is None and bt_trend is None and not s.chart_moon:
             return None, None
         last = self._cached_display_log().timestamps[-1]
         end = last
@@ -327,11 +352,13 @@ class ChartTab(QWidget):
                 k += 1
         if trend is not None and s.chart_trend_line:
             onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours))
+        bt_onsets = (bt_trend.onsets_until(end + timedelta(hours=bt_trend.tau_hours))
+                     if bt_trend is not None else [])
         moons = self._moon_markers(end) if s.chart_moon else []
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
-            int(s.look_value("prediction_opacity_pct")) / 100.0, moons)
+            int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets)
         return overlay, (end if predictions else None)
 
     def _fit_trend_label(self):

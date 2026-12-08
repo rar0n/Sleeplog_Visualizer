@@ -517,6 +517,10 @@ class SettingsTab(QWidget):
             self._swatch("chart.trend_line", "Trend line", "Color of the chart's trend line."),
             self._look_combo("trend_line_style", LINE_STYLES, style_tip, self._on_trend_look),
             trend_width, _short_slider(trend_width), fill=True)
+        self._color_row(trend_layout, "Back-test line", [(None, "chart.backtest_line")],
+                        "The back-test line (Chart tab side panel): the projection as it "
+                        "stood before the back-tested onsets; same style and thickness as "
+                        "the trend line.")
         self._color_row(trend_layout, "Prediction color", [(None, "chart.prediction")],
                         "Predicted sleep blocks past the log's end (translucency: Prediction "
                         "opacity).")
