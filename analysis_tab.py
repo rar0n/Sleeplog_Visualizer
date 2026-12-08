@@ -96,8 +96,9 @@ HIST_MOON = "Moon phase histogram"
 PERIODOGRAM = "Periodogram"
 CIRCADIAN = "Circadian (hours since waking)"
 TWO_PROCESS = "Two-process model"
+NAP_COMP = "Nap compensation"
 PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS]
+         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP]
 HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
@@ -106,7 +107,7 @@ TIMELINE_PLOTS = {SCATTER_DATES, TWO_PROCESS}
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
-          CIRCADIAN: "awake", TWO_PROCESS: "date"}
+          CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
               "n24": "Non-24 day length", "moon": "Moon"}
@@ -120,6 +121,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
+    if plot == NAP_COMP and kind != "nap":
+        return False  # naps per cycle against the main sleep
     if plot in (PERIODOGRAM, TWO_PROCESS) and kind in ("wake", "n24", "moon"):
         return False  # one asleep/awake series: wake is its mirror image
     if plot == CIRCADIAN and kind not in ("sleep", "nap"):
@@ -246,6 +249,53 @@ def _since_waking(result: A.LogAnalysis, kind: str, start, end, max_hours: float
     return layer
 
 
+def _nap_compensation(result: A.LogAnalysis, start, end,
+                      limits: tuple[float, float]) -> Layer:
+    """Per cycle (main sleep onset to the next; spans outside the Non-24
+    day limits are gaps): x = the main sleep's length, y = the naps in the
+    cycle, minutes in all. The period behind a point = the cycle."""
+    layer = Layer("nap")
+    starts = sorted(p.start for p in result.naps)
+    by_start = {p.start: p for p in result.naps}
+    mains = {p.start: p for p in result.main_sleeps}
+    for day in n24_periods(result, start, end, limits):
+        main = mains.get(day.start)
+        if main is None:
+            continue
+        i, j = bisect_left(starts, day.start), bisect_left(starts, day.end)
+        layer.xs.append(main.hours)
+        layer.ys.append(sum(by_start[t].hours for t in starts[i:j]) * 60.0)
+        layer.periods.append(day)
+    return layer
+
+
+def nap_fit(xs, ys, bin_hours: float = 0.5):
+    """Nap compensation: (bin centers, mean nap minutes, counts) per bin of
+    main sleep length, and the exponential y = a exp(-b x) fitted to the
+    bins with naps (log-linear, weighted by count) as (a, b), or None; and
+    the slope (minutes of naps per hour less main sleep) of the straight
+    line over 4-8 h, or None."""
+    x, y = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
+    if len(x) == 0:
+        return None
+    edges = np.arange(0.0, math.ceil(x.max() / bin_hours) * bin_hours + bin_hours, bin_hours)
+    counts = np.histogram(x, bins=edges)[0]
+    sums = np.histogram(x, bins=edges, weights=y)[0]
+    ok = counts > 0
+    centers = ((edges[:-1] + edges[1:]) / 2.0)[ok]
+    means, counts = sums[ok] / counts[ok], counts[ok]
+    expo = None
+    pos = means > 0
+    if pos.sum() >= 3:
+        b, ln_a = np.polyfit(centers[pos], np.log(means[pos]), 1, w=np.sqrt(counts[pos]))
+        expo = (float(math.exp(ln_a)), float(-b))
+    slope = None
+    mid = (x >= 4.0) & (x <= 8.0)
+    if mid.sum() >= 5 and np.ptp(x[mid]) > 0:
+        slope = float(-np.polyfit(x[mid], y[mid], 1)[0])
+    return centers, means, counts, expo, slope
+
+
 def circadian_lines(xs: list[float], ys: list[float], top: float, bin_hours: float = 1.0):
     """Per bin of hours awake (0..top): (centers, share of the starts in %,
     mean length or nan where fewer than 2)."""
@@ -360,8 +410,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
     kinds = [k for k in kinds if k != "moon"
              and kind_fits(k, plot, result.ignore_naps, result.merge_wakes)]
     if not kinds:
-        if plot == HIST_COUNT:
-            return [Layer("nap")]  # neither is ignored: nothing to count
+        if plot in (HIST_COUNT, NAP_COMP):
+            return [Layer("nap")]  # nothing ignored: no naps to count
         kinds = ["sleep"]
     if plot == PERIODOGRAM:
         return [periodogram_layer(kinds, result, start, end,
@@ -384,6 +434,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             layers.append(_clock_vs_duration(result, kind, plot == SCATTER_ASLEEP, start, end))
         elif plot == CIRCADIAN:
             layers.append(_since_waking(result, kind, start, end, n24_limits[1]))
+        elif plot == NAP_COMP:
+            layers.append(_nap_compensation(result, start, end, n24_limits))
         else:
             if kind == "n24":
                 periods = n24_periods(result, start, end, n24_limits)
@@ -672,6 +724,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         title = _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt)
     elif plot == TWO_PROCESS:
         title = _draw_two_process(ax, layers[0], c, infos, label_pt)
+    elif plot == NAP_COMP:
+        title = _draw_nap_comp(ax, layers[0], c, o, infos, label_pt)
     elif plot == PERIODOGRAM:
         layer = layers[0]
         pg = layer.pg
@@ -909,6 +963,38 @@ def _hourly_phase_line(ax, x, d, style, kind: str, flipped: bool) -> str:
            else A.fmt_hm)
     return (f" (average per hour: {what} {fmt(lengths[i])} at {centers[i] - 0.5:02.0f}h to "
             f"{fmt(lengths[j])} at {centers[j] - 0.5:02.0f}h)")
+
+
+def _draw_nap_comp(ax, layer: Layer, c: dict, o: "PlotOptions", infos: list[str],
+                   label_pt: float) -> str:
+    """Nap compensation (after SleepChart's Napping graph): per cycle, the
+    minutes of naps against the main sleep's length; per half hour of
+    sleep length the mean (dots sized by count), and the exponential fit."""
+    ax.set_xlabel("Main sleep length, hours", color=c["text"], fontsize=label_pt)
+    ax.set_ylabel("Naps in the cycle, minutes", color=c["text"], fontsize=label_pt)
+    if not layer.xs:
+        infos.append("no cycles: needs Ignore naps on (Settings → Plots → Naps)")
+        return "Nap compensation"
+    ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=c["nap"],
+               alpha=o.get("scatter_opacity_pct", 70) / 100.0 * 0.6, edgecolors="none", zorder=2)
+    fit = nap_fit(layer.xs, layer.ys)
+    with_naps = sum(1 for y in layer.ys if y > 0)
+    infos.append(f"{len(layer.xs)} cycles, {with_naps} with naps")
+    if fit is not None:
+        centers, means, counts, expo, slope = fit
+        sizes = 10 + 60 * counts / counts.max()
+        style = dict(color=c["ma_nap"], linewidth=o.get("ma_nap_width", 1.5), zorder=4)
+        ax.plot(centers, means, linestyle=":", **style)
+        ax.scatter(centers, means, s=sizes, color=c["ma_nap"], zorder=5, edgecolors="none")
+        if expo is not None and o.trend_enabled:
+            xs = np.linspace(0.0, max(layer.xs), 200)
+            ax.plot(xs, expo[0] * np.exp(-expo[1] * xs), linestyle="-", **style)
+            infos.append(f"curve: {expo[0]:.0f} min \u00d7 e^({-expo[1]:+.2f} \u00d7 hours)")
+        if slope is not None:
+            infos.append(f"4-8 h sleeps: per hour less main sleep, {slope:+.0f} min of naps")
+        infos.append("big dots: mean per half hour (size = cycles)")
+    ax.set_xlim(0, max(layer.xs) * 1.03)
+    return "Nap compensation"
 
 
 def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: float) -> str:
@@ -1247,6 +1333,8 @@ class PlotCell(QWidget):
         pad = max((hi - lo) * 0.06, 0.25)
         if self.plot == TWO_PROCESS:
             return -0.02, 1.05
+        if self.plot == NAP_COMP:
+            return 0.0, hi + pad
         if self.plot == CIRCADIAN:  # from 0, so the share-of-starts lines (scaled to it) show
             return 0.0, hi * 1.05
         if self.plot == SCATTER_PHASE:  # clock times: the whole day, or within it
