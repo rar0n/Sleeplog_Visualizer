@@ -39,13 +39,18 @@ class DataTab(QWidget):
         btn_row = QHBoxLayout()
         add_btn = QPushButton("Add Row")
         del_btn = QPushButton("Delete Selected Row")
+        verify_btn = QPushButton("Verify log...")
+        verify_btn.setToolTip("Check the log for probable mistakes: entries out of order "
+                              "(overlapping sleeps), very long sleeps or wakes (gaps), very short "
+                              "sleeps, a missing wake-up, times a DST change skips.")
+        verify_btn.clicked.connect(self.on_verify)
         clear_btn = QPushButton("Clear all")
         clear_btn.setToolTip("Delete every row of the sleep log (asks first). Nothing is written "
                              "to the log file until you save.")
         add_btn.clicked.connect(self.on_add_row)
         del_btn.clicked.connect(self.on_delete_row)
         clear_btn.clicked.connect(self.on_clear_all)
-        for b in (add_btn, del_btn):
+        for b in (add_btn, del_btn, verify_btn):
             btn_row.addWidget(b)
         btn_row.addSpacing(24)  # apart from the everyday buttons
         btn_row.addWidget(clear_btn)
@@ -163,6 +168,9 @@ class DataTab(QWidget):
     def _on_data_changed(self, *_):
         self.table.resizeRowsToContents()
         self.window.on_log_changed()
+        dlg = getattr(self, "_verify_dialog", None)
+        if dlg is not None and dlg.isVisible():
+            dlg.refresh()
 
     def reload(self):
         """Point the table at the window's current log (after load/import)."""
@@ -174,6 +182,25 @@ class DataTab(QWidget):
     def on_add_row(self):
         self.model.add_blank_row()
         self.window.on_log_changed()
+
+    def on_verify(self):
+        from verify import VerifyDialog
+        dlg = getattr(self, "_verify_dialog", None)
+        if dlg is None:
+            dlg = self._verify_dialog = VerifyDialog(self.window, self.go_to_row)
+        else:
+            dlg.refresh()
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def go_to_row(self, row: int):
+        """Select `row` (a pair) in the table, on its tab."""
+        if not 0 <= row < self.model.rowCount():
+            return
+        self.window.tabs.setCurrentWidget(self)
+        self.table.selectRow(row)
+        self.table.scrollTo(self.model.index(row, 0), QAbstractItemView.PositionAtCenter)
 
     def on_clear_all(self):
         n = self.model.rowCount()

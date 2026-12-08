@@ -134,7 +134,8 @@ BUILTIN_LOOK = {
 QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
-              "chart_moon", "plot_legends")
+              "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
+              "verify_short_sleep_minutes")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -205,6 +206,11 @@ class AppSettings:
     # an alarm sleep's length and wake-up out; the plots can leave marked
     # sleeps (and the wakes next to them) out altogether.
     fit_skip_marked: bool = True
+    # Verify log (Sleep table): list sleeps over / wakes over / sleeps under
+    # these limits (0 = that check off). Remembered by the dialog.
+    verify_long_sleep_hours: int = 22
+    verify_long_wake_hours: int = 48
+    verify_short_sleep_minutes: int = 0
     plot_skip_marked: bool = False
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
