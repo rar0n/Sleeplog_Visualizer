@@ -618,32 +618,58 @@ def _peak(periods, power) -> tuple[float | None, float | None]:
     return periods[k], power[k]
 
 
-def lomb_scargle(t, x, lo_hours: float, hi_hours: float, max_points: int = 1500):
+def lomb_scargle(t, x, step_hours: float, lo_hours: float, hi_hours: float,
+                 max_points: int = 4000):
     """Normalized Lomb-Scargle power (Horne & Baliunas) for periods lo..hi
-    hours on an even frequency grid, and its 5% false-alarm level."""
+    hours, and its 5% false-alarm level. The samples sit on a regular grid
+    (t = whole steps, some missing), so every sum the method needs is a
+    DFT: one zero-padded FFT of the series and one of the sample mask give
+    the exact power on a frequency grid 5x finer than the data's natural
+    resolution, at FFT speed (a few years of log in a fraction of a
+    second). Thinned to at most max_points, keeping each stretch's top."""
     import numpy as np
     n = len(t)
     var = float(x.var()) if n else 0.0
-    span = float(t[-1] - t[0]) if n > 1 else 0.0
-    if n < 10 or var <= 0 or span <= 0:
+    if n < 10 or var <= 0:
         return [], [], []
-    y = x - x.mean()
+    idx = np.rint((t - t[0]) / step_hours).astype(np.int64)
+    length = int(idx[-1]) + 1
+    span = length * step_hours
     f_lo, f_hi = 1.0 / hi_hours, 1.0 / lo_hours
-    # Oversample 5x the natural resolution 1/span, between 300 and max_points.
-    count = int(min(max((f_hi - f_lo) * span * 5, 300), max_points))
-    freqs = np.linspace(f_lo, f_hi, count)
-    power = np.empty(count)
-    chunk = max(1, 4_000_000 // n)
-    for a in range(0, count, chunk):
-        w = 2 * np.pi * freqs[a:a + chunk, None]
-        tau = np.arctan2(np.sin(2 * w * t).sum(1), np.cos(2 * w * t).sum(1))[:, None] / (2 * w)
-        arg = w * (t - tau)
-        c, s = np.cos(arg), np.sin(arg)
-        power[a:a + chunk] = ((c @ y) ** 2 / (c * c).sum(1) + (s @ y) ** 2 / (s * s).sum(1)) / (2 * var)
+    # Padding: 5x oversampling, and at least 300 frequencies in the band.
+    pad = max(5 * length, int(300 / ((f_hi - f_lo) * step_hours)) + 1)
+    pad = 1 << (pad - 1).bit_length()
+    y = np.zeros(pad)
+    m = np.zeros(pad)
+    y[idx] = x - x.mean()
+    m[idx] = 1.0
+    fy = np.fft.rfft(y)
+    fm = np.fft.rfft(m)
+    k_lo = max(1, int(math.ceil(f_lo * step_hours * pad)))
+    k_hi = int(f_hi * step_hours * pad)
+    if k_hi < k_lo or 2 * k_hi >= len(fm):
+        return [], [], []
+    k = np.arange(k_lo, k_hi + 1)
+    yc, ys = fy[k].real, -fy[k].imag          # sum y cos(wt), sum y sin(wt)
+    c2, s2 = fm[2 * k].real, -fm[2 * k].imag  # sum cos(2wt), sum sin(2wt)
+    r = np.hypot(c2, s2)
+    two_tau = np.arctan2(s2, c2)
+    ct, st = np.cos(two_tau / 2), np.sin(two_tau / 2)
+    yc_t = ct * yc + st * ys                  # sum y cos(w(t - tau))
+    ys_t = ct * ys - st * yc                  # sum y sin(w(t - tau))
+    cc = np.maximum((n + r) / 2.0, 1e-12)
+    ss = np.maximum((n - r) / 2.0, 1e-12)
+    power = (yc_t ** 2 / cc + ys_t ** 2 / ss) / (2 * var)
+    periods = step_hours * pad / k
+    if len(k) > max_points:  # thin out, keeping the highest of each group
+        g = int(math.ceil(len(k) / max_points))
+        cut = len(k) // g * g
+        groups = power[:cut].reshape(-1, g)
+        pick = groups.argmax(1) + np.arange(0, cut, g)
+        power, periods = power[pick], periods[pick]
     independent = max((f_hi - f_lo) * span, 1.0)
     level = -math.log(1.0 - 0.95 ** (1.0 / independent))
-    periods = (1.0 / freqs)[::-1]
-    return list(periods), list(power[::-1]), [level] * count
+    return list(periods[::-1]), list(power[::-1]), [level] * len(power)
 
 
 def chi_square(t, x, step_hours: float, lo_hours: float, hi_hours: float):
@@ -695,19 +721,18 @@ _PG_CACHE: list = []
 def _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours) -> Periodogram:
     lo_hours, hi_hours = min(lo_hours, hi_hours), max(lo_hours, hi_hours)
     if method == "chi_square":
-        step = 5.0
+        # 5-minute period steps; 10 for logs over a year (half the work).
+        span = 0.0
+        if sleeps:
+            span = (max(p.end_utc for p in sleeps)
+                    - min(p.start_utc for p in sleeps)).total_seconds() / 86400.0
+        step = 5.0 if span <= 400 else 10.0
         t, x = sleep_series(sleeps, cut, spans_utc, step, gap_hours)
         periods, power, level = chi_square(t, x, step / 60.0, lo_hours, hi_hours)
     else:
-        # Coarser samples for long logs keep it under about a second.
-        days = 0.0
-        if sleeps:
-            first = min(p.start_utc for p in sleeps)
-            last = max(p.end_utc for p in sleeps)
-            days = (last - first).total_seconds() / 86400.0
-        step = 10.0 if days <= 120 else 20.0 if days <= 400 else 30.0
+        step = 10.0
         t, x = sleep_series(sleeps, cut, spans_utc, step, gap_hours)
-        periods, power, level = lomb_scargle(t, x, lo_hours, hi_hours)
+        periods, power, level = lomb_scargle(t, x, step / 60.0, lo_hours, hi_hours)
     peak, top = _peak(periods, power)
     return Periodogram(method, periods, power, level, peak, top, len(t) * step / 60.0 / 24.0, step)
 

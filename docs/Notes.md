@@ -326,3 +326,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Gaps: from a sleep's end to the next sleep's start where onset-to-onset is over Non-24 days → Longest day; left out. A Selection data range uses only its spans.
 - **Settings → Plots → Periodogram** (shared): Method Lomb-Scargle (default; even frequency grid, 5x oversampled, 300–1500 points; samples 10/20/30 min for logs up to 120/400/longer days; level = Horne-Baliunas false-alarm 5%) or Chi-square (Sokolove-Bushell, 5-min samples and period steps, level = chi-square 95% point with P-1 dof via Wilson-Hilferty); Shortest / Longest period (16 / 36 h); Curve color (plot.periodogram).
 - analysis.periodogram keeps the last 16 results (redraws are free). No scipy: numpy only.
+
+## Faster periodogram, progress bar (2026.12.08.10)
+- Lomb-Scargle now uses FFTs: the samples sit on a regular 10-min grid (some missing), so all its sums are DFTs of the zero-padded series and its sample mask (exact, 5x oversampled; thinned to 4000 points keeping each group's top). About 0.1 s for 6 years (was several seconds with the old per-frequency sums). Chi-square uses 10-min steps for logs over 400 days.
+- **Plots tab progress bar** (bottom, "Drawing plots: n of m"): appears when a redraw (refresh, data range, plot type change) has taken over 0.25 s (analysis_tab.PROGRESS_DELAY_S), one step per plot, hidden when done. Painted with repaint() only, so no other events run mid-draw.

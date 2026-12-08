@@ -55,6 +55,7 @@ saved.
 from __future__ import annotations
 
 import math
+import time
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -72,7 +73,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton,
-    QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
+    QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 
 import analysis as A
@@ -127,6 +128,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
 N24_PLOTS = {SCATTER_DATES, HIST_DURATION, SCATTER_MOON, HIST_MOON}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
+PROGRESS_DELAY_S = 0.25  # a redraw slower than this shows the progress bar
 ZOOM_STEP = 0.8  # view size factor per wheel notch (zooming in)
 DASHES = {"solid": "-", "dashed": "--", "dotted": ":", "dashdot": "-."}
 
@@ -1469,6 +1471,13 @@ class AnalysisTab(QWidget):
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(8)
         layout.addWidget(self.grid_host, stretch=1)
+        # Shown at the bottom while a slow redraw runs (big logs, big grids):
+        # one step per plot, appearing once the redraw has taken PROGRESS_DELAY_S.
+        self.progress = QProgressBar()
+        self.progress.setFormat("Drawing plots: %v of %m")
+        self.progress.setMaximumHeight(16)
+        self.progress.hide()
+        layout.addWidget(self.progress)
         self.cells: list[PlotCell] = []
         self._rows = self._cols = 1
 
@@ -1596,6 +1605,15 @@ class AnalysisTab(QWidget):
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
             to_utc=w.display_tz.to_utc)
-        for cell in self.cells:
+        began = time.monotonic()
+        self.progress.setRange(0, len(self.cells))
+        for i, cell in enumerate(self.cells):
             cell._sync_n24_enabled()  # Naps follows Ignore naps
             cell.draw(result, start, end, range_text, options)
+            if i + 1 < len(self.cells) and time.monotonic() - began > PROGRESS_DELAY_S:
+                self.progress.setValue(i + 1)
+                if not self.progress.isVisible():
+                    self.progress.show()
+                    self.layout().activate()
+                self.progress.repaint()  # paint now, without running other events
+        self.progress.hide()

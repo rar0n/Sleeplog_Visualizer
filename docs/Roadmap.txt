@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.10 Periodogram via FFT (fast on years of log); Plots tab progress bar.
 - 2026.12.08.9  Phase 7: Periodogram plot (Lomb-Scargle / chi-square), Settings block.
 - 2026.12.08.8  Settings: opacity lines below their colors.
 - 2026.12.08.7  Short sliders on style rows (Moving average, Trend line); swatch first.
