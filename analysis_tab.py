@@ -60,13 +60,14 @@ from __future__ import annotations
 import math
 import time
 from bisect import bisect_left, bisect_right
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
+from matplotlib.collections import PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
@@ -140,7 +141,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     if kind == "n24":
         return plot in N24_PLOTS
     if kind == "nap":
-        return ignore_naps
+        return ignore_naps or plot == NAP_COMP  # it splits naps off itself
     if kind == "brief":
         return merge_wakes
     return True
@@ -263,6 +264,12 @@ def _nap_compensation(result: A.LogAnalysis, start, end,
     day limits are gaps): x = the main sleep's length, y = the naps in the
     cycle, minutes in all. The period behind a point = the cycle."""
     layer = Layer("nap")
+    if not result.ignore_naps:
+        # Naps aren't split off for the rest of the app: split them off here
+        # by the same limit (Settings -> Plots -> Naps: shorter than).
+        limit = result.nap_max_minutes / 60.0
+        result = replace(result, main_sleeps=[p for p in result.sleeps if p.hours >= limit],
+                         naps=[p for p in result.sleeps if p.hours < limit])
     starts = sorted(p.start for p in result.naps)
     by_start = {p.start: p for p in result.naps}
     mains = {p.start: p for p in result.main_sleeps}
@@ -647,9 +654,9 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                              f"median {A.fmt_hm(sp.median)}"
                              + (f", SD {A.fmt_hm(sp.sd)}" if sp.sd is not None else ""))
             if plot == HIST_DURATION and not both and sp.n:
-                for value, style in ((sp.mean, "-"), (sp.median, "--")):
-                    ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4)
-                infos[-1] += " (lines: solid mean, dashed median)"
+                for value, style, name in ((sp.mean, "-", "Mean"), (sp.median, "--", "Median")):
+                    ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4,
+                               label=f"{name} {A.fmt_hm(value)}")
         if plot == HIST_MOON:
             _moon_axis(ax)
             ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
@@ -768,25 +775,26 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_xlim(min(lo, hi), max(lo, hi))
         if layer.xs:
             if min(lo, hi) < 24.0 < max(lo, hi):
-                ax.axvline(24.0, color=c["grid"], linestyle=":", linewidth=1, zorder=1)
+                ax.axvline(24.0, color=c["grid"], linestyle=":", linewidth=1, zorder=1,
+                           label="24 h")
             ax.plot(layer.xs, pg.threshold, color=c["text"], linestyle="--", linewidth=0.8,
-                    alpha=0.8, zorder=2)
-            ax.plot(layer.xs, layer.ys, color=c["periodogram"], linewidth=1.2, zorder=3)
+                    alpha=0.8, zorder=2, label="5% significance level")
+            ax.plot(layer.xs, layer.ys, color=c["periodogram"], linewidth=1.2, zorder=3,
+                    label="Power by period")
             if pg.peak_hours is not None:
                 ax.axvline(pg.peak_hours, color=c["periodogram"], linewidth=0.8, alpha=0.6,
                            zorder=2)
                 ax.annotate(A.fmt_hms(pg.peak_hours), (pg.peak_hours, pg.peak_power),
                             xytext=(4, 2), textcoords="offset points", color=c["text"],
                             fontsize=tick_pt, zorder=5)
-            sig = ("above" if pg.significant else "below") + " the 5% level (dashed)"
+            sig = ("above" if pg.significant else "below") + " the 5% level"
             series = " + ".join(n for k, n in (("sleep", "sleeps"), ("nap", "naps"))
                                 if k in layer.parts) or "nothing"
             if "brief" in layer.parts:
                 series += ", short wakes cut out"
             infos.append(series[0].upper() + series[1:] + ": ")
             infos[-1] += (f"peak {A.fmt_hms(pg.peak_hours)} ({pg.peak_hours:.3f} h), {sig}; "
-                         f"{pg.days:.1f} days of log, {pg.step_minutes:g}-min samples; "
-                         "dotted: 24 h")
+                         f"{pg.days:.1f} days of log, {pg.step_minutes:g}-min samples")
         ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         ax.set_xlabel("Period, hours", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Qp" if pg.method == "chi_square" else "Power (normalized)",
@@ -802,7 +810,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                     ax.plot(layer.xs, moving_average(layer.xs, layer.ys, o.ma_days),
                             color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
                             linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"),
-                            zorder=4)
+                            zorder=4, label=f"{label(layer)}: {o.ma_days}-day average")
             sp = A.Spread.of(layer.ys)
             infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}")
         if any(layer.xs for layer in layers):
@@ -820,19 +828,25 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             mid = hi - (hi - lo) * 0.02 - amp
             times, lit = moons
             ax.plot(times, [mid + amp * (2.0 * f - 1.0) for f in lit], color=c["moon"],
-                    linewidth=1.2, alpha=0.9, zorder=1, label=KIND_NAMES["moon"])
+                    linewidth=1.2, alpha=0.9, zorder=1, label="Moon (crest = full, trough = new)")
             ax.set_ylim(lo, hi)
-            infos.append("moon: wave at the top, crest = full, trough = new")
-        if o.ma_enabled:
-            infos.append(f"line: {o.ma_days}-day moving average")
 
     ax.set_title(f"{title} ({range_text})", color=c["text"], fontsize=title_pt)
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
     ax.set_axisbelow(True)
-    if both and o.legends and any(layer.xs for layer in layers):
-        handles = [Patch(color=color(layer), label=label(layer)) for layer in layers]
+    # Legend: the kinds (when more than one, or with lines to explain) and
+    # every labelled line or patch (means, averages, trends, fits, levels).
+    extra = [(h, lab) for h, lab in zip(*ax.get_legend_handles_labels())
+             if not lab.startswith("_") and not isinstance(h, PathCollection)]
+    if o.legends and any(layer.xs for layer in layers) and (both or extra):
+        handles = [] if plot in (PERIODOGRAM, TWO_PROCESS, NAP_COMP) else [
+            Patch(color=color(layer), label=label(layer)) for layer in layers]
+        if plot == NAP_COMP:
+            handles = [h for h, lab in zip(*ax.get_legend_handles_labels())
+                       if isinstance(h, PathCollection)]
+        handles += [h for h, _ in extra]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
-                  loc="upper right" if plot in HISTOGRAMS else "best",
+                  loc="upper right" if plot in HISTOGRAMS else "best", framealpha=0.85,
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
@@ -869,9 +883,12 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
     if np.ptp(x) <= 0:
         return ""
     kind = layer.kind
+    name = KIND_NAMES.get(kind, kind.capitalize())
+    hourly = phase and o.phase_line == "hourly"
     style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
-                 linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4)
-    if phase and o.phase_line == "hourly":
+                 linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4,
+                 label=f"{name}: {'average per hour' if hourly else 'trend'}")
+    if hourly:
         return _hourly_phase_line(ax, x, y, style, kind, flipped)
     slope, icpt = np.polyfit(x, y, 1)
     if phase:
@@ -930,8 +947,10 @@ def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) ->
     for layer, centers, share, mean in lines:
         kind = layer.kind
         style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5), zorder=4)
-        ax.plot(centers, mean, linestyle="-", **style)
-        ax.plot(centers, share * scale, linestyle="--", **style)
+        name = label(layer)
+        ax.plot(centers, mean, linestyle="-", label=f"{name}: mean length", **style)
+        ax.plot(centers, share * scale, linestyle="--",
+                label=f"{name}: share of starts (right axis)", **style)
     sec = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda v: v * scale))
     sec.tick_params(colors=c["text"], labelcolor=c["text"], labelsize=tick_pt)
     sec.set_ylabel("Share of starts, %", color=c["text"], fontsize=label_pt)
@@ -942,7 +961,8 @@ def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) ->
         days.append((o.day_length, "--"))
     xs = np.array([0.0, top])
     for day, ls in days:
-        ax.plot(xs, day - xs, color=c["breakeven"], linewidth=1.2, linestyle=ls, zorder=3)
+        ax.plot(xs, day - xs, color=c["breakeven"], linewidth=1.2, linestyle=ls, zorder=3,
+                label=f"Awake + asleep = {A.fmt_hm(day)}")
         sleep = next(((cn, me) for l, cn, _, me in lines if l.kind == "sleep"), None)
         if sleep is not None:
             point = breakeven_point(sleep[0], sleep[1], day)
@@ -956,8 +976,6 @@ def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) ->
     ax.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=12))
     ax.set_xlabel("Hours awake before falling asleep", color=c["text"], fontsize=label_pt)
     ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
-    infos.append("solid: mean length, dashed: share of starts (right axis), green: awake + "
-                 "asleep = " + " / ".join(A.fmt_hm(d) for d, _ in days))
     return "Circadian: sleep vs. hours awake"
 
 
@@ -1006,10 +1024,11 @@ def _draw_nap_comp(ax, layer: Layer, c: dict, o: "PlotOptions", infos: list[str]
     ax.set_xlabel("Main sleep length, hours", color=c["text"], fontsize=label_pt)
     ax.set_ylabel("Naps in the cycle, minutes", color=c["text"], fontsize=label_pt)
     if not layer.xs:
-        infos.append("no cycles: needs Ignore naps on (Settings → Plots → Naps)")
+        infos.append("no cycles in this range")
         return "Nap compensation"
     ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=c["nap"],
-               alpha=o.get("scatter_opacity_pct", 70) / 100.0 * 0.6, edgecolors="none", zorder=2)
+               alpha=o.get("scatter_opacity_pct", 70) / 100.0 * 0.6, edgecolors="none", zorder=2,
+               label="Naps in one cycle")
     fit = nap_fit(layer.xs, layer.ys)
     with_naps = sum(1 for y in layer.ys if y > 0)
     infos.append(f"{len(layer.xs)} cycles, {with_naps} with naps")
@@ -1017,15 +1036,15 @@ def _draw_nap_comp(ax, layer: Layer, c: dict, o: "PlotOptions", infos: list[str]
         centers, means, counts, expo, slope = fit
         sizes = 10 + 60 * counts / counts.max()
         style = dict(color=c["ma_nap"], linewidth=o.get("ma_nap_width", 1.5), zorder=4)
-        ax.plot(centers, means, linestyle=":", **style)
+        ax.plot(centers, means, linestyle=":", marker="o", markersize=5,
+                label="Mean per half hour (dot size = cycles)", **style)
         ax.scatter(centers, means, s=sizes, color=c["ma_nap"], zorder=5, edgecolors="none")
         if expo is not None and o.trend_enabled:
             xs = np.linspace(0.0, max(layer.xs), 200)
-            ax.plot(xs, expo[0] * np.exp(-expo[1] * xs), linestyle="-", **style)
-            infos.append(f"curve: {expo[0]:.0f} min \u00d7 e^({-expo[1]:+.2f} \u00d7 hours)")
+            ax.plot(xs, expo[0] * np.exp(-expo[1] * xs), linestyle="-",
+                    label=f"Fit: {expo[0]:.0f} min \u00d7 e^({-expo[1]:+.2f} \u00d7 hours)", **style)
         if slope is not None:
             infos.append(f"4-8 h sleeps: per hour less main sleep, {slope:+.0f} min of naps")
-        infos.append("big dots: mean per half hour (size = cycles)")
     ax.set_xlim(0, max(layer.xs) * 1.03)
     return "Nap compensation"
 
@@ -1041,21 +1060,22 @@ def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: flo
         infos.append("not enough sleeps to fit the model (at least 3, plus 2 days to settle)")
         return "Two-process model"
     model, (times, s, up, low, logged, ran, k) = layer.model
-    for spans, alpha in ((logged, 0.45), (ran, 0.22)):
+    for spans, alpha, name in ((logged, 0.45, "Logged sleep"), (ran, 0.22, "Model's sleep")):
         if spans:
             x = date2num([a for a, _ in spans])
             w = date2num([b for _, b in spans]) - x
             ax.broken_barh(list(zip(x, w)), (0.0, 1.0), facecolors=c["sleep"], alpha=alpha,
-                           zorder=1)
+                           zorder=1, label=name)
     for lo, hi, ls in ((0, k + 1, "-"), (k, len(times), "--")):
         if hi - lo < 2:
             continue
+        past = ls == "-"
         ax.plot(times[lo:hi], s[lo:hi], color=c["pressure"], linewidth=1.2, linestyle=ls,
-                zorder=4)
+                zorder=4, label="Sleep pressure" if past else "Model run on (dashed)")
         ax.plot(times[lo:hi], up[lo:hi], color=c["threshold"], linewidth=1.0, linestyle=ls,
-                zorder=3)
+                zorder=3, label="Upper threshold: sleep starts" if past else "_")
         ax.plot(times[lo:hi], low[lo:hi], color=c["threshold"], linewidth=1.0, linestyle=ls,
-                alpha=0.7, zorder=3)
+                alpha=0.7, zorder=3, label="Lower threshold: sleep ends" if past else "_")
     ax.xaxis.set_major_locator(AutoDateLocator(maxticks=8))
     ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
     series = " + ".join(n for kk, n in (("sleep", "sleeps"), ("nap", "naps"))
@@ -1065,8 +1085,6 @@ def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: flo
     infos.append(f"{series[0].upper() + series[1:]}: body clock {A.fmt_hms(model.tau)}, "
                  f"amplitude {model.amp:.2f}, thresholds {model.upper:.2f} / {model.lower:.2f}, "
                  f"onsets and wake-ups about {A.fmt_hm(model.rms)} off")
-    infos.append("lines: sleep pressure and the thresholds (upper: sleep starts, lower: it "
-                 "ends); dashed: the model run on")
     return "Two-process model"
 
 

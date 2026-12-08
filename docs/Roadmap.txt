@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.31 Legends explain the plots' lines (moved from the info line); Nap compensation works without Ignore naps.
 - 2026.12.08.30 Verify log dialog in the Sleep table: overlaps, long sleeps and wakes (gaps), short sleeps, DST-skipped times, missing wake-up (SleepChart idea 8).
 - 2026.12.08.29 Marked sleeps: Sleep table Mark column (Alarm / Delayed), left out of fits (and optionally plots), hatched on the chart (SleepChart idea 7).
 - 2026.12.08.28 Chart sleep and shift column (SleepChart idea 6).
