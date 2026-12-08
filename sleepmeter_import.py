@@ -324,7 +324,6 @@ def suggest_timezone(samples: list[tuple[datetime, timedelta]],
 # Pairs of one blank-line group closer than this become one Sleepmeter
 # record with holes; further apart (a nap and the main sleep), records of
 # their own.
-EXPORT_HOLE_MAX_MINUTES = 120
 EXPORT_HEADER = ('"Wake","Sleep","Bedtime","Holes","Type","Dreams","Aid","Hindrances",'
                  '"Tags","Quality","Notes"')
 
@@ -337,37 +336,40 @@ def _sm_time(dt: datetime, tz: TimezoneSettings) -> str:
     return f"{dt.strftime(SLEEPMETER_FMT)}{sign}{h:02d}:{m:02d}"
 
 
-def sleepmeter_records(log: SleepLog) -> list[tuple[list[int], datetime, datetime]]:
-    """(pair indices, sleep time, wake time) per record, oldest first: the
-    pairs of each blank-line group (every pair alone when the log has no
-    groups), split where the wake between two pairs is over
-    EXPORT_HOLE_MAX_MINUTES. A last sleep without a wake-up is left out."""
+def sleepmeter_records(log: SleepLog, hole_max_minutes: int = 0, nap_max_minutes: int = 0
+                       ) -> list[tuple[list[int], datetime, datetime]]:
+    """(pair indices, sleep time, wake time) per record, oldest first.
+    Sleeps with a wake shorter than `hole_max_minutes` between them are one
+    record (0 = every sleep its own record, as Settings' Ignore short wakes
+    off); then records asleep less than `nap_max_minutes` are left out
+    (0 = keep all, as Ignore naps off). A last sleep without a wake-up is
+    left out."""
     ts = log.timestamps
-    pairs = len(ts) // 2
-    breaks = set(log.group_breaks)
-    grouped = bool(breaks)
     out: list[list[int]] = []
-    for p in range(pairs):
-        if out:
-            prev = out[-1][-1]
-            gap = (ts[2 * p] - ts[2 * prev + 1]).total_seconds() / 60.0
-            same_group = grouped and (2 * prev + 1) not in breaks
-            if same_group and 0 <= gap <= EXPORT_HOLE_MAX_MINUTES:
+    for p in range(len(ts) // 2):
+        if out and hole_max_minutes > 0:
+            gap = (ts[2 * p] - ts[2 * out[-1][-1] + 1]).total_seconds() / 60.0
+            if 0 <= gap < hole_max_minutes:
                 out[-1].append(p)
                 continue
         out.append([p])
+    if nap_max_minutes > 0:
+        out = [r for r in out
+               if sum((ts[2 * q + 1] - ts[2 * q]).total_seconds() for q in r) / 60.0
+               >= nap_max_minutes]
     return [(r, ts[2 * r[0]], ts[2 * r[-1] + 1]) for r in out]
 
 
 def export_sleepmeter(log: SleepLog, path: str | Path, recording_tz: TimezoneSettings,
-                      include_notes: bool = True) -> int:
+                      include_notes: bool = True, hole_max_minutes: int = 0,
+                      nap_max_minutes: int = 0) -> int:
     """Writes `log` as a Sleepmeter FE .csv (newest first, times with their
     UTC offset in the Records zone, bedtime = sleep time, the wakes inside
     a record as holes in minutes after sleep time, notes joined). Returns
     the number of records."""
     ts = log.timestamps
     lines = [EXPORT_HEADER]
-    records = sleepmeter_records(log)
+    records = sleepmeter_records(log, hole_max_minutes, nap_max_minutes)
     for pairs, sleep, wake in reversed(records):
         holes = []
         for a, b in zip(pairs, pairs[1:]):

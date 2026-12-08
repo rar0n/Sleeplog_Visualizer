@@ -1402,6 +1402,7 @@ class SettingsTab(QWidget):
         s.merge_max_minutes = int(self.merge_spin.value())
         self._sync_merge_enabled()
         self.window.apply_analysis_options()
+        self.window.save_load_tab.sync_export_options()
         self._changed()
 
     def _on_legends(self, on: bool):
@@ -1428,6 +1429,7 @@ class SettingsTab(QWidget):
         s.nap_max_minutes = int(self.nap_spin.value())
         self._sync_nap_enabled()
         self.window.apply_analysis_options()
+        self.window.save_load_tab.sync_export_options()
         self._changed()
 
     def _on_plot_grid(self, *_):
@@ -1546,6 +1548,8 @@ class SettingsTab(QWidget):
             widget.blockSignals(False)
         self._sync_merge_enabled()
         self.sync_legends()
+        if hasattr(self.window, "save_load_tab"):
+            self.window.save_load_tab.sync_export_options()
         for widget, value in ((self.fit_marked_check, bool(s.fit_skip_marked)),
                               (self.plot_marked_check, bool(s.plot_skip_marked))):
             widget.blockSignals(True)

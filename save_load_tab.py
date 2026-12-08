@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
+from custom_widgets import SliderSpinBox, align_spin_sliders, SpinSlider, spin_slider_inline
 from settings_page import flow, group_block, italic_note, subgroup_block
 from sleepmeter_import import (
     SleepmeterImportError, count_mismatches, describe_offsets, export_sleepmeter,
@@ -160,13 +161,6 @@ class SaveLoadTab(QWidget):
         txt_btn.setToolTip("Write the whole log as a Sleeplog plain-text file (no notes or "
                            "marks). The open log keeps its own file.")
         txt_btn.clicked.connect(lambda: self.export_copy(".txt"))
-        smx_btn = QPushButton("Export Sleepmeter FE (.csv)...")
-        smx_btn.setToolTip(
-            "Write the whole log as a Sleepmeter FE .csv: one record per sleep (pairs of a "
-            "blank-line group with wakes up to 2 h between them become one record with holes), "
-            "times with their UTC offset in the Records zone, bedtime = sleep time, notes "
-            "kept. Newest first, as Sleepmeter writes it.")
-        smx_btn.clicked.connect(lambda: self.export_copy(".csv"))
         rows_btn = QPushButton("Selected Sleep table rows...")
         rows_btn.setToolTip("Save the rows selected in the Sleep table as a new .json or .txt "
                             "file (also on the table's right-click menu).")
@@ -179,15 +173,16 @@ class SaveLoadTab(QWidget):
         plots_btn = QPushButton("Plots as PDF...")
         plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
         plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
-        for b in (txt_btn, smx_btn):
+        for b in (rows_btn, chart_btn, plots_btn):
             export_row.addWidget(b)
         export_row.addStretch()
         eg.addLayout(export_row)
         export_row2 = QHBoxLayout()
-        for b in (rows_btn, chart_btn, plots_btn):
-            export_row2.addWidget(b)
+        export_row2.addWidget(txt_btn)
         export_row2.addStretch()
         eg.addLayout(export_row2)
+        eg.addWidget(subgroup_block("Sleepmeter FE (Android)", self._sm_export_group(),
+                                    space_above=True))
         eg.addWidget(italic_note("Exports write new files; the open log and its file stay as "
                                  "they are."))
 
@@ -505,10 +500,101 @@ class SaveLoadTab(QWidget):
             return
         PdfExportDialog(self.window, what, self, chart_range).exec()
 
+    def _sm_export_group(self) -> QGroupBox:
+        """Export Sleepmeter FE: copies of Settings → Plots' Ignore naps and
+        Ignore short wakes (the same settings, kept in step both ways) and
+        the export button."""
+        s = self.window.settings
+        group = QGroupBox("")
+        g = QVBoxLayout(group)
+        self.smx_naps_check = QCheckBox("Ignore naps")
+        self.smx_naps_check.setToolTip(
+            "On: sleeps shorter than the limit are naps and are left out of the export (they "
+            "count as awake, as in the stats). Off: every sleep is a record. The same setting "
+            "as Settings → Plots → Ignore naps.")
+        self.smx_nap_spin = SliderSpinBox()
+        self.smx_nap_spin.setRange(5, 600)
+        self.smx_nap_spin.setSingleStep(5)
+        self.smx_nap_spin.setSuffix(" min")
+        self.smx_merge_check = QCheckBox("Ignore short wakes")
+        self.smx_merge_check.setToolTip(
+            "On: sleeps with a wake shorter than the limit between them are one Sleepmeter "
+            "record, the wakes stored as its holes. Off: every sleep is its own record, no "
+            "holes. The same setting as Settings → Plots → Ignore short wakes.")
+        self.smx_merge_spin = SliderSpinBox()
+        self.smx_merge_spin.setRange(1, 120)
+        self.smx_merge_spin.setSuffix(" min")
+        self.smx_nap_title = QLabel("Naps: shorter than")
+        self.smx_merge_title = QLabel("Short wake: shorter than")
+        for check, spin, title in ((self.smx_naps_check, self.smx_nap_spin, self.smx_nap_title),
+                                   (self.smx_merge_check, self.smx_merge_spin,
+                                    self.smx_merge_title)):
+            g.addWidget(check)
+            spin.setToolTip(check.toolTip())
+            title.setToolTip(check.toolTip())
+            line = QHBoxLayout()
+            line.addSpacing(20)  # dependent option, indented under its checkbox
+            line.addWidget(spin_slider_inline(title, spin, SpinSlider(spin, live=False),
+                                              indent=20))
+            line.addStretch(1)
+            g.addLayout(line)
+        align_spin_sliders(group)
+        self.sync_export_options()
+        self.smx_naps_check.toggled.connect(self._on_export_options)
+        self.smx_nap_spin.valueChanged.connect(self._on_export_options)
+        self.smx_merge_check.toggled.connect(self._on_export_options)
+        self.smx_merge_spin.valueChanged.connect(self._on_export_options)
+        row = QHBoxLayout()
+        btn = QPushButton("Export Sleepmeter FE (.csv)...")
+        btn.setToolTip(
+            "Write the whole log as a Sleepmeter FE .csv: one record per sleep (with the "
+            "short wakes as holes when they are ignored), times with their UTC offset in the "
+            "Records zone, bedtime = sleep time, notes kept. Newest first, as Sleepmeter "
+            "writes it.")
+        btn.clicked.connect(lambda: self.export_copy(".csv"))
+        row.addWidget(btn)
+        row.addStretch()
+        g.addLayout(row)
+        return group
+
+    def sync_export_options(self):
+        """Shows the settings' Ignore naps / Ignore short wakes values."""
+        s = self.window.settings
+        for widget, setter, value in ((self.smx_naps_check, "setChecked", bool(s.ignore_naps)),
+                                      (self.smx_nap_spin, "setValue", int(s.nap_max_minutes)),
+                                      (self.smx_merge_check, "setChecked", bool(s.merge_wakes)),
+                                      (self.smx_merge_spin, "setValue",
+                                       int(s.merge_max_minutes))):
+            widget.blockSignals(True)
+            getattr(widget, setter)(value)
+            widget.blockSignals(False)
+        for check, spin, title in ((self.smx_naps_check, self.smx_nap_spin, self.smx_nap_title),
+                                   (self.smx_merge_check, self.smx_merge_spin,
+                                    self.smx_merge_title)):
+            spin.setEnabled(check.isChecked())
+            title.setEnabled(check.isChecked())
+
+    def _on_export_options(self, *_):
+        """Drives the Settings tab's own controls, whose handlers apply the
+        change everywhere and sync back here."""
+        st = self.window.settings_tab
+        for mine, theirs, setter, getter in (
+                (self.smx_naps_check, st.ignore_naps_check, "setChecked", "isChecked"),
+                (self.smx_nap_spin, st.nap_spin, "setValue", "value"),
+                (self.smx_merge_check, st.merge_check, "setChecked", "isChecked"),
+                (self.smx_merge_spin, st.merge_spin, "setValue", "value")):
+            value = getattr(mine, getter)()
+            if getattr(theirs, getter)() != value:
+                getattr(theirs, setter)(value)
+        self.sync_export_options()
+
     def _write_sleepmeter(self, log: SleepLog, path: str):
+        s = self.window.settings
         try:
-            n = export_sleepmeter(log, path, self.window.recording_tz,
-                                  bool(self.window.settings.sm_include_notes))
+            n = export_sleepmeter(
+                log, path, self.window.recording_tz, bool(s.sm_include_notes),
+                hole_max_minutes=int(s.merge_max_minutes) if s.merge_wakes else 0,
+                nap_max_minutes=int(s.nap_max_minutes) if s.ignore_naps else 0)
         except OSError as e:
             QMessageBox.critical(self, "Export error", str(e))
             return

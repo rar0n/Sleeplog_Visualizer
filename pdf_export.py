@@ -164,8 +164,10 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
                           row_height_px=int(row_pt), local_tz=window.recording_tz)
             canvas.fig.subplots_adjust(bottom=(bottom + footer_pt) / page_h)
-            if n < per_page:  # a short last page keeps the row height, rows at the top
-                canvas.ax.set_ylim(per_page - 0.5, -0.5)
+            if n < per_page:  # a short last page keeps the row height and ends at its
+                pos = canvas.ax.get_position()  # last row, with the time axis under it
+                h = pos.height * n / per_page
+                canvas.ax.set_position([pos.x0, pos.y1 - h, pos.width, h])
             first_row, last_row = rows[off][0], rows[off + n - 1][0]
             for old in list(canvas.fig.texts):
                 old.remove()  # the last page's footer
@@ -203,7 +205,7 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     summaries = [A.summarize(result),
                  A.summarize(result, t0.replace(tzinfo=None) if t0.tzinfo else t0,
                              t1.replace(tzinfo=None) if t1.tzinfo else t1)]
-    heads = ["All", f"These pages ({t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d})"]
+    heads = ["All", f"These pages\n{t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d}"]
     if window.selection:
         summaries.append(A.summarize_blocks(result, window.selection))
         heads.append("Selection")
@@ -226,8 +228,8 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     col_x = [40.0, 200.0, 330.0, 460.0][:len(heads) + 1]
     for x, head in zip(col_x[1:], heads):
         fig.text(x / (w_in * PT), y[0] / (h_in * PT), head, fontsize=7.5, fontweight="bold",
-                 color=c["text"], va="top", ha="left", wrap=True)
-    y[0] -= 22.0
+                 color=c["text"], va="top", ha="left", linespacing=1.3)
+    y[0] -= 30.0
     for label, values in rows:
         fig.text(col_x[0] / (w_in * PT), y[0] / (h_in * PT), label, fontsize=8, color=c["text"],
                  va="top")
