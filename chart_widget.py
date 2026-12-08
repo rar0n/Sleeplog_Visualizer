@@ -66,7 +66,7 @@ from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.offsetbox import AnnotationBbox, HPacker, TextArea
 from PySide6.QtCore import Qt as _Qt
 
-from analysis import MOON_PHASE_DEG, fmt_hms, normalize_selection
+from analysis import MOON_PHASE_DEG, fmt_hm, fmt_hms, normalize_selection
 from data_model import SleepLog
 from themes import BUILTIN_THEMES, DEFAULT_THEME
 from timezone_settings import TimezoneSettings
@@ -121,10 +121,71 @@ def effective_row_height_px(base_row_height_px: int, days_per_line: int) -> int:
 BASE_FONT_PT = 8
 
 
-def chart_margins_px(font_pt: float = BASE_FONT_PT) -> tuple[float, float, float, float]:
+# Extra right margin for the per-row stats column (Settings -> Chart -> Rows).
+ROW_STATS_MARGIN_PX = 80
+
+
+def chart_margins_px(font_pt: float = BASE_FONT_PT,
+                     row_stats: bool = False) -> tuple[float, float, float, float]:
     """(left, right, top, bottom) margins in pixels for a label font size."""
     f = font_pt / BASE_FONT_PT
-    return LEFT_MARGIN_PX * f, RIGHT_MARGIN_PX, TOP_MARGIN_PX * f, BOTTOM_MARGIN_PX * f
+    right = RIGHT_MARGIN_PX + (ROW_STATS_MARGIN_PX * f if row_stats else 0)
+    return LEFT_MARGIN_PX * f, right, TOP_MARGIN_PX * f, BOTTOM_MARGIN_PX * f
+
+
+def row_stats(timestamps: list[datetime], onsets: list[datetime], row_starts: list[datetime],
+              day: timedelta, average_rows: int = 1) -> list[tuple[float | None, float | None]]:
+    """Per row, over its first day (row start + one chart day): (hours
+    asleep, all sleeps, and minutes the first main-sleep onset in it came
+    later than a whole number of chart days after the one before, or None). With
+    average_rows > 1 each is the mean over that many rows up to this one
+    (those that have a value)."""
+    starts, ends = timestamps[0::2], timestamps[1::2]
+    n = min(len(starts), len(ends))
+    starts, ends = starts[:n], ends[:n]
+    cum = [0.0]
+    for a, b in zip(starts, ends):
+        cum.append(cum[-1] + (b - a).total_seconds())
+
+    def asleep(a: datetime, b: datetime) -> float:
+        i = bisect_right(ends, a)          # first sleep ending after a
+        j = bisect_left(starts, b)         # sleeps starting before b
+        if j <= i:
+            return 0.0
+        total = cum[j] - cum[i]
+        total -= max(0.0, (a - starts[i]).total_seconds())          # clip the first
+        total -= max(0.0, (ends[j - 1] - b).total_seconds())        # and the last
+        return max(total, 0.0) / 3600.0
+
+    raw = []
+    prev = None
+    for rs in row_starts:
+        re_ = rs + day
+        logged = bool(timestamps) and rs < timestamps[-1] and re_ > timestamps[0]
+        hours = asleep(rs, re_) if logged else None
+        k = bisect_left(onsets, rs)
+        onset = onsets[k] if k < len(onsets) and onsets[k] < re_ else None
+        shift = None
+        if onset is not None and prev is not None:
+            # Against the nearest whole number of chart days (at least one):
+            # a day with no onset (a Non-24 day longer than the row) is
+            # skipped, not counted as a day's shift.
+            gap = (onset - prev).total_seconds() / 3600.0
+            days = max(1, round(gap / (day.total_seconds() / 3600.0)))
+            shift = (gap - days * day.total_seconds() / 3600.0) * 60.0
+        if onset is not None:
+            prev = onset
+        raw.append((hours, shift))
+    if average_rows <= 1:
+        return raw
+    out = []
+    for i in range(len(raw)):
+        win = raw[max(0, i - average_rows + 1): i + 1]
+        hs = [h for h, _ in win if h is not None]
+        ss = [s for _, s in win if s is not None]
+        out.append((sum(hs) / len(hs) if hs and raw[i][0] is not None else None,
+                    sum(ss) / len(ss) if ss and raw[i][1] is not None else None))
+    return out
 
 
 def compute_visible_rows(canvas_height_px: int, row_height_px: int,
@@ -387,6 +448,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Crosshair label: local clock time instead of the axis time.
         self.show_local_time = False
         self.overlay: ChartOverlay | None = None  # trend line / prediction
+        # Per-row stats column at the right (Settings -> Chart -> Rows):
+        # "off", "day" (each row's own) or "average" (mean of the last 7
+        # rows); main-sleep onsets (display time, sorted) for the shift.
+        self.row_stats_mode = "off"
+        self.main_onsets: list[datetime] = []
+        self._row_stats_cache = (None, None)
         self._wheel_callback = None
         self._resize_callback = None
         self._click_callback = None
@@ -794,6 +861,17 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     segs, colors=c[key], linewidths=ov.line_width,
                     linestyles=ov.line_style, zorder=5), autolim=False)
 
+    def _row_stats(self, display_log, all_rows, day: timedelta):
+        """row_stats for every row of the chart, kept for scrolling."""
+        ts = display_log.timestamps
+        key = (id(all_rows), len(all_rows), id(self.main_onsets), len(self.main_onsets), day,
+               self.row_stats_mode, id(ts), len(ts))
+        if self._row_stats_cache[0] != key:
+            stats = row_stats(ts, self.main_onsets, [rs for rs, _ in all_rows], day,
+                              7 if self.row_stats_mode == "average" else 1)
+            self._row_stats_cache = (key, stats)
+        return self._row_stats_cache[1]
+
     def render(self, display_log, display_tz: TimezoneSettings,
                config: ChartConfig, row_offset: int, row_count: int, row_height_px: int,
                local_tz: TimezoneSettings | None = None):
@@ -875,6 +953,15 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
         self._draw_overlay(rows, timedelta(hours=day_len), total_hours, bar_half_height,
                            row_height_px)
+        if self.row_stats_mode != "off" and rows:
+            stats = self._row_stats(display_log, all_rows, timedelta(hours=day_len))
+            for row_i in range(len(rows)):
+                hours, shift = stats[row_offset + row_i]
+                text = (fmt_hm(hours) if hours is not None else "") + (
+                    f" {shift:+.0f}" if shift is not None else "")
+                if text.strip():
+                    ax.text(total_hours * 1.006, row_i, text.strip(), ha="left", va="center",
+                            color=c["text"], fontsize=fs(7), clip_on=False)
 
         ax.set_xlim(0, total_hours)
         ticks, labels = hour_ticks(day_len, dpl, config.tick_style)
@@ -898,7 +985,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Fixed pixel margins (not tight_layout -- that's an expensive full
         # layout solve we don't want running on every scroll/resize tick).
         w_px, h_px = max(self.width(), 1), max(self.height(), 1)
-        left, right, top, bottom = chart_margins_px(self.font_pt)
+        left, right, top, bottom = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
         self.fig.subplots_adjust(
             left=min(left / w_px, 0.5),
             right=1 - right / w_px,

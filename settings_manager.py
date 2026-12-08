@@ -196,6 +196,10 @@ class AppSettings:
     # Phase shift lines: "trend" (straight least-squares) or "hourly" (the
     # average per hour of x, as in SuperMemo's SleepChart).
     phase_line: str = "trend"
+    # Chart: a column at the right of each row with its sleep total and the
+    # shift of its main-sleep onset from the row above (beyond one chart
+    # day): "off", "day" or "average" (mean of the last 7 rows).
+    chart_row_stats: str = "off"
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2

@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.28 Chart sleep and shift column (SleepChart idea 6).
 - 2026.12.08.27 Duration histogram (log scale), 1-min bins (SleepChart idea 5).
 - 2026.12.08.26 Nap compensation plot (SleepChart idea 4).
 - 2026.12.08.25 Two-process model: projection method and plot (SleepChart idea 3).

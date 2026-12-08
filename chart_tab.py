@@ -810,6 +810,13 @@ class ChartTab(QWidget):
 
         row_px = effective_row_height_px(self.window.settings.row_height_px, config.days_per_line)
         visible = compute_visible_rows(self.canvas.height(), row_px, self.canvas.font_pt)
+        mode = str(self.window.settings.chart_row_stats)
+        self.canvas.row_stats_mode = mode
+        if mode != "off":
+            a = self.window.analysis()
+            if getattr(self, "_onsets_of", None) is not a:
+                self._onsets_of = a
+                self.canvas.main_onsets = sorted(p.start for p in a.main_sleeps)
 
         max_offset = max(len(rows) - visible, 0)
         self.vscroll.setRange(0, max_offset)

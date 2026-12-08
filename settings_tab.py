@@ -322,6 +322,20 @@ class SettingsTab(QWidget):
             self._on_row_height)
         rows_layout.addWidget(italic_note(
             f"Rows get 1 px thinner for each extra day per line, down to {MIN_ROW_HEIGHT_PX} px."))
+        stats_tip = ("A column at the right of the chart, per row (its first day): hours "
+                     "asleep (all sleeps and naps) and how many minutes later than one chart "
+                     "day after the row above the main sleep began (+ = later). On the "
+                     "normalized chart that is against the Non-24 day length, so near 0 = on "
+                     "your usual rhythm. Last 7 rows: the mean of this row and the 6 above, "
+                     "like SleepChart's \"6.8+65 min\". Shared by all themes.")
+        self.row_stats_combo = QComboBox()
+        for value, text in (("off", "Off"), ("day", "Each row"), ("average", "Last 7 rows")):
+            self.row_stats_combo.addItem(text, value)
+        self.row_stats_combo.setCurrentIndex(
+            max(self.row_stats_combo.findData(s.chart_row_stats), 0))
+        self.row_stats_combo.setToolTip(stats_tip)
+        self.row_stats_combo.currentIndexChanged.connect(self._on_row_stats)
+        self._titled_line(rows_layout, "Sleep and shift column", stats_tip, self.row_stats_combo)
         self._look_spin(
             rows_layout, "chart_font_pt", "Label font size", 5, 24, " pt",
             "Size of the chart's date labels. The title, hour labels, DST markers and "
@@ -1282,6 +1296,11 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self._changed()
 
+    def _on_row_stats(self, *_):
+        self.window.settings.chart_row_stats = str(self.row_stats_combo.currentData())
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_phase_line(self, *_):
         self.window.settings.phase_line = str(self.phase_line_combo.currentData())
         self.window.analysis_tab.refresh()
@@ -1386,6 +1405,9 @@ class SettingsTab(QWidget):
         self.drag_tol_spin.blockSignals(True)
         self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
         self.drag_tol_spin.blockSignals(False)
+        self.row_stats_combo.blockSignals(True)
+        self.row_stats_combo.setCurrentIndex(max(self.row_stats_combo.findData(s.chart_row_stats), 0))
+        self.row_stats_combo.blockSignals(False)
         self.phase_line_combo.blockSignals(True)
         self.phase_line_combo.setCurrentIndex(max(self.phase_line_combo.findData(s.phase_line), 0))
         self.phase_line_combo.blockSignals(False)
