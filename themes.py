@@ -316,6 +316,20 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
 }
 
 
+# Colors set in their own Settings blocks (next to the controls they go
+# with) instead of in a color table; a table row whose colors are all here
+# is left out of its table.
+INLINE_COLORS = {
+    "ui.scrollbar_handle", "ui.scrollbar_groove", "ui.scrollbar_marker",
+    "chart.selection_edge", "chart.selection", "chart.crosshair", "chart.crosshair_label_text",
+    "chart.crosshair_label_bg", "chart.crosshair_label_n24", "chart.dst_label", "chart.dst_tint",
+    "chart.trend_line", "chart.prediction", "chart.moon",
+    "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",
+    "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.hover", "plot.hover_info_text",
+    "plot.hover_info_bg", "plot.sel_info_text", "plot.sel_info_bg",
+}
+
+
 def theme_names() -> list[str]:
     return list(BUILTIN_THEMES.keys())
 

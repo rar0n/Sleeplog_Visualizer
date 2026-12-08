@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.4  Settings: colors moved into their blocks (swatches next to the settings); moon wave at the top.
 - 2026.12.08.3  Moon wave height setting; Moving average settings in one block.
 - 2026.12.08.2  Moon: phase-shaped chart markers (2/4/8 phases setting), moon wave on Length over dates.
 - 2026.12.08.1  Phase 6: moon phases (chart markers, two moon plots, moon lines, correlation stats).

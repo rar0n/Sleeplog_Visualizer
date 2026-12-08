@@ -294,3 +294,12 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Moon wave height, one Moving average block (2026.12.08.3)
 - **Settings → Plots → Moon wave → Moon wave height** (per theme, 25%): the wave's height from new to full moon as a share of the y axis range (was fixed 50%).
 - **Settings → Plots → Moving average**: the old "Moving average" and "Moving average lines" blocks are one. The master checkbox **Moving average lines** is on top; the days and the per-kind line style/width rows are indented under it and greyed out when it is off.
+
+## Colors in their blocks, moon wave on top (2026.12.08.4)
+- Length over dates, **Moon**: the wave now sits at the top of the plot (its top just under the upper edge, height from Moon wave height).
+- **Settings**: colors that belong to one block are color swatches in that block instead of rows in the color tables (themes.INLINE_COLORS; ColorTable hides rows whose colors are all inline). Each line is a titled row (custom_widgets.titled_row) whose title and first control line up with the spin rows, so stacked blocks align.
+  - GUI → Scrollbars: Handle style line ends with Handle / Track swatches; Marker color row.
+  - Chart: Selection, Crosshair (line, label text/background, Non-24 part), DST cues, Trend line, Prediction, Moon phases.
+  - Plots: the "Plot grid" block is now **Plots** (first): Plot area (Text, Background), Grid lines, then the grid settings. Moving average: a low swatch after each width spin. Histograms: Hover color, Hover info, Selection info. Moon wave: Wave color.
+  - Still in tables: GUI colors, Button colors, chart area/asleep/awake/unlogged/grid, plot Sleep/Wake/Naps/Short wakes/Non-24.
+- Moving average row titles lost their trailing colon.

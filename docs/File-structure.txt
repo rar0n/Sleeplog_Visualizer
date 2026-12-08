@@ -8,20 +8,20 @@ constants.py           -    28 - app name/version/window title, Settings page ti
 chart_tab.py           -   603 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   142 - Statistics block of the Chart tab's side panel (All | Selection columns)
 analysis.py            -   592 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, formatting
-analysis_tab.py        -  1506 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
+analysis_tab.py        -  1508 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -   893 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   183 - Data tab: editable table with Add Row / Delete Selected Row, selection and its right-click menu
 table_model.py         -   288 - Qt table model and delegates (date picker, multi-line notes) for the Data tab
 save_load_tab.py       -   362 - Save / Load tab: Sleeplog .json/.txt load, save, import & append, Sleepmeter FE import, Messages
 data_model.py          -   385 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
 sleepmeter_import.py   -   217 - Sleepmeter FE (Android) .csv export parser
-settings_tab.py        -  1217 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
-color_settings.py      -   175 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
+settings_tab.py        -  1272 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
+color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
 settings_page.py       -   161 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes
 settings_manager.py    -   398 - AppSettings: shared vs per-theme settings, defaults file, quiet saves, old-file migration
-custom_widgets.py      -   955 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
+custom_widgets.py      -   977 - from DirComp: SliderSpinBox + SpinSlider, wheel guard, tooltip wrapping, FlowLayout
 marker_scrollbar.py    -   762 - from DirComp: themed scrollbar with handle styles and selection markers on the track
-themes.py              -   428 - built-in themes, color table rows, overrides, palette + disabled fade, app stylesheet
+themes.py              -   442 - built-in themes, color table rows, overrides, palette + disabled fade, app stylesheet
 timezone_settings.py   -   159 - TimezoneSettings: IANA zone or manual UTC offset + DST rule
 default_settings.json  -   n/a - shipped defaults (tracked); same format as the user's file
 sleeplog_settings.json -   n/a - your saved settings (next to main.py, gitignored)

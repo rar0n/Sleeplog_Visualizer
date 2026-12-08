@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from constants import SWATCH_PX
 from custom_widgets import set_wheel_needs_focus
-from themes import ColorRow, disabled_fade, fade
+from themes import INLINE_COLORS, ColorRow, disabled_fade, fade
 
 # Width of the Fg / Bg columns: a swatch plus some air.
 _SWATCH_COLUMN_PX = SWATCH_PX + 18
@@ -38,12 +38,12 @@ class ColorSwatch(QPushButton):
     background like every other disabled control."""
 
     def __init__(self, get_hex: Callable[[], str], on_pick: Callable[[str], None],
-                 title: str = "Pick a color", parent=None):
+                 title: str = "Pick a color", parent=None, height: int | None = None):
         super().__init__(parent)
         self._get_hex = get_hex
         self._on_pick = on_pick
         self._title = title
-        self.setFixedSize(SWATCH_PX, SWATCH_PX)
+        self.setFixedSize(SWATCH_PX, height or SWATCH_PX)
         self.setFlat(True)
         self.setCursor(Qt.PointingHandCursor)
         self.clicked.connect(self._pick)
@@ -113,7 +113,8 @@ class ColorTable(QTableWidget):
     def __init__(self, rows: list[ColorRow], get_hex: Callable[[str], str],
                  on_pick: Callable[[str, str], None]):
         super().__init__(0, 3)
-        self.rows = [r for r in rows if r.in_use]
+        self.rows = [r for r in rows if r.in_use
+                     and not all(k in INLINE_COLORS for k in (r.fg, r.bg) if k)]
         self.setHorizontalHeaderLabels(["Item", "Fg", "Bg"])
         self.horizontalHeaderItem(1).setToolTip("Foreground: text, lines and marks.")
         self.horizontalHeaderItem(2).setToolTip("Background: areas and fills.")

@@ -502,15 +502,17 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length over time"
         if moons:
-            # The Moon's lit fraction as a wave around the middle of the y
-            # axis, Moon wave height (share of the range) from new to full.
+            # The Moon's lit fraction as a wave along the top of the plot,
+            # Moon wave height (share of the y range) from new to full, its
+            # crests just under the top edge.
             lo, hi = ax.get_ylim()
-            mid, amp = (lo + hi) / 2.0, (hi - lo) * o.get("moon_wave_pct", 25) / 200.0
+            amp = (hi - lo) * o.get("moon_wave_pct", 25) / 200.0
+            mid = hi - (hi - lo) * 0.02 - amp
             times, lit = moons
             ax.plot(times, [mid + amp * (2.0 * f - 1.0) for f in lit], color=c["moon"],
                     linewidth=1.2, alpha=0.9, zorder=1, label=KIND_NAMES["moon"])
             ax.set_ylim(lo, hi)
-            infos.append("moon: wave, top = full, bottom = new")
+            infos.append("moon: wave at the top, crest = full, trough = new")
         if o.ma_enabled:
             infos.append(f"line: {o.ma_days}-day moving average")
 
@@ -593,7 +595,7 @@ class PlotCell(QWidget):
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
                    "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
-            "moon": "The Moon's phase as a wave around the middle of the y axis: top = full "
+            "moon": "The Moon's phase as a wave along the top of the plot: crest = full "
                     "moon, bottom = new moon (height: Settings -> Plots -> Moon wave). "
                     "Only on Length over dates; "
                     "the Moon phase plots put any kind against the moon phase.",

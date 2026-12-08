@@ -26,7 +26,7 @@ from PySide6.QtCore import Qt, QPoint, QObject, QEvent, QRect, QSize
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import (
     QAbstractSpinBox, QApplication, QAbstractItemView, QComboBox, QStyle,
-    QStyleOptionSlider, QStylePainter, QToolTip, QWidget,
+    QLabel, QStyleOptionSlider, QStylePainter, QToolTip, QWidget,
     QDoubleSpinBox, QHBoxLayout, QLayout, QSizePolicy, QSlider, QSpinBox, QToolButton, QVBoxLayout,
 )
 
@@ -356,16 +356,38 @@ def align_spin_sliders(root: QWidget):
     same width (the widest, less each row's indent) and all spin boxes the
     widest spin box's width, so the spin boxes and their (equal, 200 px)
     sliders sit right above each other, also across stacked blocks."""
-    cells = [w for w in root.findChildren(QWidget) if getattr(w, "spin_box", None) is not None]
-    titled = [c for c in cells if c.spin_title is not None]
+    rows = [w for w in root.findChildren(QWidget) if hasattr(w, "spin_title")]
+    titled = [c for c in rows if c.spin_title is not None]
     if titled:
         title_w = max(c.spin_title.sizeHint().width() + c.spin_indent for c in titled)
         for c in titled:
             c.spin_title.setFixedWidth(title_w - c.spin_indent)
+    cells = [c for c in rows if getattr(c, "spin_box", None) is not None]
     if cells:
         spin_w = max(c.spin_box.sizeHint().width() for c in cells)
         for c in cells:
             c.spin_box.setFixedWidth(spin_w)
+
+
+def titled_row(title, *items, spacing: int = 6, indent: int = 0) -> QWidget:
+    """[title][items...] on one line, the title in the same column as the
+    spin_slider_inline titles (align_spin_sliders lines them up), so rows of
+    color swatches or combo boxes start where the spin boxes do. `items`
+    are widgets, strings (small labels) or ints (extra spacing)."""
+    cell = QWidget()
+    layout = QHBoxLayout(cell)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(spacing)
+    layout.addWidget(title, 0, Qt.AlignVCenter)
+    for item in items:
+        if isinstance(item, int):
+            layout.addSpacing(item)
+        elif isinstance(item, str):
+            layout.addWidget(QLabel(item), 0, Qt.AlignVCenter)
+        else:
+            layout.addWidget(item, 0, Qt.AlignVCenter)
+    cell.spin_title, cell.spin_box, cell.spin_indent = title, None, indent
+    return cell
 
 
 def spin_row_strip(like_spin, *items, spacing: int = 6) -> QWidget:

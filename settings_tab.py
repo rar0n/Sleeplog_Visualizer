@@ -40,10 +40,11 @@ from PySide6.QtWidgets import (
 )
 
 from chart_widget import MIN_ROW_HEIGHT_PX
-from color_settings import ColorTable
+from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
 from custom_widgets import (
     SliderDoubleSpinBox, SliderSpinBox, SpinSlider, align_spin_sliders, spin_slider_inline,
+    titled_row,
 )
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section
@@ -247,6 +248,7 @@ class SettingsTab(QWidget):
         self.look_combos: dict[str, QComboBox] = {}
         self.look_doubles: dict[str, SliderDoubleSpinBox] = {}
         self.color_tables: list[ColorTable] = []
+        self.inline_swatches: list[ColorSwatch] = []  # colors set inside their blocks
 
         # ---- GUI ----
         disabled_group = QGroupBox("")
@@ -268,16 +270,15 @@ class SettingsTab(QWidget):
                      "stay at their track position. Fisheye: the rows around the middle of the "
                      "view are spread out over the handle, tapering off toward its edges. "
                      "Circle: the same window with a quarter-circle curve. Per theme.")
-        style_label = QLabel("Handle style:")
-        style_label.setToolTip(style_tip)
         self.scrollbar_style_combo = self._look_combo(
             "scrollbar_handle_style", SCROLLBAR_HANDLE_STYLES, style_tip)
         self.scrollbar_style_combo.currentIndexChanged.disconnect()
         self.scrollbar_style_combo.currentIndexChanged.connect(self._on_scrollbar_look)
-        style_row.addWidget(style_label)
-        style_row.addWidget(self.scrollbar_style_combo)
-        style_row.addStretch(1)
-        sb_layout.addLayout(style_row)
+        sb_tip = "The chart's and the Sleep table's scrollbars."
+        self._titled_line(
+            sb_layout, "Handle style", style_tip, self.scrollbar_style_combo, 12,
+            "Handle", self._swatch("ui.scrollbar_handle", "Scrollbar handle", sb_tip + " Handle."),
+            8, "Track", self._swatch("ui.scrollbar_groove", "Scrollbar track", sb_tip + " Track."))
         self._look_spin(
             sb_layout, "scrollbar_handle_opacity_pct", "Handle opacity", 0, 100, "%",
             "How opaque the scrollbar handle is over the selection markers under it (100% "
@@ -291,9 +292,9 @@ class SettingsTab(QWidget):
             "Keeps markers visible: if a marker, as it is seen, differs in luminance from the "
             "track by less than this (0..255), its luminance is inverted (or black/white is "
             "used). 0 = off. Per theme.", self._on_scrollbar_look)
-        sb_layout.addWidget(italic_note(
-            "Chart and Sleep table: a tick per selected row. Colors: Scrollbar and "
-            "Scrollbar marker in the GUI colors table."))
+        self._color_row(sb_layout, "Marker color", [(None, "ui.scrollbar_marker")],
+                        "The ticks in the scrollbars that mark the selected rows.")
+        sb_layout.addWidget(italic_note("Chart and Sleep table: a tick per selected row."))
 
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
@@ -325,8 +326,10 @@ class SettingsTab(QWidget):
             "How opaque the selection marker's fill is over the chart (0% = only its edge). "
             "Per theme.",
             self._on_selection_opacity)
-        selection_layout.addWidget(italic_note(
-            "The selection's colors (edge and fill) are in the chart's color table."))
+        self._color_row(selection_layout, "Selection colors",
+                        [("Edge", "chart.selection_edge"), ("Fill", "chart.selection")],
+                        "The selection marker's edge and fill (its translucency is the "
+                        "Selection opacity).")
 
         crosshair_group = QGroupBox("")
         crosshair_layout = QVBoxLayout(crosshair_group)
@@ -344,8 +347,14 @@ class SettingsTab(QWidget):
             "all themes.")
         self.crosshair_local_check.toggled.connect(self._on_crosshair_local)
         crosshair_layout.addWidget(self.crosshair_local_check)
-        crosshair_layout.addWidget(italic_note(
-            "The label's text and background colors are in the chart's color table."))
+        self._color_row(crosshair_layout, "Crosshair line", [(None, "chart.crosshair")],
+                        "The hover line.")
+        self._color_row(crosshair_layout, "Crosshair label",
+                        [("Text", "chart.crosshair_label_text"),
+                         ("Background", "chart.crosshair_label_bg"),
+                         ("Non-24", "chart.crosshair_label_n24")],
+                        "The time label at the crosshair: text, background (translucency: "
+                        "Crosshair label opacity) and the Non-24 time on the normalized chart.")
 
         dst_group = QGroupBox("")
         dst_layout = QVBoxLayout(dst_group)
@@ -354,30 +363,28 @@ class SettingsTab(QWidget):
             "How strong the tint is over the parts of the chart where local time (the Sleep "
             "logged zone) is summer time (0% = no tint). Per theme.",
             self._on_selection_opacity)
+        self._color_row(dst_layout, "DST colors",
+                        [("Change", "chart.dst_label"), ("Tint", "chart.dst_tint")],
+                        "The +1h / \u22121h markers where local time changes, and the tint over "
+                        "summer time (its strength: DST tint opacity).")
         dst_layout.addWidget(italic_note(
             "The chart's clock is the Display zone; the tint and the +1h / \u22121h markers "
             "show where local time is on summer time."))
 
         tau_group = QGroupBox("")
         tau_layout = QVBoxLayout(tau_group)
-        tick_row = QHBoxLayout()
         tick_tip = ("Hour ticks of the normalized (Non-24) chart. Mars-style: each day is split "
                     "into 24 stretched or compressed hours, ticks at 00/06/12/18. Non-24 "
                     "wrap-around: the same quarter-day ticks, labelled with the real time since "
                     "the day's start (e.g. 06:09 12:19 18:29 for a 24:39 day); the right edge "
                     "shows the day length. Shared by all themes.")
-        tick_label = QLabel("Hour ticks:")
-        tick_label.setToolTip(tick_tip)
         self.tau_tick_combo = QComboBox()
         for value, text in TAU_TICK_STYLES:
             self.tau_tick_combo.addItem(text, value)
         self.tau_tick_combo.setCurrentIndex(max(self.tau_tick_combo.findData(s.tau_tick_style), 0))
         self.tau_tick_combo.setToolTip(tick_tip)
         self.tau_tick_combo.currentIndexChanged.connect(self._on_tau_options)
-        tick_row.addWidget(tick_label)
-        tick_row.addWidget(self.tau_tick_combo)
-        tick_row.addStretch(1)
-        tau_layout.addLayout(tick_row)
+        self._titled_line(tau_layout, "Hour ticks", tick_tip, self.tau_tick_combo)
         anchor_tip = ("Where the normalized chart's days are counted from. Start of log: "
                       "00:00 (Display zone) on the log's first day. Anchored: Non-24 00:00 is "
                       "the chosen day and time (Display zone); days run from there in steps of "
@@ -447,35 +454,29 @@ class SettingsTab(QWidget):
         self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
         self.trend_sel_check.toggled.connect(self._on_trend_options)
         trend_layout.addWidget(self.trend_sel_check)
-        style_line = QHBoxLayout()
-        style_label = QLabel("Line:")
-        style_tip = "Line style of the chart's trend line. Per theme."
-        style_label.setToolTip(style_tip)
-        style_line.addWidget(style_label)
-        style_line.addWidget(self._look_combo("trend_line_style", LINE_STYLES, style_tip,
-                                              self._on_trend_look))
-        style_line.addWidget(self._look_double(
-            "trend_line_width_px", 0.5, 6.0, 0.5, " pt",
-            "Thickness of the chart's trend line. Per theme.", self._on_trend_look))
-        style_line.addStretch(1)
-        trend_layout.addLayout(style_line)
+        style_tip = "Line style, thickness and color of the chart's trend line. Per theme."
+        self._titled_line(
+            trend_layout, "Trend line", style_tip,
+            self._look_combo("trend_line_style", LINE_STYLES, style_tip, self._on_trend_look),
+            self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
+                              "Thickness of the chart's trend line. Per theme.",
+                              self._on_trend_look),
+            self._swatch("chart.trend_line", "Trend line", "Color of the chart's trend line."))
         self._look_spin(
             trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
             "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "
             "theme.", self._on_trend_look)
-        trend_layout.addWidget(italic_note(
-            "Turn them on in the Chart tab's side panel. Colors: Trend line and Prediction "
-            "in the chart's color table."))
+        self._color_row(trend_layout, "Prediction color", [(None, "chart.prediction")],
+                        "Predicted sleep blocks past the log's end (translucency: Prediction "
+                        "opacity).")
+        trend_layout.addWidget(italic_note("Turn them on in the Chart tab's side panel."))
 
         moon_group = QGroupBox("")
         moon_layout = QVBoxLayout(moon_group)
-        moon_row = QHBoxLayout()
         moon_tip = ("Which moon phases the chart marks (Chart tab side panel \u2192 Overlays \u2192 "
                     "Moon phases): new and full moon; also the first and last quarter; or all "
                     "eight (with the crescents and gibbous moons in between). Shared by all "
                     "themes.")
-        moon_label = QLabel("Markers:")
-        moon_label.setToolTip(moon_tip)
         self.moon_combo = QComboBox()
         for value, text in (("new_full", "New and full moon"), ("quarters", "+ first and last quarter"),
                             ("eight", "All eight phases")):
@@ -483,13 +484,11 @@ class SettingsTab(QWidget):
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.setToolTip(moon_tip)
         self.moon_combo.currentIndexChanged.connect(self._on_moon_markers)
-        moon_row.addWidget(moon_label)
-        moon_row.addWidget(self.moon_combo)
-        moon_row.addStretch(1)
-        moon_layout.addLayout(moon_row)
+        self._titled_line(moon_layout, "Moon markers", moon_tip, self.moon_combo,
+                          self._swatch("chart.moon", "Moon phases",
+                                       "Outline and lit part of the moon markers."))
         moon_layout.addWidget(italic_note(
-            "Shown as seen from the northern hemisphere (waxing moon lit on the right). "
-            "Color: Moon phases in the chart's color table."))
+            "Shown as seen from the northern hemisphere (waxing moon lit on the right)."))
 
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
@@ -567,6 +566,11 @@ class SettingsTab(QWidget):
 
         plot_grid_group = QGroupBox("")
         plot_grid_layout = QVBoxLayout(plot_grid_group)
+        self._color_row(plot_grid_layout, "Plot area",
+                        [("Text", "plot.text"), ("Background", "plot.background")],
+                        "Labels and background of the plots.")
+        self._color_row(plot_grid_layout, "Grid lines", [(None, "plot.grid")],
+                        "Grid lines and frame of the plots.")
         self.grid_spins: dict[str, SliderSpinBox] = {}
         for key, label, tip in (
                 ("analysis_grid_rows", "Plot grid: rows",
@@ -629,7 +633,7 @@ class SettingsTab(QWidget):
         for r, (kind, name) in enumerate((("sleep", "Sleep"), ("nap", "Naps"), ("wake", "Wake"),
                                           ("brief", "Short wakes"),
                                           ("n24", "Non-24 day length"))):
-            row_label = QLabel(f"{name}:")
+            row_label = QLabel(name)
             lines_grid.addWidget(row_label, r, 0)
             self.ma_line_widgets.append(row_label)
             combo = self._look_combo(
@@ -642,10 +646,15 @@ class SettingsTab(QWidget):
                 f"Thickness of the {name.lower()} moving average line. Per theme.")
             lines_grid.addWidget(width, r, 2)
             self.ma_line_widgets.append(width)
+            swatch = self._swatch(f"plot.ma_{kind}", f"Moving average ({name.lower()})",
+                                  f"Color of the {name.lower()} moving average line.",
+                                  height=max(12, width.sizeHint().height() - 6))
+            lines_grid.addWidget(swatch, r, 3, Qt.AlignVCenter)
+            self.ma_line_widgets.append(swatch)
         lines_row.insertSpacing(0, 20)  # dependent on the checkbox: indented like the days
         lines_layout.addLayout(lines_row)
         lines_layout.addWidget(italic_note(
-            "On Length over dates. Their colors are in the Plots colors table."))
+            "On Length over dates: style, thickness and color per kind."))
         self._sync_ma_enabled()
 
         moon_plot_group = QGroupBox("")
@@ -655,7 +664,8 @@ class SettingsTab(QWidget):
             "Height of the moon phase wave on Length over dates (Moon checkbox), from new "
             "moon at the bottom to full moon at the top, as a share of the y axis range; "
             "centered on the axis. Per theme.", self._on_plot_look)
-        moon_plot_layout.addWidget(italic_note("Color: Moon in the Plots colors table."))
+        self._color_row(moon_plot_layout, "Wave color", [(None, "plot.moon")],
+                        "The moon phase wave on Length over dates (Moon checkbox).")
 
         hist_group = QGroupBox("")
         hist_layout = QVBoxLayout(hist_group)
@@ -663,17 +673,12 @@ class SettingsTab(QWidget):
             hist_layout, "hist_bin_minutes", "Bin width", 5, 120, " min",
             "Width of one histogram bar (bin). Per theme.", self._on_plot_look, live=False)
         self.look_spins["hist_bin_minutes"].setSingleStep(5)
-        overlap_row = QHBoxLayout()
-        overlap_label = QLabel("Several kinds:")
         overlap_tip = ("How histograms with more than one kind (Sleep, Wake, Non-24 day length) "
                        "share a bin. Overlapped: shorter bars are drawn in front of taller ones, "
                        "so every height shows. Side by side: each bin is split into narrower "
                        "bars, one per kind. Per theme.")
-        overlap_label.setToolTip(overlap_tip)
-        overlap_row.addWidget(overlap_label)
-        overlap_row.addWidget(self._look_combo("hist_overlap", OVERLAP_STYLES, overlap_tip))
-        overlap_row.addStretch(1)
-        hist_layout.addLayout(overlap_row)
+        self._titled_line(hist_layout, "Several kinds", overlap_tip,
+                          self._look_combo("hist_overlap", OVERLAP_STYLES, overlap_tip))
         self.front_opacity_spin = self._look_spin(
             hist_layout, "hist_front_opacity_pct", "Front bar opacity", 0, 100, "%",
             "How opaque the front (shorter) bar is where Sleep and Wake bars overlap. "
@@ -682,12 +687,23 @@ class SettingsTab(QWidget):
         self._look_spin(
             hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
             "How opaque the background of the bar info boxes is (hovered bar, top center; "
-            "selected bars, top right). Colors: Hover info and Selection info in the "
-            "Plots colors table. Per theme.", self._on_plot_look)
+            "selected bars, top right). Colors: Hover info and Selection info below. Per "
+            "theme.", self._on_plot_look)
         self._look_spin(
             hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
-            "How far the bar under the pointer blends toward the Hover color (Plots "
-            "colors table). 0% turns the highlight off. Per theme.", self._on_plot_look)
+            "How far the bar under the pointer blends toward the Hover color. 0% turns "
+            "the highlight off. Per theme.", self._on_plot_look)
+        self._color_row(hist_layout, "Hover color", [(None, "plot.hover")],
+                        "Histogram bars under the pointer are tinted toward this color, by "
+                        "Hover tint.")
+        self._color_row(hist_layout, "Hover info",
+                        [("Text", "plot.hover_info_text"), ("Background", "plot.hover_info_bg")],
+                        "The hovered bar's info box (top center of histograms); background "
+                        "translucency: Bar info opacity.")
+        self._color_row(hist_layout, "Selection info",
+                        [("Text", "plot.sel_info_text"), ("Background", "plot.sel_info_bg")],
+                        "The selected bars' info box (top right of histograms); background "
+                        "translucency: Bar info opacity.")
 
         points_group = QGroupBox("")
         points_layout = QVBoxLayout(points_group)
@@ -755,12 +771,12 @@ class SettingsTab(QWidget):
             "Spans outside these count as gaps in the log, not days."))
 
 
-        analysis_blocks = [grid.block("Naps", naps_group, "half"),
+        analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
+                           grid.block("Naps", naps_group, "half"),
                            grid.block("Short wakes", merge_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Moving average", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
-                           grid.block("Plot grid", plot_grid_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
                            grid.block("Text", text_group, "half"),
@@ -871,6 +887,43 @@ class SettingsTab(QWidget):
         combo.currentIndexChanged.connect(handler or self._on_plot_look)
         self.look_combos[key] = combo
         return combo
+
+    def _swatch(self, dotted: str, title: str, tooltip: str, height: int | None = None) -> ColorSwatch:
+        """A color swatch for theme color `dotted`, set inside a block (see
+        themes.INLINE_COLORS); per theme like the color tables."""
+        swatch = ColorSwatch(lambda d=dotted: self.window.settings_color(d),
+                             lambda value, d=dotted: self._on_color(d, value), title,
+                             height=height)
+        swatch.setToolTip(tooltip + " Per theme.")
+        self.inline_swatches.append(swatch)
+        return swatch
+
+    def _color_row(self, layout, title: str, parts: list[tuple[str | None, str]], tooltip: str):
+        """A line of `layout`: the title (in the spin box title column) and a
+        swatch per (small label or None, "group.key") part."""
+        label = QLabel(title)
+        label.setToolTip(tooltip + " Per theme.")
+        items: list = []
+        for i, (sub, dotted) in enumerate(parts):
+            if i:
+                items.append(8)
+            if sub:
+                items.append(sub)
+            items.append(self._swatch(dotted, f"{title}: {sub}" if sub else title, tooltip))
+        line = QHBoxLayout()
+        line.addWidget(titled_row(label, *items))
+        line.addStretch(1)
+        layout.addLayout(line)
+
+    def _titled_line(self, layout, title: str, tooltip: str, *items):
+        """A line of `layout`: a title in the spin box title column, then
+        `items` (combo boxes, swatches, small labels)."""
+        label = QLabel(title)
+        label.setToolTip(tooltip)
+        line = QHBoxLayout()
+        line.addWidget(titled_row(label, *items))
+        line.addStretch(1)
+        layout.addLayout(line)
 
     def _color_block(self, title: str) -> QGroupBox:
         """A block holding the color table COLOR_TABLES[title]."""
@@ -1087,6 +1140,8 @@ class SettingsTab(QWidget):
     def _refresh_color_tables(self):
         for table in self.color_tables:
             table.refresh()
+        for swatch in self.inline_swatches:
+            swatch.update()
 
     def _on_time_zones(self):
         s = self.window.settings
