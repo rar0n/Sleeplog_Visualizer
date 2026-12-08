@@ -85,6 +85,7 @@ if TYPE_CHECKING:
     from main_window import MainWindow
 
 HIST_DURATION = "Duration histogram"
+HIST_LOGLEN = "Duration histogram (log scale)"
 HIST_CLOCK = "Time of day histogram"
 SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
@@ -97,14 +98,21 @@ PERIODOGRAM = "Periodogram"
 CIRCADIAN = "Circadian (hours since waking)"
 TWO_PROCESS = "Two-process model"
 NAP_COMP = "Nap compensation"
-PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
+PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
          SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP]
-HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
+HISTOGRAMS = {HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT, HIST_MOON}
+# Duration histogram (log scale): x = log10(minutes), bins this many per
+# tenfold (2.3% wide: about 1 min at 45 min, 10 min at 7 h), so rounding
+# in the logged times (peaks on whole hours, 5-minute marks) shows.
+LOG_BINS_PER_DECADE = 100
+LOG_TICKS_MIN = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 150, 180, 210, 240, 270,
+                 300, 330, 360, 390, 420, 450, 480, 540, 600, 660, 720, 840, 960, 1080, 1200,
+                 1320, 1440, 1800, 2160, 2880]
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
 TIMELINE_PLOTS = {SCATTER_DATES, TWO_PROCESS}
 # Kind of x axis per plot, for Link x axes.
-X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
+X_KIND = {HIST_DURATION: "length", HIST_LOGLEN: "loglength", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
           CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length"}
@@ -137,7 +145,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return merge_wakes
     return True
 # Plots the Non-24 day length (main sleep onset to the next) fits on.
-N24_PLOTS = {SCATTER_DATES, HIST_DURATION, SCATTER_MOON, HIST_MOON, SCATTER_PHASE}
+N24_PLOTS = {SCATTER_DATES, HIST_DURATION, HIST_LOGLEN, SCATTER_MOON, HIST_MOON, SCATTER_PHASE}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
 PROGRESS_DELAY_S = 0.25  # a redraw slower than this shows the progress bar
@@ -460,6 +468,10 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                                            for p in periods],
                                     [A.clock_hours(p.end if asleep else p.start)
                                      for p in periods], periods))
+            elif plot == HIST_LOGLEN:  # log10 of the length in minutes
+                periods = [p for p in periods if p.hours > 0]
+                layers.append(Layer(kind, [math.log10(p.hours * 60.0) for p in periods],
+                                    periods=periods))
             elif plot in MOON_PLOTS:  # moon age at the period's start
                 ages = [A.moon_age(p.start_utc) for p in periods]
                 layers.append(Layer(kind, ages, [p.hours for p in periods], periods))
@@ -539,6 +551,12 @@ def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
     if plot == HIST_COUNT:  # one bar per whole count, centered on it
         top = max((v for l in layers for v in l.xs), default=0)
         return np.arange(int(top) + 2) - 0.5
+    if plot == HIST_LOGLEN:
+        vals = [v for l in layers for v in l.xs] or [0.0, 3.0]
+        lo = math.floor(min(vals) * LOG_BINS_PER_DECADE) / LOG_BINS_PER_DECADE
+        hi = math.ceil(max(vals) * LOG_BINS_PER_DECADE + 1e-9) / LOG_BINS_PER_DECADE
+        n = max(1, int(round((hi - lo) * LOG_BINS_PER_DECADE)))
+        return lo + np.arange(n + 1) / LOG_BINS_PER_DECADE
     top = 24.0 if plot == HIST_CLOCK else max((v for l in layers for v in l.xs), default=1.0)
     n = max(1, math.ceil(top / bin_hours - 1e-9))
     if plot != HIST_CLOCK and n * bin_hours <= top:
@@ -622,6 +640,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             elif plot == HIST_MOON:
                 infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
                              + _rayleigh_text(layer.xs))
+            elif plot == HIST_LOGLEN:
+                infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
             elif sp.n:
                 infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}, "
                              f"median {A.fmt_hm(sp.median)}"
@@ -642,6 +662,19 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             names = [KIND_NAMES[layer.kind] for layer in layers]
             names = names[:1] + [n.lower() for n in names[1:]]
             title = (" and ".join(names) if names else "Naps / short wakes") + " per cycle"
+        elif plot == HIST_LOGLEN:
+            ax.set_xlim(edges[0], edges[-1])
+            ticks, gap = [], (edges[-1] - edges[0]) / 9.0  # at most about 9 labels
+            for m in LOG_TICKS_MIN:
+                v = math.log10(m)
+                if edges[0] <= v <= edges[-1] and (not ticks or v - math.log10(ticks[-1]) >= gap):
+                    ticks.append(m)
+            ax.set_xticks([math.log10(m) for m in ticks])
+            ax.set_xticklabels([f"{m}m" if m < 60 else A.fmt_hm(m / 60.0) for m in ticks])
+            ax.set_xlabel("Length (log scale)", color=c["text"], fontsize=label_pt)
+            title = f"{what} length, log scale"
+            infos.append(f"bins {100 * (10 ** (1 / LOG_BINS_PER_DECADE) - 1):.1f}% wide: "
+                         "peaks on round times come from rounding when logging")
         elif plot == HIST_CLOCK:
             _clock_axis(ax)
             ax.set_xlabel("Time of day", color=c["text"], fontsize=label_pt)
@@ -1629,6 +1662,8 @@ class PlotCell(QWidget):
             return f"{lo} per cycle" if lo == hi else f"{lo} \u2013 {hi} per cycle"
         if self.plot == HIST_CLOCK:
             return f"{A.fmt_hm(x0):0>5} \u2013 {A.fmt_hm(x1):0>5}"
+        if self.plot == HIST_LOGLEN:
+            return f"{A.fmt_hm(10 ** x0 / 60.0)} \u2013 {A.fmt_hm(10 ** x1 / 60.0)} h"
         return f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
 
     def _bar_lines(self, mask, only: int | None = None) -> list[str]:
@@ -1814,6 +1849,8 @@ class PlotCell(QWidget):
             rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
         elif self.plot == HIST_DURATION:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
+        elif self.plot == HIST_LOGLEN:
+            rng = f"{A.fmt_hm(10 ** x0 / 60.0)} \u2013 {A.fmt_hm(10 ** x1 / 60.0)} h"
         elif self.plot in (HIST_COUNT, SCATTER_MOON, HIST_MOON):
             rng = self._bin_range_text(x0, x1)
         else:

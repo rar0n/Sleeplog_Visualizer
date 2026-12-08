@@ -433,3 +433,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Nap compensation plot (2026.12.08.26, SleepChart idea 4)
 - New plot **Nap compensation** (after SleepChart's Napping graph; only the Naps box applies, needs Ignore naps): per cycle (main sleep onset to the next; outside the Non-24 day limits = gap), x = that main sleep's length, y = the minutes of naps in the cycle. Faint points per cycle; big dots = mean per half hour of sleep length (size = number of cycles), joined dotted; with Trend lines on, an exponential curve a·e^(-b·hours) fitted log-linear to the bins with naps (weighted by count). The info line adds the straight-line slope over 4-8 h sleeps ("per hour less main sleep, +20 min of naps" in SleepChart's example). Colors: Naps / Moving average (naps).
+
+## Length histogram fine bins and log scale (2026.12.08.27, SleepChart idea 5)
+- New plot **Duration histogram (log scale)**: x = log10 of the length in minutes, 100 bins per tenfold (each 2.3% wide: about 1 min at 45 min, 10 min at 7 h), ticks labelled in minutes / h:mm (at most about 9). Short naps and long wakes fit on one axis, and peaks on round times show rounding in the logged times (SleepChart's "Distribution" point: clusters at whole hours come from logging, not from 90-minute cycles). Selections and hover show real lengths.
+- Settings → Plots → Histograms → **Bin width** now goes down to 1 min (was 5), step 1.

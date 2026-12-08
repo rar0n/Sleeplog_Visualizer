@@ -741,9 +741,10 @@ class SettingsTab(QWidget):
         hist_group = QGroupBox("")
         hist_layout = QVBoxLayout(hist_group)
         self._look_spin(
-            hist_layout, "hist_bin_minutes", "Bin width", 5, 120, " min",
-            "Width of one histogram bar (bin). Per theme.", self._on_plot_look, live=False)
-        self.look_spins["hist_bin_minutes"].setSingleStep(5)
+            hist_layout, "hist_bin_minutes", "Bin width", 1, 120, " min",
+            "Width of one histogram bar (bin). 1-5 min shows rounding in the logged times "
+            "(see also Duration histogram (log scale)). Per theme.", self._on_plot_look,
+            live=False)
         overlap_tip = ("How histograms with more than one kind (Sleep, Wake, Non-24 day length) "
                        "share a bin. Overlapped: shorter bars are drawn in front of taller ones, "
                        "so every height shows. Side by side: each bin is split into narrower "
