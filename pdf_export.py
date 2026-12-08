@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING
 
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
@@ -321,8 +320,7 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
         info, _ = T.draw_plot(fig, ax, cell.plot, cell.layers, range_text, options,
                               cell._moons())
         if cell.log_y:
-            ax.set_yscale("log")
-            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
+            T.set_log_y(ax)
         ax.set_xlim(*cell.ax.get_xlim())  # the view shown on screen
         ax.set_ylim(*cell.ax.get_ylim())
         if info:

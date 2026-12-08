@@ -497,3 +497,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## v2026.12.08.40 - Sleepmeter FE export in the real file's format; PDF stats header
 - Sleepmeter FE export now matches a real Sleepmeter FE file (Ragnar's example): plain lower-case header `wake,sleep,...,notes`, quoted times with a +HHMM offset (no colon), holes unquoted, type NIGHT_SLEEP, dreams/aid/hindrances/tags NONE, quality 5, notes quoted. Bedtime = sleep time (the log has no bedtime). Import → export of the example gives the same lines apart from bedtime and the dream field; import of the export gives identical times and notes.
 - Chart PDF statistics page: when the pages run past the log's end (predicted days), the "These pages" header says "Including prediction" instead of the date range.
+
+## v2026.12.09.1 - "(log)" on log y axes; no AutoDateLocator warning (Ragnar's asks)
+- Plots: a log y axis adds " (log)" to its label ("Count (log)"), in the tab and the Plots PDF (analysis_tab.set_log_y, shared).
+- Date x axes: AutoDateLocator(minticks=3, maxticks=8). With the default minticks 5 a view of 4-5 days fit neither hourly (12 h x 8 ticks = 4 days at most) nor daily ticks, and matplotlib warned "AutoDateLocator was unable to pick an appropriate interval" while zooming. Zooming in also stops at 1 hour wide on date axes (a millionth of the whole on others). Swept zoom from the whole log down to 1 h in 7% steps with warnings as errors: none.

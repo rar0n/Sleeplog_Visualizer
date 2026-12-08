@@ -6,7 +6,7 @@ the Settings page's title levels and spacing (see settings_page.py).
 APP_NAME = "Sleeplog Visualizer"
 APP_AUTHOR = "raron"
 # Date-based: YYYY.MM.DD.N, N counts the pushed batches that day.
-APP_VERSION = "2026.12.08.40"
+APP_VERSION = "2026.12.09.1"
 WINDOW_TITLE = f"{APP_NAME}  (C) {APP_AUTHOR} {APP_VERSION}"
 
 # Settings page title levels (see settings_page.titled_block):

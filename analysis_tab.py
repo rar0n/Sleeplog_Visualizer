@@ -574,6 +574,15 @@ def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
     return edges
 
 
+def set_log_y(ax):
+    """Log y axis: plain tick numbers and "(log)" after the axis label."""
+    ax.set_yscale("log")
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
+    label = ax.get_ylabel()
+    if label and not label.endswith("(log)"):
+        ax.set_ylabel(f"{label} (log)")
+
+
 def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text: str,
               o: PlotOptions, moons: tuple[list[datetime], list[float]] | None = None):
     """Draw one analysis plot. Returns (stats line, histogram (edges,
@@ -814,7 +823,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             sp = A.Spread.of(layer.ys)
             infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}")
         if any(layer.xs for layer in layers):
-            ax.xaxis.set_major_locator(AutoDateLocator(maxticks=8))
+            ax.xaxis.set_major_locator(AutoDateLocator(minticks=3, maxticks=8))
             ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
         ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
@@ -1077,7 +1086,7 @@ def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: flo
                 zorder=3, label="Upper threshold: sleep starts" if past else "_")
         ax.plot(times[lo:hi], low[lo:hi], color=c["threshold"], linewidth=1.0, linestyle=ls,
                 alpha=0.7, zorder=3, label="Lower threshold: sleep ends" if past else "_")
-    ax.xaxis.set_major_locator(AutoDateLocator(maxticks=8))
+    ax.xaxis.set_major_locator(AutoDateLocator(minticks=3, maxticks=8))
     ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
     series = " + ".join(n for kk, n in (("sleep", "sleeps"), ("nap", "naps"))
                         if kk in layer.parts)
@@ -1320,8 +1329,7 @@ class PlotCell(QWidget):
         self.info_label.setText(self._base_info)
         self.log_check.setEnabled(self._hist is not None or self.plot == PERIODOGRAM)
         if self.log_y:
-            self.ax.set_yscale("log")
-            self.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
+            set_log_y(self.ax)
         try:
             self.fig.tight_layout()
         except ValueError:
@@ -1430,7 +1438,13 @@ class PlotCell(QWidget):
         if xlim is not None:
             f0, f1 = self._full_xlim
             x0, x1 = xlim
-            width = min(x1 - x0, f1 - f0)
+            # Not narrower than an hour on a date axis (the date ticks give up
+            # below that) or a millionth of the whole otherwise.
+            dates = isinstance(self.ax.xaxis.get_major_locator(), AutoDateLocator)
+            least = min(f1 - f0, 1.0 / 24.0 if dates else (f1 - f0) * 1e-6)
+            width = min(max(x1 - x0, least), f1 - f0)
+            if width > x1 - x0:  # keep the middle where it was
+                x0 = (x0 + x1 - width) / 2.0
             x0 = min(max(x0, f0), f1 - width)  # stay inside the whole view
             xlim = (x0, x0 + width)
             if abs(width - (f1 - f0)) < 1e-9 * max(1.0, abs(f1 - f0)):
