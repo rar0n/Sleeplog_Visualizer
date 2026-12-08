@@ -539,7 +539,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
             brief: list[Period] | None = None, use_naps: bool = False,
             use_brief: bool = False,
             pg_range: tuple[float, float] = (16.0, 36.0),
-            fourier_terms: int = 6) -> OnsetTrend | None:
+            fourier_terms: int = 6, fourier_keep_day: bool = False) -> OnsetTrend | None:
     """A projection of the onsets of `main_sleeps` (the fit), by `method`
     (PROJECTION_METHODS), as an OnsetTrend: onset k at ref + k * tau.
     - linear: least-squares line through the numbered onsets (see
@@ -564,7 +564,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
     t0 = main_sleeps[0].start
     if method == "fourier":
         return _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
-                                   fourier_terms)
+                                   fourier_terms, fourier_keep_day)
     if method == "two_process":
         return _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief)
     points = numbered_onsets(main_sleeps, limits)
@@ -673,7 +673,7 @@ def _runs(above, t, step: float, merge_hours: float, min_hours: float):
 
 
 def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
-                        terms) -> OnsetTrend | None:
+                        terms, keep_day: bool = False) -> OnsetTrend | None:
     import numpy as np
     pool, cut = _fit_pool(main_sleeps, naps, brief, use_naps, use_brief)
     # 10-minute samples; 30 for fits over 120 days (a third of the work).
@@ -700,11 +700,6 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
     runs = _runs(above, grid, step, 0.5, max(1.0, mean_sleep / 2.0))
     if len(runs) < 2:
         return None
-    def at(h):
-        return origin + timedelta(hours=float(h))
-    onsets = tuple(at(a) for a, _ in runs)
-    blocks = tuple((at(a), at(b)) for a, b in _runs(above, grid, step, 0.5, 1.0 / 3.0)
-                   if b > end_h)
     # Day length: the biggest epicycle with a period within the day limits,
     # else the median onset to onset of the curve.
     amps = [(math.hypot(coef[1 + 2 * i], coef[2 + 2 * i]), p) for i, p in enumerate(periods)
@@ -714,6 +709,25 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
     else:
         days = [b[0] - a[0] for a, b in zip(runs, runs[1:])]
         tau = float(statistics.median(days))
+    if keep_day:
+        # Past the log: only the day's wave and its harmonics (tau / n), fitted
+        # to the same samples, so every predicted day is tau long.
+        harmonics = [tau / n for n in range(1, max(1, int(terms)) + 1) if tau / n >= 3.0]
+        design = _fourier_design(t, harmonics)
+        coef_h, *_ = np.linalg.lstsq(design, x, rcond=None)
+        level_h = float(np.quantile(design @ coef_h, 1.0 - float(x.mean())))
+        future = grid > end_h
+        above = above.copy()
+        above[future] = (_fourier_design(grid[future], harmonics) @ coef_h) > level_h
+        runs = _runs(above, grid, step, 0.5, max(1.0, mean_sleep / 2.0))
+        if len(runs) < 2:
+            return None
+
+    def at(h):
+        return origin + timedelta(hours=float(h))
+    onsets = tuple(at(a) for a, _ in runs)
+    blocks = tuple((at(a), at(b)) for a, b in _runs(above, grid, step, 0.5, 1.0 / 3.0)
+                   if b > end_h)
     last_start = (main_sleeps[-1].start_utc - first).total_seconds() / 3600.0
     k_last = min(range(len(runs)), key=lambda i: abs(runs[i][0] - last_start))
     return OnsetTrend(onsets[k_last], tau, mean_sleep, -k_last, len(main_sleeps), "fourier",

@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.34 Fourier option: keep the day length past the log (day + harmonics only).
 - 2026.12.08.33 Sleep table right-click: Export selected rows as .json / .txt.
 - 2026.12.08.32 Two-process prediction keeps the log's day length on chaotic stretches; Fit to the last up to 1105 days.
 - 2026.12.08.31 Legends explain the plots' lines (moved from the info line); Nap compensation works without Ignore naps.

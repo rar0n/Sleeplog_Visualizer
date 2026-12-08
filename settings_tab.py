@@ -503,6 +503,23 @@ class SettingsTab(QWidget):
             spin.valueChanged.connect(self._on_trend_options)
             spin.spin_title_label = label
             self.trend_spins[key] = spin
+            if key == "fourier_terms":
+                self.fourier_day_check = QCheckBox(
+                    "Keep the day length past the log (the day and its harmonics only)")
+                self.fourier_day_check.setToolTip(
+                    "Fourier epicycles: off = the prediction is the fitted curve carried on as "
+                    "it is (its other waves can make the predicted days drift longer or "
+                    "shorter). On = past the log's end only the day length's wave and its "
+                    "harmonics (half, third... of the day) are carried on, fitted to the same "
+                    "data: every predicted day is then one measured day long, with the "
+                    "curve's daily shape. Shared by all themes.")
+                self.fourier_day_check.setChecked(bool(s.fourier_keep_day))
+                self.fourier_day_check.toggled.connect(self._on_trend_options)
+                day_line = QHBoxLayout()
+                day_line.addSpacing(20)  # belongs to Epicycles
+                day_line.addWidget(self.fourier_day_check)
+                day_line.addStretch(1)
+                trend_layout.addLayout(day_line)
         self._sync_projection_enabled()
         self.trend_sel_check = QCheckBox("Fit to the chart selection when there is one")
         self.trend_sel_check.setToolTip(
@@ -1291,6 +1308,7 @@ class SettingsTab(QWidget):
         s.projection_half_life_days = int(self.trend_spins["projection_half_life_days"].value())
         s.backtest_onsets = int(self.trend_spins["backtest_onsets"].value())
         s.fourier_terms = int(self.trend_spins["fourier_terms"].value())
+        s.fourier_keep_day = self.fourier_day_check.isChecked()
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
         self.window.chart_tab.refresh()
@@ -1318,6 +1336,8 @@ class SettingsTab(QWidget):
                         ("fourier_terms", method == "fourier")):
             self.trend_spins[key].setEnabled(on)
             self.trend_spins[key].spin_title_label.setEnabled(on)
+        if hasattr(self, "fourier_day_check"):
+            self.fourier_day_check.setEnabled(method == "fourier")
 
     def _on_phase_swap(self, on: bool):
         self.window.settings.phase_swap_wake = bool(on)
@@ -1470,6 +1490,7 @@ class SettingsTab(QWidget):
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.blockSignals(False)
         for box, on in ((self.trend_sel_check, s.trend_fit_selection),
+                        (self.fourier_day_check, s.fourier_keep_day),
                         (self.proj_naps_check, s.projection_use_naps),
                         (self.proj_brief_check, s.projection_use_brief)):
             box.blockSignals(True)

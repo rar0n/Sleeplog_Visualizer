@@ -260,6 +260,9 @@ class AppSettings:
     projection_method: str = "linear"
     projection_half_life_days: int = 7
     fourier_terms: int = 6
+    # Fourier: past the log, carry on only the day's wave and its harmonics
+    # (every predicted day one measured day long); off = the whole curve.
+    fourier_keep_day: bool = False
     projection_use_naps: bool = False
     projection_use_brief: bool = False
     backtest_onsets: int = 14
