@@ -2,11 +2,13 @@
 QAbstractTableModel exposing the sleep log as editable rows, one row per
 sleep/wake pair, with separate date and time columns:
 
-    Date asleep | Time asleep | Date awake | Time awake | Duration | Notes
+    Date asleep | Time asleep | Date awake | Time awake | Duration | Mark | Notes
 
 Clicking a date cell opens a calendar date-picker (DateDelegate). Duration
 is read-only and computed DST-aware (via recording_tz). Notes is a
-multi-line free-text field (NotesDelegate).
+multi-line free-text field (NotesDelegate). Mark (MarkDelegate, a combo:
+none / Alarm / Delayed / Alarm + delayed) is SleepLog.marks; marked sleeps
+can be left out of fits and plots (Settings -> Plots -> Marked sleeps).
 
 "Add Row" appends a blank pending row -- nothing is auto-filled. A pending
 row lives outside the underlying SleepLog until all four of its date/time
@@ -19,19 +21,27 @@ from __future__ import annotations
 from datetime import datetime, date, time
 
 from PySide6.QtCore import QAbstractTableModel, Qt, QModelIndex, QDate
-from PySide6.QtWidgets import QStyledItemDelegate, QPlainTextEdit, QDateEdit
+from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QPlainTextEdit, QDateEdit
 
-from data_model import SleepLog, DATE_FMT
+from data_model import SleepLog, DATE_FMT, MARKS
 from timezone_settings import TimezoneSettings
 
 DATE_ONLY_FMT = "%Y.%m.%d"
 TIME_ONLY_FMT = "%H:%M"
 
-COLUMNS = ["Date asleep", "Time asleep", "Date awake", "Time awake", "Duration", "Notes"]
-COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_DURATION, COL_NOTES = range(6)
+COLUMNS = ["Date asleep", "Time asleep", "Date awake", "Time awake", "Duration", "Mark", "Notes"]
+(COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_DURATION, COL_MARK,
+ COL_NOTES) = range(7)
 DATE_COLS = (COL_SLEEP_DATE, COL_WAKE_DATE)
 TIME_COLS = (COL_SLEEP_TIME, COL_WAKE_TIME)
-EDITABLE_COLS = (COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_NOTES)
+EDITABLE_COLS = (COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_MARK, COL_NOTES)
+MARK_LABELS = {"": "", **MARKS}  # mark -> table text
+MARK_TIPS = {
+    "alarm": "Woken by an alarm (or someone): the wake-up and length aren't natural.",
+    "delayed": "Went to sleep at another time on purpose (stayed up, or early): the onset "
+               "isn't natural.",
+    "both": "Delayed onset and woken by an alarm.",
+}
 NOTES_COL = COL_NOTES  # kept for backward-compat import elsewhere
 
 
@@ -53,6 +63,24 @@ class NotesDelegate(QStyledItemDelegate):
         rect = option.rect
         rect.setHeight(max(rect.height(), 80))
         editor.setGeometry(rect)
+
+
+class MarkDelegate(QStyledItemDelegate):
+    """Combo editor for the Mark column."""
+
+    def createEditor(self, parent, option, index):
+        editor = QComboBox(parent)
+        for value, label in MARK_LABELS.items():
+            editor.addItem(label or "(none)", value)
+        editor.activated.connect(lambda *_: self.commitData.emit(editor))
+        return editor
+
+    def setEditorData(self, editor, index):
+        mark = index.data(Qt.UserRole) or ""
+        editor.setCurrentIndex(max(editor.findData(mark), 0))
+
+    def setModelData(self, editor, model, index):
+        model.setData(index, editor.currentData() or "", Qt.EditRole)
 
 
 class DateDelegate(QStyledItemDelegate):
@@ -122,9 +150,18 @@ class SleepTableModel(QAbstractTableModel):
         return row >= self.row_count_pairs()
 
     def data(self, index, role=Qt.DisplayRole):
+        row, col = index.row(), index.column()
+        if col == COL_MARK and not self._is_pending(row):
+            mark = self.log.marks.get(row, "")
+            if role == Qt.UserRole:
+                return mark
+            if role == Qt.ToolTipRole:
+                return MARK_TIPS.get(mark) or "Double-click to mark this sleep (Alarm / Delayed)."
+            if role in (Qt.DisplayRole, Qt.EditRole):
+                return MARK_LABELS.get(mark, "")
+            return None
         if role not in (Qt.DisplayRole, Qt.EditRole):
             return None
-        row, col = index.row(), index.column()
 
         if self._is_pending(row):
             p = self.pending_rows[row - self.row_count_pairs()]
@@ -172,6 +209,10 @@ class SleepTableModel(QAbstractTableModel):
         if self._is_pending(row):
             return self._set_pending(row, col, value)
 
+        if col == COL_MARK:
+            self.set_marks([row], value)
+            return True
+
         if col == COL_NOTES:
             if value:
                 self.log.notes[row] = value
@@ -206,6 +247,19 @@ class SleepTableModel(QAbstractTableModel):
 
         self.dataChanged.emit(self.index(row, 0), self.index(row, COL_DURATION))
         return True
+
+    def set_marks(self, rows, mark: str):
+        """Mark the (committed) rows' sleeps: a MARKS key, or "" to clear."""
+        rows = [r for r in rows if 0 <= r < self.row_count_pairs()]
+        if mark and mark not in MARKS:
+            return
+        for r in rows:
+            if mark:
+                self.log.marks[r] = mark
+            else:
+                self.log.marks.pop(r, None)
+        if rows:
+            self.dataChanged.emit(self.index(min(rows), COL_MARK), self.index(max(rows), COL_MARK))
 
     def _set_pending(self, row: int, col: int, value: str) -> bool:
         p = self.pending_rows[row - self.row_count_pairs()]
@@ -266,6 +320,7 @@ class SleepTableModel(QAbstractTableModel):
         self.log.timestamps.clear()
         self.log.group_breaks.clear()
         self.log.notes.clear()
+        self.log.marks.clear()
         self.pending_rows = []
         self.endResetModel()
 

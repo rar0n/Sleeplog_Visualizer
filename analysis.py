@@ -58,6 +58,22 @@ class Period:
     is_nap: bool = False
     brief_wakes: tuple[float, ...] = ()  # merged short wakes inside it, hours
     count_brief: bool = True  # its length counts the short wakes as sleep
+    # The log's mark (SleepLog.marks): "delayed" from its first pair (the
+    # onset was moved on purpose), "alarm" from its last (woken by an
+    # alarm), "both". fit_mark is the same when Settings leave marked sleeps
+    # out of fits, else "".
+    mark: str = ""
+    fit_mark: str = ""
+
+    @property
+    def skip_onset(self) -> bool:
+        """Fits leave its onset out (marked delayed)."""
+        return self.fit_mark in ("delayed", "both")
+
+    @property
+    def skip_length(self) -> bool:
+        """Fits leave its length and wake-up out (marked alarm)."""
+        return self.fit_mark in ("alarm", "both")
 
     @property
     def hours(self) -> float:
@@ -94,10 +110,41 @@ class LogAnalysis:
     merge_wakes: bool = False
 
 
+def episode_mark(marks: dict, first: int, last: int) -> str:
+    """The mark of a sleep made of pairs first..last: delayed if its first
+    pair is (the onset), alarm if its last pair is (the wake-up)."""
+    head, tail = marks.get(first, ""), marks.get(last, "")
+    delayed = head in ("delayed", "both")
+    alarm = tail in ("alarm", "both")
+    return "both" if delayed and alarm else "delayed" if delayed else "alarm" if alarm else ""
+
+
+def without_marked(a: "LogAnalysis") -> "LogAnalysis":
+    """A copy of `a` without marked sleeps and the wakes next to them
+    (Settings: leave marked sleeps out of the plots)."""
+    from dataclasses import replace
+    if not any(p.mark for p in a.sleeps):
+        return a
+    marked = [p for p in a.sleeps if p.mark]
+    starts = {p.start_utc for p in marked}
+    ends = {p.end_utc for p in marked}
+    return replace(a, sleeps=[p for p in a.sleeps if not p.mark],
+                   main_sleeps=[p for p in a.main_sleeps if not p.mark],
+                   naps=[p for p in a.naps if not p.mark],
+                   wakes=[w for w in a.wakes if w.start_utc not in ends and w.end_utc not in starts])
+
+
+def mean_sleep_hours(main_sleeps: list[Period], use_brief: bool = False) -> float:
+    """Mean main-sleep length (time asleep with use_brief), leaving out
+    sleeps marked alarm when fits skip them (all if that leaves none)."""
+    pool = [p for p in main_sleeps if not p.skip_length] or main_sleeps
+    return sum((p.asleep_hours if use_brief else p.hours) for p in pool) / len(pool)
+
+
 def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
             ignore_naps: bool = False, nap_max_minutes: int = 0,
             merge_wakes: bool = False, merge_max_minutes: int = 0,
-            brief_as_sleep: bool = True) -> LogAnalysis:
+            brief_as_sleep: bool = True, skip_marked: bool = False) -> LogAnalysis:
     ts = log.timestamps
     utc = [recording_tz.to_utc(t) for t in ts]
     disp = [display_tz.from_utc(u) for u in utc]
@@ -130,13 +177,16 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
                 episodes[-1][2].append(gap)
                 continue
         episodes.append([p, p, []])
+    marks = getattr(log, "marks", None) or {}
     for first, last, brief in episodes:
         a, b = 2 * first, 2 * last + 1
+        mark = episode_mark(marks, first, last)
         period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
-                        False, tuple(brief), brief_as_sleep)
+                        False, tuple(brief), brief_as_sleep, mark, mark if skip_marked else "")
         if ignore_naps and period.hours < nap_limit_h:
             period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
-                            True, tuple(brief), brief_as_sleep)
+                            True, tuple(brief), brief_as_sleep, mark,
+                            mark if skip_marked else "")
         nap = period.is_nap
         result.sleeps.append(period)
         (result.naps if nap else result.main_sleeps).append(period)
@@ -518,6 +568,11 @@ def project(main_sleeps: list[Period], method: str = "linear",
     if method == "two_process":
         return _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief)
     points = numbered_onsets(main_sleeps, limits)
+    last_k = points[-1][0]
+    # Onsets marked delayed keep their day numbers but are no fit points.
+    points = [pt for pt, p in zip(points, main_sleeps) if not p.skip_onset]
+    if len(points) < max(2, min_points):
+        return None
     ks = [float(k) for k, _ in points]
     hs = [h for _, h in points]
     fit = None
@@ -545,10 +600,9 @@ def project(main_sleeps: list[Period], method: str = "linear",
     lo, hi = DAY_LENGTH_RANGE
     if not lo <= tau <= hi:
         return None
-    last_k = int(ks[-1])
     ref = t0 + timedelta(hours=intercept + tau * last_k)
     n = len(ks)
-    sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / n
+    sleep = mean_sleep_hours(main_sleeps, use_brief)
     pattern = nap_pattern(main_sleeps, naps) if use_naps and naps is not None else None
     return OnsetTrend(ref, tau, sleep, -last_k, n, method, pattern)
 
@@ -641,7 +695,7 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
     end_h = (main_sleeps[-1].end_utc - first).total_seconds() / 3600.0
     grid = np.arange(0.0, end_h + FOURIER_HORIZON_DAYS * 24.0, step) + step / 2.0
     above = (_fourier_design(grid, periods) @ coef) > level
-    mean_sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / len(main_sleeps)
+    mean_sleep = mean_sleep_hours(main_sleeps, use_brief)
     # Main sleeps: runs at least half the mean main sleep (at least 1 h).
     runs = _runs(above, grid, step, 0.5, max(1.0, mean_sleep / 2.0))
     if len(runs) < 2:
@@ -792,13 +846,21 @@ def fit_two_process(pool: list[Period], cut: list[Period], tau: float,
     offset = first.start - origin.replace(tzinfo=None)
     intervals = _asleep_intervals(pool, cut, origin)
     sp = sleep_pressure(intervals)
+
+    def hour(t):
+        return round((t - origin).total_seconds() / 3600.0, 3)
+    # Marked sleeps (fits skip them): no onset point if delayed, no wake-up
+    # point if woken by an alarm.
+    skip_on = {hour(p.start_utc) for p in pool if p.skip_onset}
+    skip_off = {hour(p.end_utc) for p in pool if p.skip_length}
     on_t, on_s, off_t, off_s = [], [], [], []
     prev_end = None
     for a, s_on, b, s_off in sp:
-        if a >= burn_in_hours and prev_end is not None and a - prev_end <= gap_hours:
+        if (a >= burn_in_hours and prev_end is not None and a - prev_end <= gap_hours
+                and round(a, 3) not in skip_on):
             on_t.append(a)
             on_s.append(s_on)
-        if b >= burn_in_hours:
+        if b >= burn_in_hours and round(b, 3) not in skip_off:
             off_t.append(b)
             off_s.append(s_off)
         prev_end = b
@@ -888,7 +950,7 @@ def _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brie
         return None
     intervals = _asleep_intervals(pool, cut, model.origin)
     sp = sleep_pressure(intervals)
-    mean_sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / len(main_sleeps)
+    mean_sleep = mean_sleep_hours(main_sleeps, use_brief)
     min_main = max(1.0, mean_sleep / 2.0)
     # The line through the fitted days: from each wake-up, where the model
     # put the next onset (one step ahead, from the real sleep pressure).
@@ -941,7 +1003,7 @@ def backtest(main_sleeps: list[Period], method: str, fit_days: int,
     hi = limits[1]
     for j in range(max(1, len(main_sleeps) - tests), len(main_sleeps)):
         prev, real = main_sleeps[j - 1], main_sleeps[j]
-        if (real.start - prev.start).total_seconds() / 3600.0 > hi:
+        if (real.start - prev.start).total_seconds() / 3600.0 > hi or real.skip_onset:
             continue
         history = main_sleeps[:j]
         if fit_days > 0:

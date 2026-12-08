@@ -93,6 +93,8 @@
   "phase_swap_wake": true,
   "phase_line": "trend",
   "chart_row_stats": "off",
+  "fit_skip_marked": true,
+  "plot_skip_marked": false,
   "right_drag_tolerance_px": 2,
   "link_x_axes": false,
   "analysis_grid_rows": 1,

@@ -28,6 +28,9 @@ from pathlib import Path
 LOG_LINE_RE = re.compile(r"^(\d{4}\.\d{2}\.\d{2} \d{2}:\d{2})(?:\s+.*)?$")
 DATE_FMT = "%Y.%m.%d %H:%M"
 
+# Sleep marks (SleepLog.marks values) and their table labels.
+MARKS = {"alarm": "Alarm", "delayed": "Delayed", "both": "Alarm + delayed"}
+
 
 MERGE_OVERWRITE = "overwrite"
 MERGE_SKIP = "skip"
@@ -42,6 +45,7 @@ class _Pair:
     note: str
     break_after: bool
     src: int
+    mark: str = ""
 
     @property
     def end(self) -> datetime:
@@ -90,11 +94,17 @@ class SleepLog:
     `notes` maps a *pair index* (0-based: pair 0 = entries [0,1], pair 1 =
     entries [2,3], ...) to a free-form multi-line note. Notes only survive
     in the JSON format -- the plaintext format has no place to put them.
+
+    `marks` maps a pair index to a mark: "alarm" (woken by an alarm),
+    "delayed" (stayed up / slept on purpose at another time) or "both".
+    Marked sleeps can be left out of trend fits and projections. JSON only,
+    like notes.
     """
 
     timestamps: list[datetime] = field(default_factory=list)
     group_breaks: set[int] = field(default_factory=set)
     notes: dict[int, str] = field(default_factory=dict)
+    marks: dict[int, str] = field(default_factory=dict)
     source_path: Path | None = None
 
     # ---------- parsing (plaintext) ----------
@@ -190,6 +200,8 @@ class SleepLog:
             "group_breaks": sorted(self.group_breaks),
             "notes": {str(k): v for k, v in self.notes.items()},
         }
+        if self.marks:
+            data["marks"] = {str(k): v for k, v in sorted(self.marks.items())}
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         self.source_path = path
         return path
@@ -207,6 +219,7 @@ class SleepLog:
             timestamps.append(dt)
         group_breaks = set(data.get("group_breaks", []))
         notes = {int(k): v for k, v in data.get("notes", {}).items()}
+        marks = {int(k): v for k, v in data.get("marks", {}).items() if v in MARKS}
         result = ParseResult(
             timestamps=timestamps,
             non_ascending_lines=non_ascending,
@@ -214,7 +227,8 @@ class SleepLog:
             skipped_lines=0,
             group_breaks=group_breaks,
         )
-        log = cls(timestamps=timestamps, group_breaks=group_breaks, notes=notes, source_path=path)
+        log = cls(timestamps=timestamps, group_breaks=group_breaks, notes=notes, marks=marks,
+                  source_path=path)
         return log, result
 
     # ---------- import ----------
@@ -245,6 +259,8 @@ class SleepLog:
         if other is not None and other.notes:
             pair_offset = offset // 2
             self.notes.update({pair_offset + k: v for k, v in other.notes.items()})
+        if other is not None and other.marks:
+            self.marks.update({offset // 2 + k: v for k, v in other.marks.items()})
         return result
 
     # ---------- merging (overlap-aware) ----------
@@ -256,17 +272,20 @@ class SleepLog:
             wake = ts[i + 1] if i + 1 < len(ts) else None
             last_idx = i + 1 if wake is not None else i
             pairs.append(_Pair(ts[i], wake, self.notes.get(i // 2, ""),
-                               last_idx in self.group_breaks, src))
+                               last_idx in self.group_breaks, src,
+                               self.marks.get(i // 2, "")))
         return pairs
 
     def _set_from_pairs(self, pairs: list[_Pair]) -> None:
-        self.timestamps, self.group_breaks, self.notes = [], set(), {}
+        self.timestamps, self.group_breaks, self.notes, self.marks = [], set(), {}, {}
         for n, p in enumerate(pairs):
             self.timestamps.append(p.sleep)
             if p.wake is not None:
                 self.timestamps.append(p.wake)
             if p.note:
                 self.notes[n] = p.note
+            if p.mark:
+                self.marks[n] = p.mark
             nxt = pairs[n + 1] if n + 1 < len(pairs) else None
             # Keep each source's cycle grouping, and always start a new group
             # where data from the two sources meets.
@@ -356,6 +375,7 @@ class SleepLog:
         self.timestamps.insert(idx, dt)
         self.group_breaks = {b + 1 if b >= idx else b for b in self.group_breaks}
         self.notes = {(k + 1 if k >= (idx + 1) // 2 else k): v for k, v in self.notes.items()}
+        self.marks = {(k + 1 if k >= (idx + 1) // 2 else k): v for k, v in self.marks.items()}
         return idx
 
     def edit_entry(self, index: int, dt: datetime) -> None:
@@ -366,6 +386,7 @@ class SleepLog:
         self.group_breaks = {(b - 1 if b > index else b) for b in self.group_breaks if b != index}
         pair = index // 2
         self.notes = {(k - 1 if k > pair else k): v for k, v in self.notes.items() if k != pair}
+        self.marks = {(k - 1 if k > pair else k): v for k, v in self.marks.items() if k != pair}
 
     def is_ascending(self) -> bool:
         return all(

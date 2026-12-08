@@ -262,7 +262,7 @@ class ChartTab(QWidget):
                str(s.projection_method), int(s.projection_half_life_days), int(s.fourier_terms),
                bool(s.projection_use_naps), bool(s.projection_use_brief),
                int(s.backtest_onsets), bool(s.chart_backtest_line), int(s.periodogram_min_hours),
-               int(s.periodogram_max_hours),
+               int(s.periodogram_max_hours), bool(s.fit_skip_marked),
                chart_sel if use_sel else None)
         if key == self._trend_cache_key:
             return self._trend_cache
@@ -335,6 +335,7 @@ class ChartTab(QWidget):
         tests = int(s.backtest_onsets)
         fit_days = int(s.trend_fit_days)
         key = (self.window.log_revision, id(self.window.log), tests, fit_days, limits,
+               bool(s.fit_skip_marked),
                tuple(sorted((k, v if not isinstance(v, list) else len(v))
                             for k, v in opts.items())))
         if key == getattr(self, "_bt_key", None):
@@ -812,6 +813,7 @@ class ChartTab(QWidget):
         visible = compute_visible_rows(self.canvas.height(), row_px, self.canvas.font_pt)
         mode = str(self.window.settings.chart_row_stats)
         self.canvas.row_stats_mode = mode
+        self.canvas.marks = getattr(self.window.log, "marks", None) or {}
         if mode != "off":
             a = self.window.analysis()
             if getattr(self, "_onsets_of", None) is not a:

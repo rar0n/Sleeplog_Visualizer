@@ -200,6 +200,12 @@ class AppSettings:
     # shift of its main-sleep onset from the row above (beyond one chart
     # day): "off", "day" or "average" (mean of the last 7 rows).
     chart_row_stats: str = "off"
+    # Sleeps marked in the Sleep table (Mark column): fits (day length,
+    # trend line, projections, back-tests) leave a delayed sleep's onset and
+    # an alarm sleep's length and wake-up out; the plots can leave marked
+    # sleeps (and the wakes next to them) out altogether.
+    fit_skip_marked: bool = True
+    plot_skip_marked: bool = False
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2

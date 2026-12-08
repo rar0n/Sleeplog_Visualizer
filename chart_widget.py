@@ -100,6 +100,7 @@ def to_display_log(log: SleepLog, recording_tz: TimezoneSettings, display_tz: Ti
 # Default chart colors (the default theme's). The active theme's chart
 # colors are pushed in via ActogramCanvas.set_colors(); see themes.py.
 DEFAULT_CHART_COLORS = dict(BUILTIN_THEMES[DEFAULT_THEME]["chart"])
+MARK_HATCH = {"alarm": "///", "delayed": "\\\\\\", "both": "xxx"}  # marked sleeps
 
 # Fixed pixel margins around the plot area, so the plotted area (and thus
 # row-height-in-pixels) is predictable regardless of canvas size.
@@ -453,6 +454,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # rows); main-sleep onsets (display time, sorted) for the shift.
         self.row_stats_mode = "off"
         self.main_onsets: list[datetime] = []
+        self.marks: dict[int, str] = {}  # pair index -> mark (Sleep table Mark column)
         self._row_stats_cache = (None, None)
         self._wheel_callback = None
         self._resize_callback = None
@@ -861,6 +863,29 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     segs, colors=c[key], linewidths=ov.line_width,
                     linestyles=ov.line_style, zorder=5), autolim=False)
 
+    def _draw_marks(self, rows, bar_half_height: float):
+        """Hatching over the asleep bars of marked pairs (self.marks: pair
+        index -> mark): / alarm, \\ delayed, x both."""
+        import bisect
+        ts = self._ts
+        by_mark: dict[str, list] = {}
+        for row_i, (row_start, segs) in enumerate(self._last_rows):
+            for seg_start, seg_end, state in segs:
+                if state != "asleep":
+                    continue
+                i = bisect.bisect_right(ts, seg_start) - 1
+                mark = self.marks.get(i // 2) if i >= 0 else None
+                if mark:
+                    x = (seg_start - row_start).total_seconds() / 3600.0
+                    w = (seg_end - seg_start).total_seconds() / 3600.0
+                    by_mark.setdefault(mark, []).append(
+                        _rect(x, w, row_i - bar_half_height, row_i + bar_half_height))
+        color = self.colors.get("marked", "#e05050")
+        for mark, rects in by_mark.items():
+            self.ax.add_collection(PolyCollection(
+                rects, facecolors="none", edgecolors=color, linewidths=0,
+                hatch=MARK_HATCH.get(mark, "xx"), zorder=2), autolim=False)
+
     def _row_stats(self, display_log, all_rows, day: timedelta):
         """row_stats for every row of the chart, kept for scrolling."""
         ts = display_log.timestamps
@@ -946,6 +971,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         for color, rects in bars_by_color.items():
             ax.add_collection(PolyCollection(rects, facecolors=color, edgecolors="none",
                                              linewidths=0), autolim=False)
+        if self.marks:
+            self._draw_marks(rows, bar_half_height)
         if dst_tints:
             ax.add_collection(PolyCollection(
                 dst_tints, facecolors=to_rgba(c["dst_tint"], self.dst_tint_opacity),

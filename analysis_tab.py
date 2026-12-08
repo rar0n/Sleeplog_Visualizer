@@ -2109,7 +2109,7 @@ class AnalysisTab(QWidget):
     def _draw(self):
         w = self.window
         s = w.settings
-        result = w.analysis() if w.log.timestamps else None
+        result = w.plot_analysis() if w.log.timestamps else None
         start = end = None
         range_text = ""
         if result is not None:

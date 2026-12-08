@@ -646,6 +646,33 @@ class SettingsTab(QWidget):
             "Used by the stats, plots, day length and trend line."))
         self._sync_merge_enabled()
 
+        # Marked sleeps (Sleep table's Mark column): left out of fits/plots.
+        marked_group = QGroupBox("")
+        marked_layout = QVBoxLayout(marked_group)
+        self.fit_marked_check = QCheckBox("Leave marked sleeps out of fits")
+        self.fit_marked_check.setToolTip(
+            "On: the day length, trend line, projections and back-tests leave out the onset "
+            "of a sleep marked Delayed (stayed up or went to bed early on purpose) and the "
+            "length and wake-up of a sleep marked Alarm (woken by an alarm or someone). They "
+            "still count as sleep in the periodogram and Fourier series, and their days still "
+            "count. Shared by all themes.")
+        self.fit_marked_check.setChecked(bool(s.fit_skip_marked))
+        self.fit_marked_check.toggled.connect(self._on_marked)
+        marked_layout.addWidget(self.fit_marked_check)
+        self.plot_marked_check = QCheckBox("Leave marked sleeps out of the plots")
+        self.plot_marked_check.setToolTip(
+            "On: the Plots tab leaves every marked sleep out, with the wakes before and after "
+            "it. The Chart tab's statistics keep them. Shared by all themes.")
+        self.plot_marked_check.setChecked(bool(s.plot_skip_marked))
+        self.plot_marked_check.toggled.connect(self._on_marked)
+        marked_layout.addWidget(self.plot_marked_check)
+        self._color_row(marked_layout, "Chart hatching", [(None, "chart.marked")],
+                        "Color of the hatching over marked sleeps on the chart: / Alarm, "
+                        "\\ Delayed, x both.")
+        marked_layout.addWidget(italic_note(
+            "Mark sleeps in the Sleep table (Mark column, or right-click rows). Marks are "
+            "saved in .json logs only."))
+
         plot_grid_group = QGroupBox("")
         plot_grid_layout = QVBoxLayout(plot_grid_group)
         self._color_row(plot_grid_layout, "Plot area",
@@ -948,6 +975,7 @@ class SettingsTab(QWidget):
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Naps", naps_group, "half"),
                            grid.block("Short wakes", merge_group, "half"),
+                           grid.block("Marked sleeps", marked_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
@@ -1339,6 +1367,13 @@ class SettingsTab(QWidget):
         self.window.apply_analysis_options()
         self._changed()
 
+    def _on_marked(self, *_):
+        s = self.window.settings
+        s.fit_skip_marked = self.fit_marked_check.isChecked()
+        s.plot_skip_marked = self.plot_marked_check.isChecked()
+        self.window.apply_analysis_options()
+        self._changed()
+
     def _on_naps(self, *_):
         s = self.window.settings
         s.ignore_naps = self.ignore_naps_check.isChecked()
@@ -1461,6 +1496,11 @@ class SettingsTab(QWidget):
             getattr(widget, setter)(value)
             widget.blockSignals(False)
         self._sync_merge_enabled()
+        for widget, value in ((self.fit_marked_check, bool(s.fit_skip_marked)),
+                              (self.plot_marked_check, bool(s.plot_skip_marked))):
+            widget.blockSignals(True)
+            widget.setChecked(value)
+            widget.blockSignals(False)
         grid_changed = False
         for key, spin in self.grid_spins.items():
             grid_changed |= spin.value() != int(getattr(s, key))

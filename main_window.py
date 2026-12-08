@@ -298,13 +298,25 @@ class MainWindow(QMainWindow):
         s = self.settings
         key = (id(self.log), self.log_revision, self.recording_tz, self.display_tz,
                bool(s.ignore_naps), int(s.nap_max_minutes),
-               bool(s.merge_wakes), int(s.merge_max_minutes))
+               bool(s.merge_wakes), int(s.merge_max_minutes), bool(s.fit_skip_marked))
         if self._analysis is None or self._analysis_key != key:
             self._analysis = A.analyze(self.log, self.recording_tz, self.display_tz,
                                        bool(s.ignore_naps), int(s.nap_max_minutes),
-                                       bool(s.merge_wakes), int(s.merge_max_minutes))
+                                       bool(s.merge_wakes), int(s.merge_max_minutes),
+                                       skip_marked=bool(s.fit_skip_marked))
             self._analysis_key = key
+            self._plot_analysis = None
         return self._analysis
+
+    def plot_analysis(self) -> A.LogAnalysis:
+        """analysis() for the Plots tab: without marked sleeps (and the
+        wakes next to them) when Settings leave them out of the plots."""
+        a = self.analysis()
+        if not self.settings.plot_skip_marked:
+            return a
+        if getattr(self, "_plot_analysis", None) is None or self._plot_analysis[0] is not a:
+            self._plot_analysis = (a, A.without_marked(a))
+        return self._plot_analysis[1]
 
     def apply_analysis_options(self):
         """After Ignore naps / nap limit / short wake merging changed."""

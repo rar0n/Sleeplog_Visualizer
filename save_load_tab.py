@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 LOG_FILE_FILTER = "Sleep log files (*.json *.txt);;JSON files (*.json);;Text files (*.txt);;All files (*)"
 # Save dialog: file type -> extension added when the name has none of ours.
 SAVE_FILTERS = {
-    "JSON, keeps notes (*.json)": ".json",
-    "Sleeplog plain text, no notes (*.txt)": ".txt",
+    "JSON, keeps notes and marks (*.json)": ".json",
+    "Sleeplog plain text, no notes or marks (*.txt)": ".txt",
     "All files (*)": ".json",
 }
 LOG_EXTENSIONS = (".json", ".txt")
@@ -73,8 +73,8 @@ class SaveLoadTab(QWidget):
         import_btn = QPushButton("Import && Append...")
         load_btn.setToolTip("Open a log (.json or .txt). If data is already loaded, you can replace it "
                             "or merge into it.")
-        save_btn.setToolTip("Save the current log. JSON keeps notes; .txt is the plain Sleeplog "
-                            "format, without notes. The extension is added if you leave it out.")
+        save_btn.setToolTip("Save the current log. JSON keeps notes and marks; .txt is the plain Sleeplog "
+                            "format, without them. The extension is added if you leave it out.")
         import_btn.setToolTip("Merge another Sleeplog file into the current log.")
         load_btn.clicked.connect(self.on_load)
         save_btn.clicked.connect(self.on_save)
@@ -83,7 +83,7 @@ class SaveLoadTab(QWidget):
             btn_row.addWidget(b)
         btn_row.addStretch()
         fg.addLayout(btn_row)
-        fg.addWidget(italic_note("JSON keeps notes. Plain text (.txt) is the original Sleeplog format."))
+        fg.addWidget(italic_note("JSON keeps notes and marks. Plain text (.txt) is the original Sleeplog format."))
 
         # --- Sleepmeter FE ---
         sm_group = QGroupBox("")
@@ -344,11 +344,13 @@ class SaveLoadTab(QWidget):
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
             if resp != QMessageBox.Yes:
                 return
-        if path.lower().endswith(".txt") and self.window.log.notes:
+        log = self.window.log
+        if path.lower().endswith(".txt") and (log.notes or log.marks):
+            what = " and ".join(w for w, has in (("notes", log.notes), ("marks", log.marks)) if has)
             resp = QMessageBox.question(
-                self, "Notes will be lost",
-                "The plaintext format can't store notes. Save as .json instead to keep them, "
-                "or continue and lose the notes?",
+                self, f"{what.capitalize()} will be lost",
+                f"The plaintext format can't store {what}. Save as .json instead to keep them, "
+                f"or continue and lose the {what}?",
                 QMessageBox.Save | QMessageBox.Cancel)
             if resp != QMessageBox.Save:
                 return

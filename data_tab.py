@@ -22,7 +22,9 @@ from PySide6.QtWidgets import (
 
 from analysis import normalize_selection
 from marker_scrollbar import MarkerScrollBar
-from table_model import SleepTableModel, NotesDelegate, DateDelegate, NOTES_COL, DATE_COLS
+from data_model import MARKS
+from table_model import (SleepTableModel, NotesDelegate, DateDelegate, MarkDelegate, NOTES_COL,
+                         DATE_COLS, COL_MARK)
 
 if TYPE_CHECKING:
     from main_window import MainWindow
@@ -55,6 +57,8 @@ class DataTab(QWidget):
         self.table.setModel(self.model)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setItemDelegateForColumn(NOTES_COL, NotesDelegate(self.table))
+        self.table.setItemDelegateForColumn(COL_MARK, MarkDelegate(self.table))
+        self.table.horizontalHeader().setSectionResizeMode(COL_MARK, QHeaderView.ResizeToContents)
         for col in DATE_COLS:
             self.table.setItemDelegateForColumn(col, DateDelegate(self.table))
         self.table.setWordWrap(True)
@@ -86,10 +90,14 @@ class DataTab(QWidget):
             return
         self.window.set_selection(self._selected_blocks(), source=self)
 
-    def _selected_blocks(self):
+    def _selected_rows(self) -> list[int]:
+        """Selected rows of logged pairs (not pending rows), in order."""
         pairs = self.model.row_count_pairs()
-        rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
+        return sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
                        if i.row() < pairs})
+
+    def _selected_blocks(self):
+        rows = self._selected_rows()
         runs: list[list[int]] = []
         for r in rows:  # runs of consecutive rows -> one block range each
             if runs and r == runs[-1][1] + 1:
@@ -102,6 +110,16 @@ class DataTab(QWidget):
         sel = self._selected_blocks()
         w = self.window
         menu = QMenu(self)
+        rows = self._selected_rows()
+        for mark, label in (*MARKS.items(), ("", "No mark")):
+            text = f"Mark as {label}" if mark else "Clear mark"
+            act = QAction(text, menu)
+            act.setEnabled(bool(rows))
+            act.setToolTip("Marked sleeps can be left out of fits and plots (Settings → Plots → "
+                           "Marked sleeps).")
+            act.triggered.connect(lambda _=False, m=mark: self.model.set_marks(rows, m))
+            menu.addAction(act)
+        menu.addSeparator()
         for text, slot in (
                 ("Show selection in chart", lambda: w.show_selection_in(sel, "chart")),
                 ("Show selection in chart and go there",
@@ -165,7 +183,7 @@ class DataTab(QWidget):
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle("Clear all")
         box.setText(f"Delete all {n} row{'s' if n != 1 else ''} of the sleep log?")
-        box.setInformativeText("Notes and cycle breaks go too. The log file itself is only "
+        box.setInformativeText("Notes, marks and cycle breaks go too. The log file itself is only "
                                "changed if you save afterwards.")
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)
