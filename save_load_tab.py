@@ -1,8 +1,10 @@
 """
-SaveLoadTab: Load / Save / Import & Append for Sleeplog files (.json with
-notes, or the original plain-text Sleeplog format, .txt), Sleepmeter FE
-(.csv) import, and a Messages box logging what each action did. The two
-file blocks sit side by side when there is room (settings_page.flow).
+SaveLoadTab, in four groups: Sleep log file (Open / Save / Save as, for
+Sleeplog files: .json with notes and marks, or the original plain-text
+Sleeplog format, .txt), Import into the current log (Sleeplog file,
+Sleepmeter FE .csv), Export (selected Sleep table rows, Chart / Plots as
+PDF, pdf_export.py), and a Messages box logging what each action did. The
+blocks sit side by side when there is room (settings_page.flow).
 
 Whenever incoming data is merged into a non-empty log and some of it
 overlaps existing entries in time, the user chooses per import whether to
@@ -21,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
-from settings_page import flow, group_block, italic_note
+from settings_page import flow, group_block, italic_note, subgroup_block
 from sleepmeter_import import (
     SleepmeterImportError, count_mismatches, describe_offsets, import_sleepmeter, suggest_timezone,
 )
@@ -64,28 +66,44 @@ class SaveLoadTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 12)
 
-        # --- Sleeplog file ---
+        # --- Sleep log file ---
         file_group = QGroupBox("")
         fg = QVBoxLayout(file_group)
+        self.current_file_label = QLabel()
+        self.current_file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.current_file_label.setWordWrap(True)
+        fg.addWidget(self.current_file_label)
         btn_row = QHBoxLayout()
-        load_btn = QPushButton("Load...")
-        save_btn = QPushButton("Save...")
-        import_btn = QPushButton("Import && Append...")
+        load_btn = QPushButton("Open...")
+        save_btn = QPushButton("Save")
+        save_as_btn = QPushButton("Save as...")
         load_btn.setToolTip("Open a log (.json or .txt). If data is already loaded, you can replace it "
                             "or merge into it.")
-        save_btn.setToolTip("Save the current log. JSON keeps notes and marks; .txt is the plain Sleeplog "
-                            "format, without them. The extension is added if you leave it out.")
-        import_btn.setToolTip("Merge another Sleeplog file into the current log.")
+        save_btn.setToolTip("Save the log to its current file (asks for a name when it has none).")
+        save_as_btn.setToolTip("Save the log to a new file. JSON keeps notes and marks; .txt is the "
+                               "plain Sleeplog format, without them. The extension is added if you "
+                               "leave it out.")
         load_btn.clicked.connect(self.on_load)
-        save_btn.clicked.connect(self.on_save)
-        import_btn.clicked.connect(self.on_import)
-        for b in (load_btn, save_btn, import_btn):
+        save_btn.clicked.connect(self.on_save_current)
+        save_as_btn.clicked.connect(self.on_save)
+        for b in (load_btn, save_btn, save_as_btn):
             btn_row.addWidget(b)
         btn_row.addStretch()
         fg.addLayout(btn_row)
         fg.addWidget(italic_note("JSON keeps notes and marks. Plain text (.txt) is the original Sleeplog format."))
 
-        # --- Sleepmeter FE ---
+        # --- Import (merge into the current log) ---
+        import_group = QGroupBox("")
+        ig = QVBoxLayout(import_group)
+        import_row = QHBoxLayout()
+        import_btn = QPushButton("Sleeplog file...")
+        import_btn.setToolTip("Merge another Sleeplog file (.json or .txt) into the current log. "
+                              "Where they overlap you choose which side wins.")
+        import_btn.clicked.connect(self.on_import)
+        import_row.addWidget(import_btn)
+        import_row.addStretch()
+        ig.addLayout(import_row)
+
         sm_group = QGroupBox("")
         sg = QVBoxLayout(sm_group)
         boxed = QHBoxLayout()
@@ -114,7 +132,7 @@ class SaveLoadTab(QWidget):
         grid.addWidget(self.sm_notes_check, 1, 0, 1, 3)
         sg.addLayout(boxed)
         sm_btn_row = QHBoxLayout()
-        sm_btn = QPushButton("Import Sleepmeter FE...")
+        sm_btn = QPushButton("Sleepmeter FE export (.csv)...")
         sm_btn.setToolTip("Read a Sleepmeter FE .csv export and merge it into the current log.")
         sm_btn.clicked.connect(self.on_import_sleepmeter)
         sm_btn_row.addWidget(sm_btn)
@@ -124,17 +142,37 @@ class SaveLoadTab(QWidget):
         self.sm_bedtime_radio.toggled.connect(self._remember_sm_options)
         self.sm_notes_check.toggled.connect(self._remember_sm_options)
 
+        ig.addWidget(subgroup_block("Sleepmeter FE (Android)", sm_group, space_above=True))
+
+        # --- Export ---
+        export_group = QGroupBox("")
+        eg = QVBoxLayout(export_group)
+        export_row = QHBoxLayout()
+        rows_btn = QPushButton("Selected Sleep table rows...")
+        rows_btn.setToolTip("Save the rows selected in the Sleep table as a new .json or .txt "
+                            "file (also on the table's right-click menu).")
+        rows_btn.clicked.connect(self.on_export_rows)
+        chart_btn = QPushButton("Chart as PDF...")
+        chart_btn.setToolTip("The sleep chart as a PDF, drawn for the paper: whole log, chart "
+                             "selection, the rows on screen or a date range, over as many pages "
+                             "as it takes.")
+        chart_btn.clicked.connect(lambda: self.on_export_pdf("chart"))
+        plots_btn = QPushButton("Plots as PDF...")
+        plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
+        plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
+        for b in (rows_btn, chart_btn, plots_btn):
+            export_row.addWidget(b)
+        export_row.addStretch()
+        eg.addLayout(export_row)
+        eg.addWidget(italic_note("Exports write new files; the open log and its file stay as "
+                                 "they are."))
+
         blocks = flow(
-            group_block("Sleeplog file", file_group, space_above=False),
-            group_block("Sleepmeter FE (Android) export", sm_group, space_above=False),
+            group_block("Sleep log file", file_group, space_above=False),
+            group_block("Import into the current log", import_group, space_above=False),
+            group_block("Export", export_group, space_above=False),
             reorder=False)
         layout.addLayout(blocks)
-
-        self.current_file_label = QLabel()
-        self.current_file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.current_file_label.setWordWrap(True)
-        self.current_file_label.setContentsMargins(0, 8, 0, 0)
-        layout.addWidget(self.current_file_label)
 
         # --- Messages ---
         msg_group = QGroupBox("")
@@ -345,6 +383,11 @@ class SaveLoadTab(QWidget):
                 QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel)
             if resp != QMessageBox.Yes:
                 return None
+        return (path, typed) if self._save_checks(log, path) else None
+
+    def _save_checks(self, log: SleepLog, path: str) -> bool:
+        """Asks before losing notes/marks in .txt or saving non-ascending
+        entries. True = go ahead."""
         if path.lower().endswith(".txt") and (log.notes or log.marks):
             what = " and ".join(w for w, has in (("notes", log.notes), ("marks", log.marks)) if has)
             resp = QMessageBox.question(
@@ -353,13 +396,13 @@ class SaveLoadTab(QWidget):
                 f"or continue and lose the {what}?",
                 QMessageBox.Save | QMessageBox.Cancel)
             if resp != QMessageBox.Save:
-                return None
+                return False
         if not log.is_ascending():
             resp = QMessageBox.question(self, "Non-ascending data",
                                          "Some entries are not in ascending order. Save anyway?")
             if resp != QMessageBox.Yes:
-                return None
-        return path, typed
+                return False
+        return True
 
     def on_save(self):
         source = self.window.log.source_path
@@ -380,6 +423,42 @@ class SaveLoadTab(QWidget):
         self.update_current_file()
         added = f" (added {Path(path).suffix})" if path != typed else ""
         self.log_message(f"Saved {self.window.log.entry_count} entries to {path}{added}")
+
+    def on_save_current(self):
+        """Save to the current file, with the same checks; Save as when the
+        log has no file yet."""
+        log = self.window.log
+        path = str(log.source_path) if log.source_path else ""
+        if not path or Path(path).suffix.lower() not in LOG_EXTENSIONS:
+            self.on_save()
+            return
+        if not self._save_checks(log, path):
+            return
+        try:
+            log.save(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Save error", str(e))
+            return
+        self.update_current_file()
+        self.log_message(f"Saved {log.entry_count} entries to {path}")
+        self.window.statusBar().showMessage(f"Saved {path}", 6000)
+
+    def on_export_rows(self):
+        rows = self.window.data_tab.selected_rows()
+        if not rows:
+            QMessageBox.information(
+                self, "Export selected rows",
+                "Select rows in the Sleep table first (or a range in the chart, then its "
+                "right-click menu: Show selection in Sleep table).")
+            return
+        self.export_rows(rows)
+
+    def on_export_pdf(self, what: str):
+        from pdf_export import PdfExportDialog
+        if not self.window.log.timestamps:
+            QMessageBox.information(self, "Export PDF", "Load or import a sleep log first.")
+            return
+        PdfExportDialog(self.window, what, self).exec()
 
     def export_rows(self, rows: list[int]):
         """Save the Sleep table rows `rows` (pairs) as a new file; the

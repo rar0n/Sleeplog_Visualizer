@@ -2124,22 +2124,18 @@ class AnalysisTab(QWidget):
             return start, None, f"last {self.days_spin.value()} days"
         return None, None, "all data"
 
-    def _draw(self):
+    def plot_options(self, result, start, end, colors: dict, crowd: int) -> PlotOptions:
+        """The plots' drawing options (Settings), for `colors` (a theme's
+        plot colors) and a grid of `crowd` rows or columns (font steps)."""
         w = self.window
         s = w.settings
-        result = w.plot_analysis() if w.log.timestamps else None
-        start = end = None
-        range_text = ""
-        if result is not None:
-            start, end, range_text = self._range(result)
-        crowd = max(self._rows, self._cols)
         limits = (float(s.n24_min_hours), float(s.n24_max_hours))
         day_length = None
         if result is not None and any(c.plot == CIRCADIAN for c in self.cells):
             mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
             day_length = A.estimate_day_length(mains, limits=limits)
-        options = PlotOptions(
-            colors=w.theme["plot"],
+        return PlotOptions(
+            colors=colors,
             naps_note=(f"naps under {s.nap_max_minutes} min left out" if s.ignore_naps else ""),
             small=0 if crowd == 1 else (1 if crowd <= 3 else 2),
             look=s.look(),
@@ -2155,6 +2151,16 @@ class AnalysisTab(QWidget):
             to_utc=w.display_tz.to_utc,
             day_length=day_length,
             predict_days=int(s.predict_days))
+
+    def _draw(self):
+        w = self.window
+        result = w.plot_analysis() if w.log.timestamps else None
+        start = end = None
+        range_text = ""
+        if result is not None:
+            start, end, range_text = self._range(result)
+        options = self.plot_options(result, start, end, w.theme["plot"],
+                                    max(self._rows, self._cols))
         began = time.monotonic()
         self.progress.setRange(0, len(self.cells))
         for i, cell in enumerate(self.cells):

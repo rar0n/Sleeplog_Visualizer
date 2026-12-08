@@ -1,0 +1,398 @@
+"""
+PDF export (Save / Load -> Export): the sleep chart and the Plots tab drawn
+again for paper, as vector graphics (matplotlib's PDF backend), not as a
+screenshot: fonts are in points, so the result doesn't depend on the
+window's size and stays sharp at any zoom.
+
+Chart: rows from the whole log, the chart selection, the rows on screen or
+a date range, `rows` per page (or all on one page), with the chart's
+overlays (trend line, prediction, moon, marks, sleep and shift column) and
+days per line / Non-24 normalization. Plots: rows x columns of them per
+page (1x1 = one large plot per page, up to 3x3), in the tab's order, each
+with its info line and its view (zoom, log scale). Colors: printer-friendly (the Light theme's, with the user's
+Light overrides) or the current theme's. PdfExportDialog asks and
+remembers the choices (quiet keys pdf_*).
+"""
+from __future__ import annotations
+
+import textwrap
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
+from matplotlib.ticker import FuncFormatter
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import (
+    QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
+    QGridLayout, QHBoxLayout, QLabel, QMessageBox, QRadioButton, QVBoxLayout,
+)
+
+from chart_widget import (
+    ActogramCanvas, build_rows, chart_margins_px, compute_visible_rows, effective_row_height_px,
+)
+from custom_widgets import SliderSpinBox, SpinSlider, spin_slider_inline
+from settings_page import italic_note
+from themes import resolve_theme
+
+if TYPE_CHECKING:
+    from main_window import MainWindow
+
+PAPER_INCHES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}
+PT = 72.0  # the figures are laid out at 72 dpi: one pixel = one point
+PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
+CHART_RANGES = {"all": "Whole log", "selection": "Chart selection", "visible": "Rows on screen",
+                "dates": "From / to dates"}
+
+
+def page_inches(paper: str, landscape: bool) -> tuple[float, float]:
+    w, h = PAPER_INCHES.get(paper, PAPER_INCHES["A4"])
+    return (h, w) if landscape else (w, h)
+
+
+def export_theme(window: "MainWindow", print_colors: bool) -> dict:
+    s = window.settings
+    return resolve_theme("Light", s.color_overrides()) if print_colors else window.theme
+
+
+class _PaperCanvas(ActogramCanvas):
+    """An ActogramCanvas that is never shown: its size is the page's, in
+    points (render() lays out its margins from width()/height()), and the
+    screen-only steps (Agg draw, blitting) are skipped."""
+
+    def __init__(self, width_pt: float, height_pt: float):
+        super().__init__()
+        self._size = (width_pt, height_pt)
+        self.fig.set_dpi(PT)
+        self.fig.set_size_inches(width_pt / PT, height_pt / PT)
+
+    def width(self) -> int:  # noqa: D102 - Qt override
+        return int(self._size[0])
+
+    def height(self) -> int:  # noqa: D102 - Qt override
+        return int(self._size[1])
+
+    def draw(self):
+        pass
+
+    def copy_from_bbox(self, bbox):
+        return None
+
+    def _blit_overlays(self):
+        pass
+
+
+def chart_row_span(window: "MainWindow", rows, how: str, first: date | None = None,
+                   last: date | None = None) -> tuple[int, int]:
+    """Rows [r0, r1) of `rows` (build_rows) for a CHART_RANGES choice."""
+    tab = window.chart_tab
+    n = len(rows)
+    if how == "visible":
+        s = window.settings
+        cfg_dpl = s.days_per_line
+        row_px = effective_row_height_px(s.row_height_px, cfg_dpl)
+        visible = compute_visible_rows(tab.canvas.height(), row_px, tab.canvas.font_pt)
+        r0 = min(tab.vscroll.value(), max(n - 1, 0))
+        return r0, min(n, r0 + visible)
+    if how == "selection" and tab.canvas.selection:
+        ts = tab._cached_display_log().timestamps
+        a = ts[min(f for f, _ in tab.canvas.selection)]
+        b = ts[min(max(l for _, l in tab.canvas.selection), len(ts) - 1)]
+        span = rows[1][0] - rows[0][0] if n > 1 else timedelta(days=1)
+        width = span * window.settings.days_per_line
+        hit = [i for i, (start, _) in enumerate(rows) if start < b and start + width > a]
+        if hit:
+            return hit[0], hit[-1] + 1
+    if how == "dates" and first is not None and last is not None:
+        hit = [i for i, (start, _) in enumerate(rows) if first <= start.date() <= last]
+        if hit:
+            return hit[0], hit[-1] + 1
+    return 0, n
+
+
+def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
+                     print_colors: bool, how: str, rows_per_page: int, one_page: bool,
+                     first: date | None = None, last: date | None = None) -> int:
+    """Writes the chart to `path`; returns the number of pages."""
+    tab = window.chart_tab
+    tab.refresh()  # the overlay and row stats as the chart has them now
+    src = tab.canvas
+    config = tab._config()
+    display_log = tab._cached_display_log()
+    rows = build_rows(display_log, config)
+    r0, r1 = chart_row_span(window, rows, how, first, last)
+    count = max(1, r1 - r0)
+    per_page = count if one_page else max(5, int(rows_per_page))
+    w_in, h_in = page_inches(paper, landscape)
+    canvas = _PaperCanvas(w_in * PT, h_in * PT)
+    s = window.settings
+    theme = export_theme(window, print_colors)
+    canvas.set_colors(theme["chart"], src.selection_opacity, src.label_opacity,
+                      src.dst_tint_opacity)
+    canvas.font_pt = src.font_pt
+    canvas.overlay = src.overlay
+    canvas.row_stats_mode = src.row_stats_mode
+    canvas.main_onsets = src.main_onsets
+    canvas.marks = src.marks
+    _, _, top, bottom = chart_margins_px(canvas.font_pt, canvas.row_stats_mode != "off")
+    footer_pt = 18.0
+    page_h = h_in * PT
+    row_pt = max(2.0, (page_h - top - bottom - footer_pt) / per_page)
+    name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
+    pages = (count + per_page - 1) // per_page
+    with PdfPages(path) as pdf:
+        for page in range(pages):
+            off = r0 + page * per_page
+            n = min(per_page, r1 - off)
+            canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
+                          row_height_px=int(row_pt), local_tz=window.recording_tz)
+            canvas.fig.subplots_adjust(bottom=(bottom + footer_pt) / page_h)
+            if n < per_page:  # a short last page keeps the row height, rows at the top
+                canvas.ax.set_ylim(per_page - 0.5, -0.5)
+            first_row, last_row = rows[off][0], rows[off + n - 1][0]
+            for old in list(canvas.fig.texts):
+                old.remove()  # the last page's footer
+            canvas.fig.text(0.5, 6.0 / page_h,
+                            f"{name}  ·  {first_row:%Y.%m.%d} – {last_row:%Y.%m.%d}  ·  "
+                            f"page {page + 1} of {pages}  ·  exported {datetime.now():%Y.%m.%d %H:%M}",
+                            ha="center", va="bottom", fontsize=6.5,
+                            color=theme["chart"]["text"])
+            pdf.savefig(canvas.fig, facecolor=canvas.fig.get_facecolor())
+    canvas.deleteLater()
+    return pages
+
+
+def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
+                     print_colors: bool, rows: int = 2, cols: int = 2) -> int:
+    """Writes the Plots tab to `path`; returns the number of pages."""
+    import analysis_tab as T
+    tab = window.analysis_tab
+    tab._draw()  # the cells' layers and views as they are now
+    result = window.plot_analysis() if window.log.timestamps else None
+    start = end = None
+    range_text = ""
+    if result is not None:
+        start, end, range_text = tab._range(result)
+    colors = export_theme(window, print_colors)["plot"]
+    cells = list(tab.cells)
+    w_in, h_in = page_inches(paper, landscape)
+    rows = max(1, min(PLOTS_PER_PAGE_MAX, int(rows)))
+    cols = max(1, min(PLOTS_PER_PAGE_MAX, int(cols)))
+    options = tab.plot_options(result, start, end, colors, max(rows, cols))
+    title_pt, label_pt, tick_pt = options.font_sizes()
+
+    def draw(fig, ax, cell, wrap_pt: float):
+        info, _ = T.draw_plot(fig, ax, cell.plot, cell.layers, range_text, options,
+                              cell._moons())
+        if cell.log_y:
+            ax.set_yscale("log")
+            ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
+        ax.set_xlim(*cell.ax.get_xlim())  # the view shown on screen
+        ax.set_ylim(*cell.ax.get_ylim())
+        if info:
+            chars = max(30, int(wrap_pt / (tick_pt * 0.56)))
+            ax.annotate("\n".join(textwrap.wrap(info, chars)), (0, 0),
+                        xycoords=ax.xaxis.label, xytext=(0, -4), textcoords="offset points",
+                        ha="left", va="top", fontsize=tick_pt, color=colors["text"],
+                        annotation_clip=False)
+
+    per_page = rows * cols
+    pages = 0
+    with PdfPages(path) as pdf:
+        for first in range(0, len(cells), per_page):
+            fig = Figure(figsize=(w_in, h_in), dpi=PT)
+            axes = fig.subplots(rows, cols, squeeze=False).ravel()
+            for ax, cell in zip(axes, cells[first:first + per_page]):
+                draw(fig, ax, cell, w_in * PT / cols * 0.72)
+            for ax in axes[len(cells[first:first + per_page]):]:
+                ax.set_visible(False)  # the last page's empty places
+            _layout(fig)
+            pdf.savefig(fig, facecolor=fig.get_facecolor())
+            pages += 1
+    return pages
+
+
+def _layout(fig):
+    try:
+        fig.tight_layout(pad=1.5)
+    except ValueError:
+        pass  # too crowded to lay out: matplotlib's default margins
+
+
+class PdfExportDialog(QDialog):
+    """Asks how to export the chart or the plots (remembered), then the
+    file name, and writes the PDF."""
+
+    def __init__(self, window: "MainWindow", what: str, save_tab):
+        super().__init__(window)
+        self.window, self.what, self.save_tab = window, what, save_tab
+        s = window.settings
+        chart = what == "chart"
+        self.setWindowTitle("Chart as PDF" if chart else "Plots as PDF")
+        layout = QVBoxLayout(self)
+        grid = QGridLayout()
+        layout.addLayout(grid)
+        row = 0
+
+        self.paper = QComboBox()
+        self.paper.addItems(list(PAPER_INCHES))
+        self.paper.setCurrentText(s.pdf_paper if s.pdf_paper in PAPER_INCHES else "A4")
+        self.landscape = QCheckBox("Landscape")
+        self.landscape.setChecked(bool(s.pdf_chart_landscape if chart else s.pdf_plots_landscape))
+        grid.addWidget(QLabel("Paper"), row, 0)
+        line = QHBoxLayout()
+        line.addWidget(self.paper)
+        line.addSpacing(12)
+        line.addWidget(self.landscape)
+        line.addStretch(1)
+        grid.addLayout(line, row, 1)
+        row += 1
+        self.print_colors = QCheckBox("Printer-friendly colors (white background, Light theme)")
+        self.print_colors.setToolTip("Off: the current theme's colors, as on screen.")
+        self.print_colors.setChecked(bool(s.pdf_print_colors))
+        grid.addWidget(self.print_colors, row, 0, 1, 2)
+        row += 1
+
+        if chart:
+            self.range_group = QButtonGroup(self)
+            self.range_radios: dict[str, QRadioButton] = {}
+            grid.addWidget(QLabel("Rows"), row, 0)
+            box = QVBoxLayout()
+            for key, text in CHART_RANGES.items():
+                radio = QRadioButton(text)
+                self.range_group.addButton(radio)
+                self.range_radios[key] = radio
+                if key == "dates":
+                    line = QHBoxLayout()
+                    line.addWidget(radio)
+                    ts = window.log.timestamps
+                    self.date_from, self.date_to = QDateEdit(), QDateEdit()
+                    for edit, value in ((self.date_from, ts[0]), (self.date_to, ts[-1])):
+                        edit.setCalendarPopup(True)
+                        edit.setDisplayFormat("yyyy.MM.dd")
+                        edit.setDate(QDate(value.year, value.month, value.day))
+                        edit.dateChanged.connect(lambda *_: self.range_radios["dates"].setChecked(True))
+                    line.addWidget(self.date_from)
+                    line.addWidget(QLabel("to"))
+                    line.addWidget(self.date_to)
+                    line.addStretch(1)
+                    box.addLayout(line)
+                else:
+                    box.addWidget(radio)
+            has_sel = bool(window.chart_tab.canvas.selection)
+            self.range_radios["selection"].setEnabled(has_sel)
+            key = s.pdf_chart_range if s.pdf_chart_range in CHART_RANGES else "all"
+            if key == "selection" and not has_sel:
+                key = "all"
+            self.range_radios[key].setChecked(True)
+            grid.addLayout(box, row, 1)
+            row += 1
+            self.rows_spin = SliderSpinBox()
+            self.rows_spin.setRange(5, 150)
+            self.rows_spin.setValue(int(s.pdf_chart_rows))
+            self.rows_spin.setToolTip("Chart rows on each page; more rows = thinner rows. About 45 "
+                                      "suits portrait A4 at the default label size.")
+            title = QLabel("Rows per page")
+            title.setToolTip(self.rows_spin.toolTip())
+            grid.addWidget(spin_slider_inline(title, self.rows_spin,
+                                              SpinSlider(self.rows_spin, live=False)), row, 0, 1, 2)
+            row += 1
+            self.one_page = QCheckBox("Fit all rows on one page")
+            self.one_page.setChecked(bool(s.pdf_chart_one_page))
+            self.one_page.toggled.connect(lambda on: self.rows_spin.setEnabled(not on))
+            self.rows_spin.setEnabled(not self.one_page.isChecked())
+            grid.addWidget(self.one_page, row, 0, 1, 2)
+            row += 1
+            layout.addWidget(italic_note(
+                "Days per line, Non-24 normalization and the overlays (trend line, prediction, "
+                "moon, marks, sleep and shift column) are as on the chart."))
+        else:
+            self.plot_spins = {}
+            for key, title, tip in (
+                    ("pdf_plots_rows", "Plots per page: rows",
+                     "Rows of plots on a page (1-3)."),
+                    ("pdf_plots_cols", "Plots per page: columns",
+                     "Columns of plots on a page (1-3). 1 x 1 = one large plot per page.")):
+                spin = SliderSpinBox()
+                spin.setRange(1, PLOTS_PER_PAGE_MAX)
+                spin.setValue(int(getattr(s, key)))
+                spin.setToolTip(tip)
+                label = QLabel(title)
+                label.setToolTip(tip)
+                grid.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)),
+                               row, 0, 1, 2)
+                spin.valueChanged.connect(self._sync_pages)
+                self.plot_spins[key] = spin
+                row += 1
+            self.pages_label = QLabel()
+            grid.addWidget(self.pages_label, row, 0, 1, 2)
+            row += 1
+            self._sync_pages()
+            layout.addWidget(italic_note(
+                "The plots fill the pages in the tab's order. Each keeps its data range, zoom "
+                "and log scale."))
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText("Export...")
+        buttons.accepted.connect(self._export)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _sync_pages(self, *_):
+        n = len(self.window.analysis_tab.cells)
+        per = self.plot_spins["pdf_plots_rows"].value() * self.plot_spins["pdf_plots_cols"].value()
+        pages = (n + per - 1) // per
+        self.pages_label.setText(f"{n} plot{'s' if n != 1 else ''} on {pages} "
+                                 f"page{'s' if pages != 1 else ''}")
+
+    def _remember(self):
+        s = self.window.settings
+        s.pdf_paper = self.paper.currentText()
+        s.pdf_print_colors = self.print_colors.isChecked()
+        if self.what == "chart":
+            s.pdf_chart_landscape = self.landscape.isChecked()
+            s.pdf_chart_range = next(k for k, r in self.range_radios.items() if r.isChecked())
+            s.pdf_chart_rows = int(self.rows_spin.value())
+            s.pdf_chart_one_page = self.one_page.isChecked()
+        else:
+            s.pdf_plots_landscape = self.landscape.isChecked()
+            s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
+            s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
+        s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
+                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_plots_landscape",
+                      "pdf_plots_rows", "pdf_plots_cols"))
+
+    def default_name(self) -> str:
+        log = self.window.log
+        stem = Path(log.source_path).stem if log.source_path else "sleeplog"
+        return f"{stem}_{self.what}.pdf"
+
+    def _export(self):
+        self._remember()
+        start = self.save_tab._start_dir()
+        default = str(Path(start) / self.default_name()) if start else self.default_name()
+        path, _ = QFileDialog.getSaveFileName(self, self.windowTitle(), default,
+                                              "PDF files (*.pdf);;All files (*)")
+        if not path:
+            return
+        if Path(path).suffix.lower() != ".pdf":
+            path += ".pdf"
+        s = self.window.settings
+        try:
+            if self.what == "chart":
+                f, t = self.date_from.date(), self.date_to.date()
+                pages = export_chart_pdf(
+                    self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
+                    s.pdf_chart_range, s.pdf_chart_rows, s.pdf_chart_one_page,
+                    date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()))
+            else:
+                pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
+                                         s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols)
+        except (OSError, ValueError) as e:
+            QMessageBox.critical(self, "Export error", str(e))
+            return
+        text = f"Exported the {self.what} to {path} ({pages} page{'s' if pages != 1 else ''})"
+        self.save_tab.log_message(text)
+        self.window.statusBar().showMessage(text, 10000)
+        self.accept()

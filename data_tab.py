@@ -95,14 +95,14 @@ class DataTab(QWidget):
             return
         self.window.set_selection(self._selected_blocks(), source=self)
 
-    def _selected_rows(self) -> list[int]:
+    def selected_rows(self) -> list[int]:
         """Selected rows of logged pairs (not pending rows), in order."""
         pairs = self.model.row_count_pairs()
         return sorted({i.row() for i in self.table.selectionModel().selectedIndexes()
                        if i.row() < pairs})
 
     def _selected_blocks(self):
-        rows = self._selected_rows()
+        rows = self.selected_rows()
         runs: list[list[int]] = []
         for r in rows:  # runs of consecutive rows -> one block range each
             if runs and r == runs[-1][1] + 1:
@@ -116,7 +116,7 @@ class DataTab(QWidget):
         w = self.window
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
-        rows = self._selected_rows()
+        rows = self.selected_rows()
         for mark, label in (*MARKS.items(), ("", "No mark")):
             text = f"Mark as {label}" if mark else "Clear mark"
             act = QAction(text, menu)

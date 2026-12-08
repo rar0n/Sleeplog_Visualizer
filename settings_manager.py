@@ -135,7 +135,9 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_no
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
-              "verify_short_sleep_minutes")
+              "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
+              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_plots_landscape",
+              "pdf_plots_rows", "pdf_plots_cols")
 
 
 def _read_json(path: Path) -> dict | None:
@@ -211,6 +213,20 @@ class AppSettings:
     verify_long_sleep_hours: int = 22
     verify_long_wake_hours: int = 48
     verify_short_sleep_minutes: int = 0
+    # PDF export (Save / Load -> Export), remembered by its dialog: paper
+    # "A4" | "Letter", printer-friendly colors (the Light theme's) or the
+    # current theme's; chart: orientation, range "all" | "selection" |
+    # "visible" | "dates", rows per page or all on one page; plots:
+    # orientation, plots per page as rows x columns (1-3 each).
+    pdf_paper: str = "A4"
+    pdf_print_colors: bool = True
+    pdf_chart_landscape: bool = False
+    pdf_chart_range: str = "all"
+    pdf_chart_rows: int = 45
+    pdf_chart_one_page: bool = False
+    pdf_plots_landscape: bool = True
+    pdf_plots_rows: int = 2
+    pdf_plots_cols: int = 2
     plot_skip_marked: bool = False
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
