@@ -351,3 +351,13 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## Y axis auto range locks y, Plot legends (2026.12.08.15)
 - Ragnar's rule: **Y axis auto range** (renamed from Auto range) on = y stays fitted: wheel over the plot zooms x only, drag selects an x range. Off: rectangle selection and 2D wheel zoom on scatter / line plots. Left of the y axis / Ctrl + wheel still zoom y and turn it off (explicit y actions).
 - **Plot legends** checkbox on the Plots tab top bar (quiet key plot_legends, default on): legends on multi-kind plots.
+
+## Projection methods and back-test (2026.12.08.16)
+- **Settings → Chart → Trend line and prediction → Method** (projection_method, shared; copy in the Chart side panel's Overlays group, MainWindow.set_projection_method keeps them in step), analysis.project():
+  - **Linear trend** (default, as before): least-squares line through the numbered onsets.
+  - **Weighted trend**: weights halve every **Half-life** days (projection_half_life_days 7) back from the last onset.
+  - **Periodogram peak**: day length = Lomb-Scargle peak of the fitted days (periodogram period range), the line placed by least squares at that slope.
+  - **Last onset + median day**: median onset-to-onset step, from the last onset itself.
+- **Use naps** (projection_use_naps, needs Ignore naps): predicts a nap per predicted day when at least half the fitted days had one (median time after the main sleep's end, median length; drawn like the predicted sleeps); periodogram counts naps as sleep. **Use short wakes** (projection_use_brief, needs Ignore short wakes): predicted sleep length = time asleep; periodogram cuts short wakes out.
+- **Back-test** (backtest_onsets 14, 0 = off): each of the last N onsets predicted from the sleeps before it (same fit window; whole log when fitting to a selection), analysis.backtest -> mean absolute error and bias. The side panel text gives the chosen method's error; its tooltip lists all four methods (early = prediction before the real onset).
+- On Ragnar's 3-week excerpt the periodogram method back-tests best (about 1:40 vs 3:20 linear): its first "main sleep" is a 2:09 sleep 17 h before the next, which pulls the short early linear fits; the periodogram is less sensitive to single onsets.

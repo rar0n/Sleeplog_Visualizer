@@ -376,6 +376,21 @@ class OnsetTrend:
     sleep_hours: float       # mean main-sleep length in the fit
     first_k: int             # k of the fit's first sleep (<= 0)
     points: int              # sleeps in the fit
+    method: str = "linear"   # PROJECTION_METHODS key
+    # Predicted naps (projection with Use naps): (share of cycles with a
+    # nap, hours from the main sleep's end to the nap, nap length), or None.
+    naps: tuple[float, float, float] | None = None
+
+    def nap_after(self, k: int) -> tuple[datetime, datetime] | None:
+        """The predicted nap in cycle k (after onset k's sleep), if naps are
+        predicted and come in at least half the cycles."""
+        if self.naps is None or self.naps[0] < 0.5:
+            return None
+        _, offset, length = self.naps
+        start = self.onset(k) + timedelta(hours=self.sleep_hours + offset)
+        if start + timedelta(hours=length) > self.onset(k + 1):
+            return None
+        return start, start + timedelta(hours=length)
 
     def onset(self, k: int) -> datetime:
         return self.ref + timedelta(hours=k * self.tau_hours)
@@ -396,24 +411,164 @@ def onset_trend(main_sleeps: list[Period], min_points: int = 4,
                 limits: tuple[float, float] = (12.0, 72.0)) -> OnsetTrend | None:
     """Least-squares line through the onsets of `main_sleeps`, each numbered
     by the days (cycles) since the first (numbered_onsets: a long day is
-    one day, a gap in the log skips numbers), so the slope is the mean day. None with too few
+    one day, a gap in the log skips numbers), so the slope is the mean day.
+    None with too few sleeps or a day length outside DAY_LENGTH_RANGE."""
+    return project(main_sleeps, "linear", limits, min_points=min_points)
+
+
+# ---------- projections ----------
+
+PROJECTION_METHODS = {
+    "linear": "Linear trend",
+    "weighted": "Weighted trend (recent days count more)",
+    "periodogram": "Periodogram peak",
+    "median": "Last onset + median day",
+}
+
+
+def _line_fit(ks: list[float], hs: list[float],
+              weights: list[float] | None = None) -> tuple[float, float] | None:
+    """(slope, intercept) of the (weighted) least-squares line h = a + b k."""
+    w = weights or [1.0] * len(ks)
+    sw = sum(w)
+    if sw <= 0:
+        return None
+    mk = sum(wi * k for wi, k in zip(w, ks)) / sw
+    mh = sum(wi * h for wi, h in zip(w, hs)) / sw
+    skk = sum(wi * (k - mk) ** 2 for wi, k in zip(w, ks))
+    if skk <= 0:
+        return None
+    b = sum(wi * (k - mk) * (h - mh) for wi, k, h in zip(w, ks, hs)) / skk
+    return b, mh - b * mk
+
+
+def nap_pattern(main_sleeps: list[Period], naps: list[Period]) -> tuple[float, float, float] | None:
+    """(share of cycles with a nap, median hours from the main sleep's end
+    to the nap, median nap length) over the span of `main_sleeps`."""
+    if len(main_sleeps) < 2:
+        return None
+    a, b = main_sleeps[0].start, main_sleeps[-1].start
+    inside = [n for n in naps if a <= n.start < b]
+    if not inside:
+        return 0.0, 0.0, 0.0
+    ends = [m.end for m in main_sleeps]
+    offsets = []
+    for n in inside:
+        prev = [e for e in ends if e <= n.start]
+        if prev:
+            offsets.append((n.start - prev[-1]).total_seconds() / 3600.0)
+    if not offsets:
+        return 0.0, 0.0, 0.0
+    return (len(inside) / (len(main_sleeps) - 1), statistics.median(offsets),
+            statistics.median(n.hours for n in inside))
+
+
+def project(main_sleeps: list[Period], method: str = "linear",
+            limits: tuple[float, float] = (12.0, 72.0), *, min_points: int = 4,
+            half_life_days: float = 7.0, naps: list[Period] | None = None,
+            brief: list[Period] | None = None, use_naps: bool = False,
+            use_brief: bool = False,
+            pg_range: tuple[float, float] = (16.0, 36.0)) -> OnsetTrend | None:
+    """A projection of the onsets of `main_sleeps` (the fit), by `method`
+    (PROJECTION_METHODS), as an OnsetTrend: onset k at ref + k * tau.
+    - linear: least-squares line through the numbered onsets (see
+      numbered_onsets: a long day is one day, a gap skips numbers).
+    - weighted: the same with weights halving every half_life_days back
+      from the last onset, so a recent change of pace shows sooner.
+    - periodogram: the day length is the Lomb-Scargle peak of the sleep
+      series (naps added as sleep with use_naps, short wakes cut out with
+      use_brief), the line's position the least-squares fit at that slope.
+    - median: the median day (onset to onset, within `limits`) from the last
+      onset itself.
+    Sleep length: the mean main sleep, its time asleep with use_brief.
+    use_naps also predicts naps (OnsetTrend.naps). None with too few
     sleeps or a day length outside DAY_LENGTH_RANGE."""
     if len(main_sleeps) < min_points:
         return None
     t0 = main_sleeps[0].start
     points = numbered_onsets(main_sleeps, limits)
-    ks = [k for k, _ in points]
+    ks = [float(k) for k, _ in points]
     hs = [h for _, h in points]
-    tau = _slope([float(k) for k in ks], hs)
-    lo, hi = DAY_LENGTH_RANGE
-    if tau is None or not lo <= tau <= hi:
+    fit = None
+    if method == "weighted":
+        last = hs[-1]
+        weights = [0.5 ** ((last - h) / 24.0 / max(half_life_days, 0.1)) for h in hs]
+        fit = _line_fit(ks, hs, weights)
+    elif method == "periodogram":
+        pool = list(main_sleeps)
+        if use_naps and naps:
+            pool += [n for n in naps if t0 <= n.start <= main_sleeps[-1].end]
+        cut = ([p for p in brief if t0 <= p.start <= main_sleeps[-1].end]
+               if use_brief and brief else [])
+        pg = periodogram(pool, cut, None, "lomb_scargle", pg_range[0], pg_range[1], limits[1])
+        if pg.peak_hours is not None:
+            tau = pg.peak_hours
+            fit = tau, sum(h - tau * k for k, h in zip(ks, hs)) / len(ks)
+    elif method == "median":
+        steps = [(h1 - h0) / (k1 - k0) for (k0, h0), (k1, h1) in zip(zip(ks, hs), zip(ks[1:], hs[1:]))
+                 if k1 > k0]
+        if steps:
+            tau = statistics.median(steps)
+            fit = tau, hs[-1] - tau * ks[-1]
+    else:
+        fit = _line_fit(ks, hs)
+    if fit is None:
         return None
-    n = len(ks)
-    intercept = sum(hs) / n - tau * sum(ks) / n
-    last_k = ks[-1]
+    tau, intercept = fit
+    lo, hi = DAY_LENGTH_RANGE
+    if not lo <= tau <= hi:
+        return None
+    last_k = int(ks[-1])
     ref = t0 + timedelta(hours=intercept + tau * last_k)
-    sleep = sum(s.hours for s in main_sleeps) / n
-    return OnsetTrend(ref, tau, sleep, -last_k, n)
+    n = len(ks)
+    sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / n
+    pattern = nap_pattern(main_sleeps, naps) if use_naps and naps is not None else None
+    return OnsetTrend(ref, tau, sleep, -last_k, n, method, pattern)
+
+
+def next_onset(trend: OnsetTrend, after: datetime) -> datetime | None:
+    """The first projected onset after `after`."""
+    k = 0
+    while k < 2000:
+        t = trend.onset(k)
+        if t > after:
+            return t
+        k += 1
+    return None
+
+
+def backtest(main_sleeps: list[Period], method: str, fit_days: int,
+             limits: tuple[float, float] = (12.0, 72.0), tests: int = 14,
+             **kwargs) -> tuple[float, float, int] | None:
+    """How well `method` would have predicted the last `tests` onsets: each
+    fitted to the sleeps before it (the last fit_days days of them, 0 = all)
+    and asked for the next onset after the sleep before it ended. Returns
+    (mean absolute error, mean error (+ = real onset later), count) in
+    hours, or None. Onsets after a gap in the log are skipped."""
+    errors = []
+    hi = limits[1]
+    for j in range(max(1, len(main_sleeps) - tests), len(main_sleeps)):
+        prev, real = main_sleeps[j - 1], main_sleeps[j]
+        if (real.start - prev.start).total_seconds() / 3600.0 > hi:
+            continue
+        history = main_sleeps[:j]
+        if fit_days > 0:
+            since = prev.start - timedelta(days=fit_days)
+            history = [p for p in history if p.start >= since]
+        extra = dict(kwargs)
+        for key in ("naps", "brief"):
+            if extra.get(key):
+                extra[key] = [p for p in extra[key] if p.start < real.start]
+        trend = project(history, method, limits, **extra)
+        if trend is None:
+            continue
+        guess = next_onset(trend, prev.end)
+        if guess is None:
+            continue
+        errors.append((real.start - guess).total_seconds() / 3600.0)
+    if not errors:
+        return None
+    return (sum(abs(e) for e in errors) / len(errors), sum(errors) / len(errors), len(errors))
 
 
 # ---------- moon phase ----------

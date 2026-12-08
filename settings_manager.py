@@ -231,6 +231,16 @@ class AppSettings:
     trend_fit_days: int = 14
     trend_fit_selection: bool = True
     predict_days: int = 7
+    # Projection (trend line + prediction) method, analysis.PROJECTION_METHODS
+    # (global): linear / weighted (half-life in days) / periodogram / median;
+    # use naps (predict them; periodogram: as sleep) and short wakes
+    # (predicted sleep = time asleep; periodogram: cut out); back-test this
+    # many of the last onsets (0 = off).
+    projection_method: str = "linear"
+    projection_half_life_days: int = 7
+    projection_use_naps: bool = False
+    projection_use_brief: bool = False
+    backtest_onsets: int = 14
     # Normalized chart (global settings): hour ticks "mars" (each day split
     # into 24 stretched/compressed hours: 00/06/12/18) or "wrap" (the same
     # quarter-day ticks labelled in real hours since the day's start); and

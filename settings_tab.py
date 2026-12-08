@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QPushButton, QRadioButton, QScrollArea, QTimeEdit, QVBoxLayout, QWidget,
 )
 
-from analysis import PERIODOGRAM_METHODS
+from analysis import PERIODOGRAM_METHODS, PROJECTION_METHODS
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
@@ -432,6 +432,22 @@ class SettingsTab(QWidget):
         # shared; the line's look and the prediction's opacity are per theme.
         trend_group = QGroupBox("")
         trend_layout = QVBoxLayout(trend_group)
+        proj_tip = (
+            "How the trend line and the prediction are worked out from the fitted main "
+            "sleeps. Linear trend: a least-squares line through the onsets. Weighted trend: "
+            "the same with recent days counting more (Half-life). Periodogram peak: the day "
+            "length from the periodogram of the fitted days, the line placed to fit them. "
+            "Last onset + median day: steps of the typical day on from the last onset. The "
+            "Chart tab's side panel shows how far off each would have been lately "
+            "(back-test). Also in the side panel. Shared by all themes.")
+        self.proj_combo = QComboBox()
+        for value, label in PROJECTION_METHODS.items():
+            self.proj_combo.addItem(label, value)
+        self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))
+        self.proj_combo.setToolTip(proj_tip)
+        self.proj_combo.currentIndexChanged.connect(
+            lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
+        self._titled_line(trend_layout, "Method", proj_tip, self.proj_combo)
         self.trend_spins: dict[str, SliderSpinBox] = {}
         for key, title, lo, hi, tip in (
                 ("trend_fit_days", "Fit to the last", 0, 365,
@@ -439,10 +455,19 @@ class SettingsTab(QWidget):
                  "log's last sleep. 0 = the whole log."),
                 ("predict_days", "Predicted days", 1, 90,
                  "How many days past the log's end the prediction (and the trend line) "
-                 "goes on.")):
+                 "goes on."),
+                ("projection_half_life_days", "Half-life", 1, 90,
+                 "Weighted trend: a sleep this many days before the last one counts half, "
+                 "twice that a quarter, and so on."),
+                ("backtest_onsets", "Back-test onsets", 0, 60,
+                 "How many of the log's last onsets the back-test predicts, each from the "
+                 "sleeps before it, to show how far off each method would have been "
+                 "(Chart tab side panel). 0 = no back-test.")):
             spin = SliderSpinBox()
             spin.setRange(lo, hi)
-            spin.setSuffix(" d")
+            spin.setSuffix("" if key == "backtest_onsets" else " d")
+            if key == "backtest_onsets":
+                spin.setSpecialValueText("off")
             if key == "trend_fit_days":
                 spin.setSpecialValueText("whole log")
             spin.setValue(int(getattr(s, key)))
@@ -454,7 +479,9 @@ class SettingsTab(QWidget):
             line.addStretch(1)
             trend_layout.addLayout(line)
             spin.valueChanged.connect(self._on_trend_options)
+            spin.spin_title_label = label
             self.trend_spins[key] = spin
+        self._sync_projection_enabled()
         self.trend_sel_check = QCheckBox("Fit to the chart selection when there is one")
         self.trend_sel_check.setToolTip(
             "On: with a chart selection, the trend line is fitted to the main sleeps in it "
@@ -462,6 +489,25 @@ class SettingsTab(QWidget):
         self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
         self.trend_sel_check.toggled.connect(self._on_trend_options)
         trend_layout.addWidget(self.trend_sel_check)
+        self.proj_naps_check = QCheckBox("Use naps (predict them; periodogram: count as sleep)")
+        self.proj_naps_check.setToolTip(
+            "On, with Ignore naps on: the prediction also draws a nap in each predicted day "
+            "when at least half the fitted days had one (at their typical time after the "
+            "main sleep and length), and the Periodogram peak method counts naps as sleep. "
+            "Shared by all themes.")
+        self.proj_naps_check.setChecked(bool(s.projection_use_naps))
+        self.proj_naps_check.toggled.connect(self._on_trend_options)
+        trend_layout.addWidget(self.proj_naps_check)
+        self.proj_brief_check = QCheckBox(
+            "Use short wakes (sleep = time asleep; periodogram: cut out)")
+        self.proj_brief_check.setToolTip(
+            "On, with Ignore short wakes on: predicted sleeps are as long as the fitted "
+            "sleeps' time asleep (short wakes taken off) instead of onset to final wake, and "
+            "the Periodogram peak method cuts the short wakes out as wake. Shared by all "
+            "themes.")
+        self.proj_brief_check.setChecked(bool(s.projection_use_brief))
+        self.proj_brief_check.toggled.connect(self._on_trend_options)
+        trend_layout.addWidget(self.proj_brief_check)
         style_tip = "Line style, thickness and color of the chart's trend line. Per theme."
         trend_width = self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
                                         "Thickness of the chart's trend line. Per theme.",
@@ -1149,6 +1195,10 @@ class SettingsTab(QWidget):
         s.trend_fit_days = int(self.trend_spins["trend_fit_days"].value())
         s.predict_days = int(self.trend_spins["predict_days"].value())
         s.trend_fit_selection = self.trend_sel_check.isChecked()
+        s.projection_half_life_days = int(self.trend_spins["projection_half_life_days"].value())
+        s.backtest_onsets = int(self.trend_spins["backtest_onsets"].value())
+        s.projection_use_naps = self.proj_naps_check.isChecked()
+        s.projection_use_brief = self.proj_brief_check.isChecked()
         self.window.chart_tab.refresh()
         self._changed()
 
@@ -1167,6 +1217,11 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self.window.chart_tab.refresh()  # the trend line uses the same day limits
         self._changed()
+
+    def _sync_projection_enabled(self):
+        on = self.window.settings.projection_method == "weighted"
+        self.trend_spins["projection_half_life_days"].setEnabled(on)
+        self.trend_spins["projection_half_life_days"].spin_title_label.setEnabled(on)
 
     def _on_phase_swap(self, on: bool):
         self.window.settings.phase_swap_wake = bool(on)
@@ -1295,9 +1350,16 @@ class SettingsTab(QWidget):
         self.moon_combo.blockSignals(True)
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.blockSignals(False)
-        self.trend_sel_check.blockSignals(True)
-        self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
-        self.trend_sel_check.blockSignals(False)
+        for box, on in ((self.trend_sel_check, s.trend_fit_selection),
+                        (self.proj_naps_check, s.projection_use_naps),
+                        (self.proj_brief_check, s.projection_use_brief)):
+            box.blockSignals(True)
+            box.setChecked(bool(on))
+            box.blockSignals(False)
+        self.proj_combo.blockSignals(True)
+        self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))
+        self.proj_combo.blockSignals(False)
+        self._sync_projection_enabled()
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)

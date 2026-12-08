@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.16 Projection methods (linear / weighted / periodogram / median), naps + short wakes options, back-test.
 - 2026.12.08.15 "Y axis auto range" locks y again; Plot legends checkbox.
 - 2026.12.08.14 Phase shift wake swap setting; rectangle select with Auto range on; wheel zooms both axes.
 - 2026.12.08.13 Phase shift: same axes for all kinds; trend lines on X-Y scatters; Plots tab line checkboxes.
@@ -85,8 +86,10 @@ Planned
   (5 trend line + prediction: done in 2026.12.07.30)
   (6 moon phase: done in 2026.12.08.1)
   (7 periodogram: done in 2026.12.08.9)
-- Projection / prediction algorithms (several; some use or ignore naps and short
-  wakes), e.g. periodogram peak as the day length.
+- (Projection algorithms: done in 2026.12.08.16; more methods can be added to
+  analysis.PROJECTION_METHODS.)
+- Next (Ragnar, 2026-12-08): optimize chart drawing; read his saved SuperMemo
+  SleepChart pages for ideas; possibly more plot types.
 - More chart types (Ragnar to describe); more plot types later. Ragnar has a saved web page of an
   old sleep program to read for plot ideas (after the projection algorithms).
 - PDF export; editing directly on the chart.

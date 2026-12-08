@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QCheckBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
+    QCheckBox, QComboBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
     QWidget,
 )
 
@@ -171,6 +171,19 @@ class ChartTab(QWidget):
         row.addStretch(1)
         box.addLayout(row)
         box.addWidget(self.moon_check)
+        self.proj_combo = QComboBox()
+        for value, label in A.PROJECTION_METHODS.items():
+            self.proj_combo.addItem(label, value)
+        self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))
+        self.proj_combo.setToolTip(
+            "How the trend line and prediction are worked out (more in Settings \u2192 Chart "
+            "\u2192 Trend line and prediction). Hover the text below for how far off each "
+            "method would have been on your last onsets.")
+        self.proj_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.proj_combo.setMinimumContentsLength(12)
+        self.proj_combo.currentIndexChanged.connect(
+            lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
+        box.addWidget(self.proj_combo)
         self.trend_label = QLabel("")
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
@@ -201,6 +214,10 @@ class ChartTab(QWidget):
                int(s.nap_max_minutes), bool(s.merge_wakes), int(s.merge_max_minutes),
                int(s.trend_fit_days),
                int(s.n24_min_hours), int(s.n24_max_hours),
+               str(s.projection_method), int(s.projection_half_life_days),
+               bool(s.projection_use_naps), bool(s.projection_use_brief),
+               int(s.backtest_onsets), int(s.periodogram_min_hours),
+               int(s.periodogram_max_hours),
                chart_sel if use_sel else None)
         if key == self._trend_cache_key:
             return self._trend_cache
@@ -216,17 +233,50 @@ class ChartTab(QWidget):
             source = f"the last {int(s.trend_fit_days)} days"
         else:
             source = "the whole log"
-        trend = A.onset_trend(mains, limits=(float(s.n24_min_hours), float(s.n24_max_hours)))
+        limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+        opts = dict(half_life_days=float(s.projection_half_life_days),
+                    naps=a.naps if a.ignore_naps else None,
+                    brief=a.brief if a.merge_wakes else None,
+                    use_naps=bool(s.projection_use_naps) and a.ignore_naps,
+                    use_brief=bool(s.projection_use_brief) and a.merge_wakes,
+                    pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)))
+        method = str(s.projection_method)
+        trend = A.project(mains, method, limits, **opts)
         if trend is None:
             text = f"Not enough main sleeps in {source} for a trend line (at least 4)."
         else:
             text = (f"Day length {A.fmt_hms(trend.tau_hours)} from {trend.points} sleeps in "
                     f"{source}; mean sleep {A.fmt_hm(trend.sleep_hours)}.")
+            if trend.naps is not None and trend.naps[0] >= 0.5:
+                text += (f" Naps predicted ({trend.naps[0]:.0%} of days, "
+                         f"{A.fmt_hm(trend.naps[2])} long).")
             last = a.times[-1] if a.times else None
             if last is not None:
                 nxt = next((t for t in (trend.onset(k) for k in range(0, 400)) if t > last), None)
                 if nxt is not None:
                     text += f" Next onset ≈ {nxt:%Y.%m.%d %H:%M}."
+        tip = ""
+        tests = int(s.backtest_onsets)
+        if tests > 0 and len(a.main_sleeps) > 5:
+            fit_days = 0 if use_sel else int(s.trend_fit_days)
+            rows = []
+            for m, name in A.PROJECTION_METHODS.items():
+                bt = A.backtest(a.main_sleeps, m, fit_days, limits, tests, **opts)
+                if bt is None:
+                    continue
+                mae, bias, n = bt
+                rows.append(f"{name}: off by {A.fmt_hm(mae)} on average, "
+                            f"{'late' if bias < 0 else 'early'} by {A.fmt_hm(abs(bias))} "
+                            f"overall ({n} onsets)")
+                if m == method:
+                    text += (f" Back-test: the next onset was off by {A.fmt_hm(mae)} on "
+                             f"average over the last {n} onsets.")
+            if rows:
+                tip = ("Back-test: each of the log's last onsets predicted from the sleeps "
+                       "before it (fitted to the last days as set; the whole log when fitting "
+                       "to a selection). Early = the prediction came before the real onset.\n"
+                       + "\n".join(rows))
+        self.trend_label.setToolTip(tip)
         self._trend_cache_key, self._trend_cache = key, (trend, text)
         return trend, text
 
@@ -253,6 +303,9 @@ class ChartTab(QWidget):
                     break
                 if t > last:
                     predictions.append((t, t + dur))
+                nap = trend.nap_after(k)
+                if nap is not None and nap[0] > last and nap[0] <= end:
+                    predictions.append(nap)
                 k += 1
         if trend is not None and s.chart_trend_line:
             onsets = trend.onsets_until(end + timedelta(hours=trend.tau_hours))

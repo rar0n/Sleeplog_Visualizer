@@ -213,6 +213,18 @@ class MainWindow(QMainWindow):
             box.blockSignals(False)
         self.settings_tab._changed()
 
+    def set_projection_method(self, method: str):
+        """The projection method: the Settings combo and its copy in the
+        Chart tab's side panel both land here and are kept in step."""
+        self.settings.projection_method = str(method)
+        for combo in (self.settings_tab.proj_combo, self.chart_tab.proj_combo):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(combo.findData(method), 0))
+            combo.blockSignals(False)
+        self.settings_tab._sync_projection_enabled()
+        self.chart_tab.refresh()
+        self.settings_tab._changed()
+
     def set_plot_lines(self, moving_average: bool | None = None, trend: bool | None = None):
         """Moving average lines / trend lines in the Plots tab: the Settings
         checkboxes and their copies on the Plots tab all land here and are
