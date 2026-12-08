@@ -333,3 +333,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Periodogram peak precision (2026.12.08.11)
 - Lomb-Scargle's peak is now found on the full 5x-oversampled grid before the curve is thinned for drawing (matches a brute-force search to the second on a 6-year test log). Ragnar saw 25:29 -> 25:26 going from .9 to .10: .9 used 30-min samples and a 1500-point grid, coarser than the data's own resolution on multi-year logs, so its peak could miss the top of a lumpy peak.
+
+## Phase shift plot (2026.12.08.12)
+- **Plots → Phase shift** (Ragnar's idea, from an old program of his): clock time of falling asleep (x) against clock time of waking up (y), both 00-24. On a Non-24 log the points march diagonally around the clock and wrap. Sleep, Naps, Wake (x = waking up, y = falling asleep again) and Short wakes fit; Non-24 day length doesn't. y stays 0-24 until zoomed; rectangle selection and Select in chart work as on the other scatters. Links x with the other clock plots.

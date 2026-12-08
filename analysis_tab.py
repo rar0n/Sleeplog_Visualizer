@@ -86,11 +86,12 @@ HIST_CLOCK = "Time of day histogram"
 SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
 SCATTER_DATES = "Length over dates"
+SCATTER_PHASE = "Phase shift"
 HIST_COUNT = "Count per cycle histogram"
 SCATTER_MOON = "Length vs. moon phase"
 HIST_MOON = "Moon phase histogram"
 PERIODOGRAM = "Periodogram"
-PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES, HIST_COUNT,
+PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
          SCATTER_MOON, HIST_MOON, PERIODOGRAM]
 HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
@@ -98,7 +99,7 @@ MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days ea
 TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
-          SCATTER_WAKING: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
+          SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
@@ -113,6 +114,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
+    if plot == SCATTER_PHASE and kind == "n24":
+        return False  # a Non-24 day starts and ends at about the same clock time
     if plot == PERIODOGRAM and kind in ("wake", "n24", "moon"):
         return False  # one asleep/awake series: wake is its mirror image
     if kind == "moon":  # new / full moon lines on Length over dates
@@ -297,6 +300,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             if plot == SCATTER_DATES:
                 layers.append(Layer(kind, [p.start for p in periods], [p.hours for p in periods],
                                     periods))
+            elif plot == SCATTER_PHASE:  # clock time at the start vs at the end
+                layers.append(Layer(kind, [A.clock_hours(p.start) for p in periods],
+                                    [A.clock_hours(p.end) for p in periods], periods))
             elif plot in MOON_PLOTS:  # moon age at the period's start
                 ages = [A.moon_age(p.start_utc) for p in periods]
                 layers.append(Layer(kind, ages, [p.hours for p in periods], periods))
@@ -504,6 +510,25 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             title = f"Sleep length vs. {point}"
         else:
             title = f"{label(layers[0])} vs. {point}"
+    elif plot == SCATTER_PHASE:
+        for layer in layers:
+            if layer.xs:
+                ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
+                           alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                           label=label(layer))
+            infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}")
+        _clock_axis(ax)
+        ax.set_ylim(0, 24)
+        ax.set_yticks(range(0, 25, 3))
+        ax.set_yticklabels([f"{h:02d}" for h in range(0, 25, 3)])
+        only_wake = all(layer.kind in ("wake", "brief") for layer in layers)
+        ax.set_xlabel("Time waking up" if only_wake else "Time falling asleep",
+                      color=c["text"], fontsize=label_pt)
+        ax.set_ylabel("Time falling asleep" if only_wake else "Time waking up",
+                      color=c["text"], fontsize=label_pt)
+        title = "Phase shift"
+        if any(layer.kind in ("wake", "brief") for layer in layers) and not only_wake:
+            infos.append("Wake / Short wakes: x = waking up, y = falling asleep again")
     elif plot == SCATTER_MOON:
         for layer in layers:
             if layer.xs:
@@ -658,7 +683,10 @@ class PlotCell(QWidget):
             "Which analysis this plot shows. The scatter plots put the clock time of falling "
             "asleep or waking up against the length of that sleep, or (Wake) of the time "
             "awake right before falling asleep / right after waking up. In the plot: drag to "
-            "select, wheel to zoom, right-drag to pan, right-click for the menu. Periodogram: how "
+            "select, wheel to zoom, right-drag to pan, right-click for the menu. Phase shift: the "
+            "clock time of falling asleep against the clock time of waking up (Wake: waking "
+            "up against falling asleep again); on a Non-24 log the points march around the "
+            "clock. Periodogram: how "
             "strongly the log repeats with each period (Settings -> Plots -> Periodogram); "
             "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
             "wakes cuts the ignored short wakes out as wake.")
@@ -893,6 +921,10 @@ class PlotCell(QWidget):
             return 0.0, top * 1.15 if top > 0 else 1.0
         lo, hi = min(ys), max(ys)
         pad = max((hi - lo) * 0.06, 0.25)
+        if self.plot == SCATTER_PHASE:  # clock times: the whole day, or within it
+            if self.xlim is None:
+                return 0.0, 24.0
+            return max(lo - pad, 0.0), min(hi + pad, 24.0)
         return max(lo - pad, 0.0), hi + pad
 
     def _apply_y(self):
@@ -1364,7 +1396,9 @@ class PlotCell(QWidget):
             rng = self._bin_range_text(x0, x1)
         else:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)}"
-        if self.yspan is not None:
+        if self.yspan is not None and self.plot == SCATTER_PHASE:
+            rng += f", ending {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])}"
+        elif self.yspan is not None:
             rng += f", {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])} h long"
         parts = []
         for layer in self.layers:

@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.12 Phase shift plot (clock time falling asleep vs waking up).
 - 2026.12.08.11 Periodogram peak taken from the full frequency grid (before thinning).
 - 2026.12.08.10 Periodogram via FFT (fast on years of log); Plots tab progress bar.
 - 2026.12.08.9  Phase 7: Periodogram plot (Lomb-Scargle / chi-square), Settings block.
@@ -83,7 +84,8 @@ Planned
   (7 periodogram: done in 2026.12.08.9)
 - Projection / prediction algorithms (several; some use or ignore naps and short
   wakes), e.g. periodogram peak as the day length.
-- More chart types (Ragnar to describe); more plot types later.
+- More chart types (Ragnar to describe); more plot types later. Ragnar has a saved web page of an
+  old sleep program to read for plot ideas (after the projection algorithms).
 - PDF export; editing directly on the chart.
 
 GUI and layout get tweaked as features land.
