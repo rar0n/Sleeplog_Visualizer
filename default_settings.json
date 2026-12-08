@@ -104,6 +104,7 @@
   "pdf_chart_range": "all",
   "pdf_chart_rows": 45,
   "pdf_chart_one_page": false,
+  "pdf_chart_prediction": true,
   "pdf_plots_landscape": true,
   "pdf_plots_rows": 2,
   "pdf_plots_cols": 2,

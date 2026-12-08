@@ -136,7 +136,7 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_no
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
               "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
-              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_plots_landscape",
+              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_plots_landscape",
               "pdf_plots_rows", "pdf_plots_cols")
 
 
@@ -224,6 +224,7 @@ class AppSettings:
     pdf_chart_range: str = "all"
     pdf_chart_rows: int = 45
     pdf_chart_one_page: bool = False
+    pdf_chart_prediction: bool = True  # rows past the log (prediction) when the range reaches its end
     pdf_plots_landscape: bool = True
     pdf_plots_rows: int = 2
     pdf_plots_cols: int = 2

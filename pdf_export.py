@@ -84,8 +84,23 @@ class _PaperCanvas(ActogramCanvas):
 
 
 def chart_row_span(window: "MainWindow", rows, how: str, first: date | None = None,
-                   last: date | None = None) -> tuple[int, int]:
-    """Rows [r0, r1) of `rows` (build_rows) for a CHART_RANGES choice."""
+                   last: date | None = None, prediction: bool = True) -> tuple[int, int]:
+    """Rows [r0, r1) of `rows` (build_rows) for a CHART_RANGES choice. The
+    rows past the log's end (the prediction, when the chart shows one) come
+    along when the range reaches the log's last row and `prediction` is on,
+    and are left out when it is off."""
+    r0, r1 = _row_span(window, rows, how, first, last)
+    ts = window.chart_tab._cached_display_log().timestamps
+    log_rows = sum(1 for start, _ in rows if start <= ts[-1]) if ts else len(rows)
+    if not prediction:
+        return r0, max(min(r1, log_rows), min(r0 + 1, len(rows)))
+    if r1 >= log_rows:
+        return r0, len(rows)
+    return r0, r1
+
+
+def _row_span(window: "MainWindow", rows, how: str, first: date | None,
+              last: date | None) -> tuple[int, int]:
     tab = window.chart_tab
     n = len(rows)
     if how == "visible":
@@ -98,7 +113,7 @@ def chart_row_span(window: "MainWindow", rows, how: str, first: date | None = No
     if how == "selection" and tab.canvas.selection:
         ts = tab._cached_display_log().timestamps
         a = ts[min(f for f, _ in tab.canvas.selection)]
-        b = ts[min(max(l for _, l in tab.canvas.selection), len(ts) - 1)]
+        b = ts[min(max(l for _, l in tab.canvas.selection) + 1, len(ts) - 1)]  # last block's end
         span = rows[1][0] - rows[0][0] if n > 1 else timedelta(days=1)
         width = span * window.settings.days_per_line
         hit = [i for i, (start, _) in enumerate(rows) if start < b and start + width > a]
@@ -113,7 +128,8 @@ def chart_row_span(window: "MainWindow", rows, how: str, first: date | None = No
 
 def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
-                     first: date | None = None, last: date | None = None) -> int:
+                     first: date | None = None, last: date | None = None,
+                     prediction: bool = True) -> int:
     """Writes the chart to `path`; returns the number of pages."""
     tab = window.chart_tab
     tab.refresh()  # the overlay and row stats as the chart has them now
@@ -121,7 +137,7 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     config = tab._config()
     display_log = tab._cached_display_log()
     rows = build_rows(display_log, config)
-    r0, r1 = chart_row_span(window, rows, how, first, last)
+    r0, r1 = chart_row_span(window, rows, how, first, last, prediction)
     count = max(1, r1 - r0)
     per_page = count if one_page else max(5, int(rows_per_page))
     w_in, h_in = page_inches(paper, landscape)
@@ -298,6 +314,13 @@ class PdfExportDialog(QDialog):
             grid.addWidget(spin_slider_inline(title, self.rows_spin,
                                               SpinSlider(self.rows_spin, live=False)), row, 0, 1, 2)
             row += 1
+            self.prediction = QCheckBox("Include the prediction when the rows reach the log's end")
+            self.prediction.setToolTip(
+                "The predicted days past the log's end (Chart side panel: Prediction / Trend "
+                "line) are added after the last logged row.")
+            self.prediction.setChecked(bool(s.pdf_chart_prediction))
+            grid.addWidget(self.prediction, row, 0, 1, 2)
+            row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
             self.one_page.setChecked(bool(s.pdf_chart_one_page))
             self.one_page.toggled.connect(lambda on: self.rows_spin.setEnabled(not on))
@@ -355,12 +378,13 @@ class PdfExportDialog(QDialog):
             s.pdf_chart_range = next(k for k, r in self.range_radios.items() if r.isChecked())
             s.pdf_chart_rows = int(self.rows_spin.value())
             s.pdf_chart_one_page = self.one_page.isChecked()
+            s.pdf_chart_prediction = self.prediction.isChecked()
         else:
             s.pdf_plots_landscape = self.landscape.isChecked()
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_plots_landscape",
+                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
@@ -385,7 +409,8 @@ class PdfExportDialog(QDialog):
                 pages = export_chart_pdf(
                     self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
                     s.pdf_chart_range, s.pdf_chart_rows, s.pdf_chart_one_page,
-                    date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()))
+                    date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
+                    s.pdf_chart_prediction)
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
                                          s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols)
