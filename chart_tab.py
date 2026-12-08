@@ -293,6 +293,11 @@ class ChartTab(QWidget):
         else:
             text = (f"Day length {A.fmt_hms(trend.tau_hours)} from {trend.points} sleeps in "
                     f"{source}; mean sleep {A.fmt_hm(trend.sleep_hours)}.")
+            if trend.model is not None:
+                m = trend.model
+                text += (f" Model: body clock amplitude {m.amp:.2f}, thresholds "
+                         f"{m.upper:.2f} / {m.lower:.2f}, fitted onsets and wake-ups about "
+                         f"{A.fmt_hm(m.rms)} off.")
             if trend.terms:
                 text += (f" {len(trend.terms)} epicycles: "
                          + ", ".join(A.fmt_hm(p) for p in trend.terms[:4])

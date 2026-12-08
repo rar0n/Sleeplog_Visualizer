@@ -108,6 +108,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "moon": "#e8dc9a",
             "periodogram": "#8fb4ff",
             "breakeven": "#6cc27a",
+            "pressure": "#e0e0e0",
+            "threshold": "#d65b8a",
             "nap": "#a07ad6",
             "ma_nap": "#ddccf5",
             "brief": "#d65b8a",
@@ -183,6 +185,8 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "moon": "#8a7400",
             "periodogram": "#1f4fa8",
             "breakeven": "#2e8b45",
+            "pressure": "#202020",
+            "threshold": "#b0306a",
             "nap": "#7a4fb8",
             "ma_nap": "#4a2a7a",
             "brief": "#b8406e",
@@ -314,6 +318,11 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "The periodogram's power curve."),
         ColorRow("Breakeven line", "plot.breakeven", None,
                  "Circadian plot: where hours awake + sleep length = the day length."),
+        ColorRow("Sleep pressure", "plot.pressure", None,
+                 "Two-process model plot: the sleep pressure curve."),
+        ColorRow("Model thresholds", "plot.threshold", None,
+                 "Two-process model plot: the thresholds where sleep starts (upper) and "
+                 "ends (lower)."),
         ColorRow("Hover", None, "plot.hover",
                  "Histogram bars under the pointer are tinted toward this color, by the "
                  "Hover tint setting."),
@@ -338,7 +347,7 @@ INLINE_COLORS = {
     "chart.crosshair_label_bg", "chart.crosshair_label_n24", "chart.dst_label", "chart.dst_tint",
     "chart.trend_line", "chart.backtest_line", "chart.prediction", "chart.moon",
     "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",
-    "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.periodogram", "plot.breakeven", "plot.hover", "plot.hover_info_text",
+    "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.periodogram", "plot.breakeven", "plot.pressure", "plot.threshold", "plot.hover", "plot.hover_info_text",
     "plot.hover_info_bg", "plot.sel_info_text", "plot.sel_info_bg",
 }
 

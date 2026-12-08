@@ -388,6 +388,7 @@ class OnsetTrend:
     fixed_onsets: tuple[datetime, ...] | None = None
     blocks: tuple[tuple[datetime, datetime], ...] | None = None
     terms: tuple[float, ...] = ()  # Fourier: the epicycles' periods (hours)
+    model: "TwoProcess | None" = None  # Two-process model: its fitted parameters
 
     def nap_after(self, k: int) -> tuple[datetime, datetime] | None:
         """The predicted nap in cycle k (after onset k's sleep), if naps are
@@ -440,6 +441,7 @@ PROJECTION_METHODS = {
     "periodogram": "Periodogram peak",
     "median": "Last onset + median day",
     "fourier": "Fourier epicycles",
+    "two_process": "Two-process model (sleep pressure + body clock)",
 }
 FOURIER_HORIZON_DAYS = 100  # how far past the fit a Fourier curve is worked out
 
@@ -499,6 +501,8 @@ def project(main_sleeps: list[Period], method: str = "linear",
       use_brief), the line's position the least-squares fit at that slope.
     - median: the median day (onset to onset, within `limits`) from the last
       onset itself.
+    - two_process: Borbely's two-process model fitted to the sleeps (see
+      fit_two_process); onsets and blocks from running it on.
     - fourier: the sleep series (naps and short wakes as for periodogram)
       as a sum of fourier_terms sine waves ("epicycles"), see fourier_fit;
       onsets and predicted blocks are where the curve says asleep.
@@ -511,6 +515,8 @@ def project(main_sleeps: list[Period], method: str = "linear",
     if method == "fourier":
         return _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
                                    fourier_terms)
+    if method == "two_process":
+        return _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief)
     points = numbered_onsets(main_sleeps, limits)
     ks = [float(k) for k, _ in points]
     hs = [h for _, h in points]
@@ -658,6 +664,258 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
     k_last = min(range(len(runs)), key=lambda i: abs(runs[i][0] - last_start))
     return OnsetTrend(onsets[k_last], tau, mean_sleep, -k_last, len(main_sleeps), "fourier",
                       None, onsets, blocks, tuple(periods))
+
+
+# ---------- two-process model ----------
+
+TAU_WAKE = 18.2   # hours: sleep pressure rises toward 1 while awake (Daan, Beersma, Borbely)
+TAU_SLEEP = 4.2   # hours: and falls toward 0 while asleep
+MODEL_STEP = 5.0 / 60.0  # simulation step, hours
+
+
+@dataclass(frozen=True)
+class TwoProcess:
+    """Borbely's two-process model of sleep regulation, fitted to a log.
+    Sleep pressure S (homeostatic, 0..1) rises while awake and falls while
+    asleep; the body clock C(t) = cos(2 pi (t - phase) / tau) (1 = most
+    alert) moves two thresholds: sleep begins when S reaches upper + amp C
+    and ends when it falls to lower + amp C. Times are hours since
+    `origin` (aware UTC); `display_offset` turns them into display time."""
+    origin: datetime
+    display_offset: timedelta
+    tau: float
+    phase: float
+    amp: float
+    upper: float
+    lower: float
+    rms: float       # hours: about how far off the fitted onsets/wake-ups are
+    points: int
+
+    def clock(self, t):
+        import numpy as np
+        return np.cos(2 * math.pi * (np.asarray(t) - self.phase) / self.tau)
+
+    def to_display(self, h: float) -> datetime:
+        return (self.origin + timedelta(hours=float(h))).replace(tzinfo=None) + self.display_offset
+
+    def hours(self, when_utc: datetime) -> float:
+        return (when_utc - self.origin).total_seconds() / 3600.0
+
+    def run(self, t: float, s: float, asleep: bool, until: float, stop_after_onset: bool = False):
+        """Runs the model from time t (pressure s, asleep or awake) to
+        `until`. Returns the (start, end) hours of the sleeps it gives (an
+        open one ends at `until`), or with stop_after_onset only the first
+        onset ([(onset, onset)], or [] if none)."""
+        out: list[list[float]] = []
+        if asleep:
+            out.append([t, until])
+        dt = MODEL_STEP
+        up, down = math.exp(-dt / TAU_WAKE), math.exp(-dt / TAU_SLEEP)
+        w = 2 * math.pi / self.tau
+        while t < until:
+            t += dt
+            c = math.cos(w * (t - self.phase))
+            if asleep:
+                s *= down
+                if s <= self.lower + self.amp * c:
+                    asleep = False
+                    out[-1][1] = t
+            else:
+                s = 1.0 - (1.0 - s) * up
+                if s >= self.upper + self.amp * c:
+                    if stop_after_onset:
+                        return [(t, t)]
+                    asleep = True
+                    out.append([t, until])
+        return [] if stop_after_onset else [(a, b) for a, b in out]
+
+
+def _asleep_intervals(pool: list[Period], cut: list[Period], origin: datetime):
+    """The asleep spans (hours since origin), merged, short wakes cut out."""
+    spans = sorted(((p.start_utc - origin).total_seconds() / 3600.0,
+                    (p.end_utc - origin).total_seconds() / 3600.0) for p in pool)
+    merged: list[list[float]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    for p in sorted(cut, key=lambda q: q.start_utc):
+        a = (p.start_utc - origin).total_seconds() / 3600.0
+        b = (p.end_utc - origin).total_seconds() / 3600.0
+        out = []
+        for x, y in merged:
+            if b <= x or a >= y:
+                out.append([x, y])
+                continue
+            if a > x:
+                out.append([x, a])
+            if b < y:
+                out.append([b, y])
+        merged = out
+    return merged
+
+
+def sleep_pressure(intervals, s0: float = 0.5):
+    """S at each interval's start and end, from s0 at the first one's
+    start: [(start, s_start, end, s_end)]."""
+    out = []
+    s = s0
+    prev_end = None
+    for a, b in intervals:
+        if prev_end is not None:
+            s = 1.0 - (1.0 - s) * math.exp(-(a - prev_end) / TAU_WAKE)
+        s_on = s
+        s = s * math.exp(-(b - a) / TAU_SLEEP)
+        out.append((a, s_on, b, s))
+        prev_end = b
+    return out
+
+
+def fit_two_process(pool: list[Period], cut: list[Period], tau: float,
+                    gap_hours: float, burn_in_hours: float = 48.0) -> TwoProcess | None:
+    """Fits the model's body-clock phase and amplitude and its two
+    thresholds to the log, for the day length tau. S is worked out along the
+    logged sleeps (sleep_pressure). For each trial phase (15-min steps) and
+    amplitude (0 to 0.5), the threshold each onset (wake-up) needed is
+    S - amp C there; the thresholds are their means weighted by how fast
+    S - amp C moves there, so what is minimized is (to first order) how
+    many hours off the model's onsets and wake-ups are, not how far off S
+    is. A crossing the model would not make there (moving the wrong way)
+    counts as 12 h off. Left out: the first `burn_in_hours` (S still
+    settling) and onsets after a gap in the log (awake over gap_hours)."""
+    import numpy as np
+    if len(pool) < 3 or not (12.0 <= tau <= 48.0):
+        return None
+    first = min(pool, key=lambda p: p.start_utc)
+    origin = first.start_utc
+    offset = first.start - origin.replace(tzinfo=None)
+    intervals = _asleep_intervals(pool, cut, origin)
+    sp = sleep_pressure(intervals)
+    on_t, on_s, off_t, off_s = [], [], [], []
+    prev_end = None
+    for a, s_on, b, s_off in sp:
+        if a >= burn_in_hours and prev_end is not None and a - prev_end <= gap_hours:
+            on_t.append(a)
+            on_s.append(s_on)
+        if b >= burn_in_hours:
+            off_t.append(b)
+            off_s.append(s_off)
+        prev_end = b
+    if len(on_t) < 3 or len(off_t) < 3:
+        return None
+    on_t, on_s, off_t, off_s = map(np.asarray, (on_t, on_s, off_t, off_s))
+    w = 2 * math.pi / tau
+    phases = np.arange(0.0, tau, 0.25)[:, None, None]
+    amps = np.arange(0.0, 0.501, 0.01)[None, :, None]
+
+    def part(t, s, rate):
+        # Needed threshold per point, and how fast S - amp C moves there
+        # (awake: S rises at (1 - S)/TAU_WAKE; asleep: falls at S/TAU_SLEEP).
+        c = np.cos(w * (t[None, None, :] - phases))
+        sn = np.sin(w * (t[None, None, :] - phases))
+        need = s[None, None, :] - amps * c
+        speed = rate[None, None, :] + amps * w * sn
+        return need, speed
+
+    need_on, speed_on = part(on_t, on_s, (1.0 - on_s) / TAU_WAKE)
+    need_off, speed_off = part(off_t, off_s, -off_s / TAU_SLEEP)
+    speed_off = -speed_off  # falling: positive when S - amp C goes down
+    total = np.zeros(need_on.shape[:2])
+    levels = []
+    for need, speed in ((need_on, speed_on), (need_off, speed_off)):
+        ok = speed > 1e-3
+        wt = np.where(ok, 1.0 / np.maximum(speed, 1e-3) ** 2, 0.0)
+        level = (wt * need).sum(-1) / np.maximum(wt.sum(-1), 1e-12)
+        err = np.where(ok, (need - level[..., None]) / np.maximum(speed, 1e-3), 12.0)
+        total += (np.clip(err, -12.0, 12.0) ** 2).sum(-1)
+        levels.append(level)
+    i, j = np.unravel_index(int(np.argmin(total)), total.shape)
+    upper, lower = float(levels[0][i, j]), float(levels[1][i, j])
+    if upper <= lower:
+        return None
+    n = len(on_t) + len(off_t)
+    return TwoProcess(origin, offset, float(tau), float(phases[i, 0, 0]), float(amps[0, j, 0]),
+                      upper, lower, math.sqrt(float(total[i, j]) / n), n)
+
+
+def two_process_model(main_sleeps: list[Period], pool: list[Period], cut: list[Period],
+                      limits: tuple[float, float]) -> TwoProcess | None:
+    """The model fitted to `pool` (sleeps, naps if used) less `cut`, with
+    the day length of the linear trend of `main_sleeps`."""
+    line = project(main_sleeps, "linear", limits) if len(main_sleeps) >= 4 else None
+    return fit_two_process(pool, cut, line.tau_hours if line is not None else 24.0, limits[1])
+
+
+def two_process_curves(model: TwoProcess, pool: list[Period], cut: list[Period],
+                       run_hours: float, max_points: int = 20000):
+    """The model over the log (and run on `run_hours` past its end) for a
+    plot: (times as display datetimes, S, upper threshold, lower threshold,
+    the logged sleeps and the run-on sleeps as (start, end) display times,
+    index of the first run-on sample)."""
+    import numpy as np
+    intervals = _asleep_intervals(pool, cut, model.origin)
+    sp = sleep_pressure(intervals)
+    end = sp[-1][2]
+    future = model.run(end, sp[-1][3], False, end + run_hours) if run_hours > 0 else []
+    allv = [[a, b] for a, b in intervals] + [[a, b] for a, b in future if b > a]
+    sp_all = sleep_pressure(allv)
+    t_lo, t_hi = sp_all[0][0], end + run_hours
+    step = max(MODEL_STEP, (t_hi - t_lo) / max_points)
+    t = np.arange(t_lo, t_hi, step)
+    starts = np.array([x[0] for x in sp_all])
+    i = np.searchsorted(starts, t, side="right") - 1
+    a = starts[i]
+    s_on = np.array([x[1] for x in sp_all])[i]
+    b = np.array([x[2] for x in sp_all])[i]
+    s_off = np.array([x[3] for x in sp_all])[i]
+    asleep = t < b
+    s = np.where(asleep, s_on * np.exp(-(t - a) / TAU_SLEEP),
+                 1.0 - (1.0 - s_off) * np.exp(-(t - b) / TAU_WAKE))
+    c = model.clock(t)
+    times = [model.to_display(h) for h in t]
+    logged = [(model.to_display(x), model.to_display(y)) for x, y in intervals]
+    ran = [(model.to_display(x), model.to_display(y)) for x, y in future if y > x]
+    first_run = int(np.searchsorted(t, end))
+    return (times, s, model.upper + model.amp * c, model.lower + model.amp * c, logged, ran,
+            first_run)
+
+
+def _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief):
+    pool, cut = _fit_pool(main_sleeps, naps, brief, use_naps, use_brief)
+    model = two_process_model(main_sleeps, pool, cut, limits)
+    if model is None:
+        return None
+    intervals = _asleep_intervals(pool, cut, model.origin)
+    sp = sleep_pressure(intervals)
+    mean_sleep = sum((p.asleep_hours if use_brief else p.hours) for p in main_sleeps) / len(main_sleeps)
+    min_main = max(1.0, mean_sleep / 2.0)
+    # The line through the fitted days: from each wake-up, where the model
+    # put the next onset (one step ahead, from the real sleep pressure).
+    past = []
+    mains_h = {round(model.hours(p.start_utc), 3) for p in main_sleeps}
+    for (a, s_on, b, s_off), nxt in zip(sp, sp[1:]):
+        if round(nxt[0], 3) not in mains_h:
+            continue  # the next sleep is a nap: the line follows main sleeps
+        if nxt[0] - b > limits[1]:
+            continue
+        hit = model.run(b, s_off, False, b + limits[1], stop_after_onset=True)
+        if hit:
+            past.append(hit[0][0])
+    # Run on from the end of the log.
+    a, s_on, b, s_off = sp[-1]
+    future = model.run(b, s_off, False, b + FOURIER_HORIZON_DAYS * 24.0)
+    mains_future = [(x, y) for x, y in future if y - x >= min_main]
+    onsets_h = sorted(past) + [x for x, _ in mains_future]
+    if len(onsets_h) < 2:
+        return None
+    onsets = tuple(model.to_display(h) for h in onsets_h)
+    blocks = tuple((model.to_display(x), model.to_display(y)) for x, y in future
+                   if y - x >= 1.0 / 3.0)
+    last = model.hours(main_sleeps[-1].start_utc)
+    k_last = min(range(len(onsets_h)), key=lambda i: abs(onsets_h[i] - last))
+    return OnsetTrend(onsets[k_last], model.tau, mean_sleep, -k_last, len(main_sleeps),
+                      "two_process", None, onsets, blocks, (), model)
 
 
 def next_onset(trend: OnsetTrend, after: datetime) -> datetime | None:

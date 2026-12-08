@@ -914,6 +914,16 @@ class SettingsTab(QWidget):
                         "length (solid: 24 h; dashed: the measured day length of the data "
                         "shown). Where the mean sleep length line crosses it is the balanced "
                         "cycle.")
+        model_group = QGroupBox("")
+        model_layout = QVBoxLayout(model_group)
+        self._color_row(model_layout, "Lines",
+                        [("Sleep pressure", "plot.pressure"), ("Thresholds", "plot.threshold")],
+                        "Two-process model plot: the sleep pressure curve and the two thresholds "
+                        "the body clock moves (sleep starts at the upper, ends at the lower).")
+        model_layout.addWidget(italic_note(
+            "Two-process model (Borbely): sleep pressure rises while awake and falls while "
+            "asleep; the body clock raises and lowers the thresholds. Fitted to the data shown; "
+            "also a projection method (Chart → Trend line and prediction)."))
         circ_layout.addWidget(italic_note(
             "Circadian plot: each sleep's length against the hours awake before it, with the "
             "mean length and the share of sleeps started per hour awake (after SuperMemo's "
@@ -927,6 +937,7 @@ class SettingsTab(QWidget):
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
                            grid.block("Circadian plot", circ_group, "half"),
+                           grid.block("Two-process model", model_group, "half"),
                            grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),

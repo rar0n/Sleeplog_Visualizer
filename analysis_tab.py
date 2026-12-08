@@ -95,17 +95,18 @@ SCATTER_MOON = "Length vs. moon phase"
 HIST_MOON = "Moon phase histogram"
 PERIODOGRAM = "Periodogram"
 CIRCADIAN = "Circadian (hours since waking)"
+TWO_PROCESS = "Two-process model"
 PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN]
+         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS]
 HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
-TIMELINE_PLOTS = {SCATTER_DATES}
+TIMELINE_PLOTS = {SCATTER_DATES, TWO_PROCESS}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
-          CIRCADIAN: "awake"}
+          CIRCADIAN: "awake", TWO_PROCESS: "date"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
               "n24": "Non-24 day length", "moon": "Moon"}
@@ -119,7 +120,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
-    if plot == PERIODOGRAM and kind in ("wake", "n24", "moon"):
+    if plot in (PERIODOGRAM, TWO_PROCESS) and kind in ("wake", "n24", "moon"):
         return False  # one asleep/awake series: wake is its mirror image
     if plot == CIRCADIAN and kind not in ("sleep", "nap"):
         return False  # x is the time awake before a sleep or nap
@@ -166,6 +167,7 @@ class Layer:
     periods: list[A.Period] = field(default_factory=list)
     pg: A.Periodogram | None = None  # Periodogram: x = period hours, y = power
     parts: tuple[str, ...] = ()      # Periodogram: the kinds in its series
+    model: object = None             # Two-process model: (TwoProcess, curves) or None
 
     @property
     def sleep(self) -> bool:
@@ -328,6 +330,28 @@ def periodogram_layer(kinds: list[str], result: A.LogAnalysis, start, end,
     return Layer("sleep", list(pg.periods), list(pg.power), pg=pg, parts=parts)
 
 
+def two_process_layer(kinds: list[str], result: A.LogAnalysis, start, end,
+                      o: "PlotOptions") -> Layer:
+    """Two-process model plot: the model fitted to the main sleeps in range
+    (plus naps with Naps, less short wakes with Short wakes), its sleep
+    pressure and thresholds over the range and run on for Predicted days.
+    x = the sleeps' starts (for selections)."""
+    mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
+    pool = list(mains)
+    if "nap" in kinds and result.ignore_naps:
+        pool += [p for p in result.naps if A.in_range(p.start, start, end)]
+    cut = ([p for p in result.brief if A.in_range(p.start, start, end)]
+           if "brief" in kinds and result.merge_wakes else [])
+    parts = tuple(k for k in ("sleep", "nap", "brief") if k in kinds
+                  and (k == "sleep" or (result.ignore_naps if k == "nap" else result.merge_wakes)))
+    pool.sort(key=lambda p: p.start_utc)
+    layer = Layer("sleep", [p.start for p in pool], [0.5] * len(pool), pool, parts=parts)
+    model = A.two_process_model(mains, pool, cut, o.n24_limits) if len(pool) >= 3 else None
+    if model is not None:
+        layer.model = (model, A.two_process_curves(model, pool, cut, o.predict_days * 24.0))
+    return layer
+
+
 def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 n24_limits: tuple[float, float] = (12.0, 72.0),
                 options: "PlotOptions | None" = None) -> list[Layer]:
@@ -341,6 +365,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         kinds = ["sleep"]
     if plot == PERIODOGRAM:
         return [periodogram_layer(kinds, result, start, end,
+                                  options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
+    if plot == TWO_PROCESS:
+        return [two_process_layer(kinds, result, start, end,
                                   options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
     layers = []
     for kind in kinds:
@@ -440,6 +467,7 @@ class PlotOptions:
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
     day_length: float | None = None                 # Circadian: measured day length (h)
+    predict_days: int = 7                           # Two-process model: run on this far
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -642,6 +670,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         infos.append("r: circular-linear correlation (0 = none, 1 = fully tied to the phase)")
     elif plot == CIRCADIAN:
         title = _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt)
+    elif plot == TWO_PROCESS:
+        title = _draw_two_process(ax, layers[0], c, infos, label_pt)
     elif plot == PERIODOGRAM:
         layer = layers[0]
         pg = layer.pg
@@ -879,6 +909,46 @@ def _hourly_phase_line(ax, x, d, style, kind: str, flipped: bool) -> str:
            else A.fmt_hm)
     return (f" (average per hour: {what} {fmt(lengths[i])} at {centers[i] - 0.5:02.0f}h to "
             f"{fmt(lengths[j])} at {centers[j] - 0.5:02.0f}h)")
+
+
+def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: float) -> str:
+    """Two-process model plot: sleeps as shaded spans, sleep pressure S
+    (rises awake, falls asleep) and the two thresholds the body clock moves
+    (sleep starts when S reaches the upper, ends at the lower); the model
+    run on past the log dashed, its sleeps lighter."""
+    ax.set_ylabel("Sleep pressure", color=c["text"], fontsize=label_pt)
+    ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
+    if layer.model is None:
+        infos.append("not enough sleeps to fit the model (at least 3, plus 2 days to settle)")
+        return "Two-process model"
+    model, (times, s, up, low, logged, ran, k) = layer.model
+    for spans, alpha in ((logged, 0.45), (ran, 0.22)):
+        if spans:
+            x = date2num([a for a, _ in spans])
+            w = date2num([b for _, b in spans]) - x
+            ax.broken_barh(list(zip(x, w)), (0.0, 1.0), facecolors=c["sleep"], alpha=alpha,
+                           zorder=1)
+    for lo, hi, ls in ((0, k + 1, "-"), (k, len(times), "--")):
+        if hi - lo < 2:
+            continue
+        ax.plot(times[lo:hi], s[lo:hi], color=c["pressure"], linewidth=1.2, linestyle=ls,
+                zorder=4)
+        ax.plot(times[lo:hi], up[lo:hi], color=c["threshold"], linewidth=1.0, linestyle=ls,
+                zorder=3)
+        ax.plot(times[lo:hi], low[lo:hi], color=c["threshold"], linewidth=1.0, linestyle=ls,
+                alpha=0.7, zorder=3)
+    ax.xaxis.set_major_locator(AutoDateLocator(maxticks=8))
+    ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
+    series = " + ".join(n for kk, n in (("sleep", "sleeps"), ("nap", "naps"))
+                        if kk in layer.parts)
+    if "brief" in layer.parts:
+        series += ", short wakes cut out"
+    infos.append(f"{series[0].upper() + series[1:]}: body clock {A.fmt_hms(model.tau)}, "
+                 f"amplitude {model.amp:.2f}, thresholds {model.upper:.2f} / {model.lower:.2f}, "
+                 f"onsets and wake-ups about {A.fmt_hm(model.rms)} off")
+    infos.append("lines: sleep pressure and the thresholds (upper: sleep starts, lower: it "
+                 "ends); dashed: the model run on")
+    return "Two-process model"
 
 
 def _moon_axis(ax):
@@ -1175,6 +1245,8 @@ class PlotCell(QWidget):
             return 0.0, top * 1.15 if top > 0 else 1.0
         lo, hi = min(ys), max(ys)
         pad = max((hi - lo) * 0.06, 0.25)
+        if self.plot == TWO_PROCESS:
+            return -0.02, 1.05
         if self.plot == CIRCADIAN:  # from 0, so the share-of-starts lines (scaled to it) show
             return 0.0, hi * 1.05
         if self.plot == SCATTER_PHASE:  # clock times: the whole day, or within it
@@ -1938,7 +2010,8 @@ class AnalysisTab(QWidget):
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
             to_utc=w.display_tz.to_utc,
-            day_length=day_length)
+            day_length=day_length,
+            predict_days=int(s.predict_days))
         began = time.monotonic()
         self.progress.setRange(0, len(self.cells))
         for i, cell in enumerate(self.cells):
