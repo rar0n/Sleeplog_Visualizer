@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.8  Settings: opacity lines below their colors.
 - 2026.12.08.7  Short sliders on style rows (Moving average, Trend line); swatch first.
 - 2026.12.08.6  Scrollbar handle style "Circle" renamed "More fisheye".
 - 2026.12.08.5  Settings color rows tidied (DST, Crosshair, Plot area, Hover color, Moving average swatches).

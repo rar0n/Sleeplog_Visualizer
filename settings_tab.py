@@ -328,23 +328,18 @@ class SettingsTab(QWidget):
 
         selection_group = QGroupBox("")
         selection_layout = QVBoxLayout(selection_group)
+        self._color_row(selection_layout, "Selection colors",
+                        [("Edge", "chart.selection_edge"), ("Fill", "chart.selection")],
+                        "The selection marker's edge and fill (its translucency is the "
+                        "Selection opacity).")
         self._look_spin(
             selection_layout, "selection_opacity_pct", "Selection opacity", 0, 100, "%",
             "How opaque the selection marker's fill is over the chart (0% = only its edge). "
             "Per theme.",
             self._on_selection_opacity)
-        self._color_row(selection_layout, "Selection colors",
-                        [("Edge", "chart.selection_edge"), ("Fill", "chart.selection")],
-                        "The selection marker's edge and fill (its translucency is the "
-                        "Selection opacity).")
 
         crosshair_group = QGroupBox("")
         crosshair_layout = QVBoxLayout(crosshair_group)
-        self._look_spin(
-            crosshair_layout, "crosshair_label_opacity_pct", "Crosshair label opacity", 0, 100, "%",
-            "How opaque the background behind the crosshair's time label is (0% = no "
-            "background). Per theme.",
-            self._on_selection_opacity)
         self.crosshair_local_check = QCheckBox("Crosshair label: local clock time")
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.setToolTip(
@@ -362,6 +357,11 @@ class SettingsTab(QWidget):
                          ("Non-24", "chart.crosshair_label_n24")],
                         "The time label at the crosshair: text, background (translucency: "
                         "Crosshair label opacity) and the Non-24 time on the normalized chart.")
+        self._look_spin(
+            crosshair_layout, "crosshair_label_opacity_pct", "Crosshair label opacity", 0, 100, "%",
+            "How opaque the background behind the crosshair's time label is (0% = no "
+            "background). Per theme.",
+            self._on_selection_opacity)
 
         dst_group = QGroupBox("")
         dst_layout = QVBoxLayout(dst_group)
@@ -470,13 +470,13 @@ class SettingsTab(QWidget):
             self._swatch("chart.trend_line", "Trend line", "Color of the chart's trend line."),
             self._look_combo("trend_line_style", LINE_STYLES, style_tip, self._on_trend_look),
             trend_width, _short_slider(trend_width), fill=True)
+        self._color_row(trend_layout, "Prediction color", [(None, "chart.prediction")],
+                        "Predicted sleep blocks past the log's end (translucency: Prediction "
+                        "opacity).")
         self._look_spin(
             trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
             "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "
             "theme.", self._on_trend_look)
-        self._color_row(trend_layout, "Prediction color", [(None, "chart.prediction")],
-                        "Predicted sleep blocks past the log's end (translucency: Prediction "
-                        "opacity).")
         trend_layout.addWidget(italic_note("Turn them on in the Chart tab's side panel."))
 
         moon_group = QGroupBox("")
@@ -687,18 +687,13 @@ class SettingsTab(QWidget):
             "How opaque the front (shorter) bar is where Sleep and Wake bars overlap. "
             "At 100% both heights still show, as the taller bar sticks out above. Per theme.",
             self._on_plot_look)
-        self._look_spin(
-            hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
-            "How opaque the background of the bar info boxes is (hovered bar, top center; "
-            "selected bars, top right). Colors: Hover info and Selection info below. Per "
-            "theme.", self._on_plot_look)
+        self._color_row(hist_layout, "Hover color", [("!Text", "plot.hover")],
+                        "Histogram bars under the pointer are tinted toward this color, by "
+                        "Hover tint.")
         self._look_spin(
             hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
             "How far the bar under the pointer blends toward the Hover color. 0% turns "
             "the highlight off. Per theme.", self._on_plot_look)
-        self._color_row(hist_layout, "Hover color", [("!Text", "plot.hover")],
-                        "Histogram bars under the pointer are tinted toward this color, by "
-                        "Hover tint.")
         self._color_row(hist_layout, "Hover info",
                         [("Text", "plot.hover_info_text"), ("Background", "plot.hover_info_bg")],
                         "The hovered bar's info box (top center of histograms); background "
@@ -707,6 +702,11 @@ class SettingsTab(QWidget):
                         [("Text", "plot.sel_info_text"), ("Background", "plot.sel_info_bg")],
                         "The selected bars' info box (top right of histograms); background "
                         "translucency: Bar info opacity.")
+        self._look_spin(
+            hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
+            "How opaque the background of the bar info boxes is (hovered bar, top center; "
+            "selected bars, top right). Colors: Hover info and Selection info above. Per "
+            "theme.", self._on_plot_look)
 
         points_group = QGroupBox("")
         points_layout = QVBoxLayout(points_group)
