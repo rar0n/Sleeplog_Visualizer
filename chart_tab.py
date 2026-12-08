@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
@@ -255,30 +255,48 @@ class ChartTab(QWidget):
                 nxt = next((t for t in (trend.onset(k) for k in range(0, 400)) if t > last), None)
                 if nxt is not None:
                     text += f" Next onset ≈ {nxt:%Y.%m.%d %H:%M}."
-        tip = ""
-        tests = int(s.backtest_onsets)
-        if tests > 0 and len(a.main_sleeps) > 5:
-            fit_days = 0 if use_sel else int(s.trend_fit_days)
-            rows = []
-            for m, name in A.PROJECTION_METHODS.items():
-                bt = A.backtest(a.main_sleeps, m, fit_days, limits, tests, **opts)
-                if bt is None:
-                    continue
-                mae, bias, n = bt
-                rows.append(f"{name}: off by {A.fmt_hm(mae)} on average, "
-                            f"{'late' if bias < 0 else 'early'} by {A.fmt_hm(abs(bias))} "
-                            f"overall ({n} onsets)")
-                if m == method:
-                    text += (f" Back-test: the next onset was off by {A.fmt_hm(mae)} on "
-                             f"average over the last {n} onsets.")
-            if rows:
-                tip = ("Back-test: each of the log's last onsets predicted from the sleeps "
-                       "before it (fitted to the last days as set; the whole log when fitting "
-                       "to a selection). Early = the prediction came before the real onset.\n"
-                       + "\n".join(rows))
+        bt_text, tip = self._backtest(a, method, limits, opts)
+        if trend is not None:
+            text += bt_text
         self.trend_label.setToolTip(tip)
         self._trend_cache_key, self._trend_cache = key, (trend, text)
         return trend, text
+
+    def _backtest(self, a, method, limits, opts) -> tuple[str, str]:
+        """The back-test line for `method` and the tooltip comparing every
+        method. Always over the log's last onsets with the Fit to the last
+        days window (not the selection), so selecting doesn't redo it."""
+        s = self.window.settings
+        tests = int(s.backtest_onsets)
+        fit_days = int(s.trend_fit_days)
+        key = (id(a), tests, fit_days, limits, tuple(sorted(
+            (k, v if not isinstance(v, list) else len(v)) for k, v in opts.items())))
+        if key != getattr(self, "_bt_key", None):
+            results = {}
+            if tests > 0 and len(a.main_sleeps) > 5:
+                for m in A.PROJECTION_METHODS:
+                    results[m] = A.backtest(a.main_sleeps, m, fit_days, limits, tests, **opts)
+            self._bt_key, self._bt_results = key, results
+        results = self._bt_results
+        rows, text = [], ""
+        for m, name in A.PROJECTION_METHODS.items():
+            bt = results.get(m)
+            if bt is None:
+                continue
+            mae, bias, n = bt
+            rows.append(f"{name}: off by {A.fmt_hm(mae)} on average, "
+                        f"{'late' if bias < 0 else 'early'} by {A.fmt_hm(abs(bias))} "
+                        f"overall ({n} onsets)")
+            if m == method:
+                text = (f" Back-test: the next onset was off by {A.fmt_hm(mae)} on "
+                        f"average over the last {n} onsets.")
+        tip = ""
+        if rows:
+            window = f"the last {fit_days} days" if fit_days > 0 else "the whole log"
+            tip = (f"Back-test: each of the log's last {tests} onsets predicted from the "
+                   f"sleeps before it ({window} of them, as Fit to the last). Early = the "
+                   "prediction came before the real onset.\n" + "\n".join(rows))
+        return text, tip
 
     def _overlay(self) -> tuple[ChartOverlay | None, datetime | None]:
         """What to draw over the chart, and how far the rows must go on."""
@@ -477,7 +495,9 @@ class ChartTab(QWidget):
         selection = self.canvas.selection
         s = self.window.settings
         if (s.chart_trend_line or s.chart_prediction) and s.trend_fit_selection:
-            self.refresh()  # the trend line is fitted to the selection
+            # The trend line is fitted to the selection: redraw once the
+            # selection itself (blitted) and the stats are on screen.
+            self._schedule_refresh()
         self.update_markers()
         self.clear_button.setEnabled(selection is not None)
         times = A.selection_times(self.window.analysis(), selection) if selection else None
@@ -633,6 +653,17 @@ class ChartTab(QWidget):
             self._display_log_cache = to_display_log(log, self.window.recording_tz, self.window.display_tz)
             self._display_log_cache_key = key
         return self._display_log_cache
+
+    def _schedule_refresh(self):
+        """refresh() on the next event loop pass; several requests before it
+        runs make one redraw."""
+        if not getattr(self, "_refresh_pending", False):
+            self._refresh_pending = True
+            QTimer.singleShot(0, self._run_scheduled_refresh)
+
+    def _run_scheduled_refresh(self):
+        self._refresh_pending = False
+        self.refresh()
 
     def refresh(self):
         log = self.window.log

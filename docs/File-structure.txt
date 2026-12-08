@@ -5,7 +5,7 @@ File                   - Lines - Comment
 main.py                -    34 - entry point: QApplication, Fusion, app-wide filters, palette, window
 main_window.py         -   339 - MainWindow: app state (settings, time zones, log, cached analysis, selection), the tabs, apply_* methods
 constants.py           -    28 - app name/version/window title, Settings page title sizes and gaps
-chart_tab.py           -   656 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
+chart_tab.py           -   687 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   142 - Statistics block of the Chart tab's side panel (All | Selection columns)
 analysis.py            -   955 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, moon, periodogram, formatting
 analysis_tab.py        -  1751 - Analysis tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info

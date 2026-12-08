@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.17 Faster chart selection with trend/prediction on (back-test cached apart from the selection, one deferred redraw).
 - 2026.12.08.16 Projection methods (linear / weighted / periodogram / median), naps + short wakes options, back-test.
 - 2026.12.08.15 "Y axis auto range" locks y again; Plot legends checkbox.
 - 2026.12.08.14 Phase shift wake swap setting; rectangle select with Auto range on; wheel zooms both axes.
