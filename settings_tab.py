@@ -269,7 +269,7 @@ class SettingsTab(QWidget):
                      "handle is longer than the rows it stands for (long logs). Plain: markers "
                      "stay at their track position. Fisheye: the rows around the middle of the "
                      "view are spread out over the handle, tapering off toward its edges. "
-                     "Circle: the same window with a quarter-circle curve. Per theme.")
+                     "More fisheye: the same window with a quarter-circle curve. Per theme.")
         self.scrollbar_style_combo = self._look_combo(
             "scrollbar_handle_style", SCROLLBAR_HANDLE_STYLES, style_tip)
         self.scrollbar_style_combo.currentIndexChanged.disconnect()

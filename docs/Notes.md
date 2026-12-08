@@ -249,7 +249,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - **Sleep table**: Ctrl/Shift-click picks scattered rows; each run of rows is one range. Right-click "Show in chart" carries all ranges over.
 - **Plots**: right-click on any plot selection (histogram bins, x range, rectangle) → **Select in chart (N ranges)** / **Select in Sleep table**. Every sleep/wake period in the selection maps to its blocks; this replaces the chart selection, scrolls the chart to the first range and stays on the Plots tab. The Plots "Selection" data range uses all ranges.
 - **Scrollbar markers** (chart and Sleep table): a tick on the track for each selected row, in the **Scrollbar marker** color (GUI colors table). Ported from DirComp (`marker_scrollbar.py`, copied from DirComp custom_widgets `_ThemedScrollBar` / `_SelectionMarkerScrollBar`).
-- **Settings → GUI → Scrollbars** (per theme): **Handle style** (Plain / Fisheye / Circle), **Handle opacity** (78%), **Track opacity** (0%), **Marker Δ luminance thr.** (0: markers drawn only where they differ enough from the track). New color rows **Scrollbar** (Fg handle, Bg groove) and **Scrollbar marker** (2026.12.07.28) in the GUI colors table.
+- **Settings → GUI → Scrollbars** (per theme): **Handle style** (Plain / Fisheye / More fisheye; the last was called Circle before 2026.12.08.6, saved key still `circle`), **Handle opacity** (78%), **Track opacity** (0%), **Marker Δ luminance thr.** (0: markers drawn only where they differ enough from the track). New color rows **Scrollbar** (Fg handle, Bg groove) and **Scrollbar marker** (2026.12.07.28) in the GUI colors table.
 
 ## Button colors (2026.12.07.29)
 - **Settings → GUI → Button colors** (per theme), a table of its own next to Colors: **Buttons (general)** (moved here from the GUI Colors table, same `ui.button` / `ui.button_text` keys) and **Save Settings**, **Load Settings**, **Reload Defaults** (`ui.save_button*`, `ui.load_button*`, `ui.defaults_button*`; default = the general button colors). The three buttons get their own palette (themes.button_palette), so disabled fade still applies.
@@ -309,3 +309,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Summer time (DST): the color line comes first, Tint before Change; DST tint opacity is the second line.
 - Crosshair line and Hover color swatches line up above the Text swatch of the row below (titled_row: a "!label" item is an invisible label that keeps its width).
 - Plots block: one Plot area line with Grid lines, Background and Text (the separate Grid lines row is gone).
+
+## Scrollbar style name (2026.12.08.6)
+- Handle style "Circle" is now shown as **More fisheye** (saved value still `circle`, so old settings files keep working).

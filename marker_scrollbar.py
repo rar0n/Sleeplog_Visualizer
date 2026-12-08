@@ -741,7 +741,7 @@ class _SelectionMarkerScrollBar(_ThemedScrollBar):
 
 MarkerScrollBar = _SelectionMarkerScrollBar
 
-SCROLLBAR_HANDLE_STYLES = [("plain", "Plain"), ("fisheye", "Fisheye"), ("circle", "Circle")]
+SCROLLBAR_HANDLE_STYLES = [("plain", "Plain"), ("fisheye", "Fisheye"), ("circle", "More fisheye")]
 
 
 def apply_scrollbar_theme(ui_colors: dict, handle_opacity: int, track_opacity: int,
