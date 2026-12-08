@@ -105,6 +105,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "n24": "#6cc27a",
             "ma_n24": "#c4f0cb",
             "moon": "#e8dc9a",
+            "periodogram": "#8fb4ff",
             "nap": "#a07ad6",
             "ma_nap": "#ddccf5",
             "brief": "#d65b8a",
@@ -177,6 +178,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "n24": "#2e8b46",
             "ma_n24": "#1d5e2e",
             "moon": "#8a7400",
+            "periodogram": "#1f4fa8",
             "nap": "#7a4fb8",
             "ma_nap": "#4a2a7a",
             "brief": "#b8406e",
@@ -301,6 +303,8 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Moving average (Non-24)", "plot.ma_n24", None,
                  "The moving average line through the Non-24 day length points of Length "
                  "over dates: the day length over time."),
+        ColorRow("Periodogram", "plot.periodogram", None,
+                 "The periodogram's power curve."),
         ColorRow("Hover", None, "plot.hover",
                  "Histogram bars under the pointer are tinted toward this color, by the "
                  "Hover tint setting."),
@@ -325,7 +329,7 @@ INLINE_COLORS = {
     "chart.crosshair_label_bg", "chart.crosshair_label_n24", "chart.dst_label", "chart.dst_tint",
     "chart.trend_line", "chart.prediction", "chart.moon",
     "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",
-    "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.hover", "plot.hover_info_text",
+    "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.periodogram", "plot.hover", "plot.hover_info_text",
     "plot.hover_info_bg", "plot.sel_info_text", "plot.sel_info_bg",
 }
 

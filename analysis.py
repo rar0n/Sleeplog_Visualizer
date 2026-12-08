@@ -533,6 +533,185 @@ def rayleigh_test(angles_deg: list[float]) -> tuple[float, float, float] | None:
     return r, math.degrees(math.atan2(s, c)) % 360.0, min(max(p, 0.0), 1.0)
 
 
+# ---------- periodogram ----------
+
+PERIODOGRAM_METHODS = {"lomb_scargle": "Lomb-Scargle", "chi_square": "Chi-square"}
+_Z95 = 1.6448536269514722  # one-sided 5% point of the normal distribution
+
+
+@dataclass
+class Periodogram:
+    """Power per trial period (hours) of the asleep/awake series. threshold:
+    the 5% significance level per period (a flat line for Lomb-Scargle, a
+    curve for chi-square). peak: the strongest period (interpolated)."""
+    method: str
+    periods: list[float]
+    power: list[float]
+    threshold: list[float]
+    peak_hours: float | None
+    peak_power: float | None
+    days: float      # hours of usable data / 24
+    step_minutes: float
+
+    @property
+    def significant(self) -> bool:
+        if self.peak_hours is None:
+            return False
+        i = min(range(len(self.periods)), key=lambda k: abs(self.periods[k] - self.peak_hours))
+        return self.peak_power > self.threshold[i]
+
+
+def sleep_series(sleeps: list[Period], cut: list[Period], spans_utc, step_minutes: float,
+                 gap_hours: float):
+    """The log as a 0/1 series (1 = asleep) sampled every `step_minutes`:
+    (hours since the first sample, values) for the samples that count. A
+    sample counts inside one of `spans_utc` ((start, end) aware UTC; None =
+    the sleeps' own span) and not in a gap: from one sleep's end to the next
+    sleep's start when onset to onset is over `gap_hours` (the log has a
+    hole there). Samples inside a `cut` period (short wakes shown as wake)
+    are awake."""
+    import numpy as np
+    sleeps = sorted(sleeps, key=lambda p: p.start_utc)
+    if len(sleeps) < 2:
+        return np.array([]), np.array([])
+    t0 = sleeps[0].start_utc
+    def h(t):
+        return (t - t0).total_seconds() / 3600.0
+    starts = np.array([h(p.start_utc) for p in sleeps])
+    ends = np.array([h(p.end_utc) for p in sleeps])
+    step = step_minutes / 60.0
+    t = np.arange(0.0, ends.max(), step) + step / 2.0
+    i = np.searchsorted(starts, t, side="right") - 1
+    asleep = (i >= 0) & (t < ends[np.clip(i, 0, None)])
+    if cut:
+        cs = np.array([h(p.start_utc) for p in cut])
+        ce = np.array([h(p.end_utc) for p in cut])
+        order = np.argsort(cs)
+        cs, ce = cs[order], ce[order]
+        j = np.searchsorted(cs, t, side="right") - 1
+        asleep &= ~((j >= 0) & (t < ce[np.clip(j, 0, None)]))
+    valid = np.ones(len(t), dtype=bool)
+    for k in range(len(sleeps) - 1):
+        if starts[k + 1] - starts[k] > gap_hours:
+            valid &= ~((t >= ends[k]) & (t < starts[k + 1]))
+    if spans_utc:
+        inside = np.zeros(len(t), dtype=bool)
+        for a, b in spans_utc:
+            inside |= (t >= h(a)) & (t < h(b))
+        valid &= inside
+    return t[valid], asleep[valid].astype(float)
+
+
+def _peak(periods, power) -> tuple[float | None, float | None]:
+    """The highest point, refined by a parabola through it and its
+    neighbours (not at the ends of the range)."""
+    if len(power) == 0:
+        return None, None
+    k = max(range(len(power)), key=lambda i: power[i])
+    if 0 < k < len(power) - 1:
+        y0, y1, y2 = power[k - 1], power[k], power[k + 1]
+        den = y0 - 2 * y1 + y2
+        if den < 0:
+            d = 0.5 * (y0 - y2) / den
+            x = periods[k] + d * (periods[k + 1] - periods[k - 1]) / 2.0
+            return x, y1 - 0.25 * (y0 - y2) * d
+    return periods[k], power[k]
+
+
+def lomb_scargle(t, x, lo_hours: float, hi_hours: float, max_points: int = 1500):
+    """Normalized Lomb-Scargle power (Horne & Baliunas) for periods lo..hi
+    hours on an even frequency grid, and its 5% false-alarm level."""
+    import numpy as np
+    n = len(t)
+    var = float(x.var()) if n else 0.0
+    span = float(t[-1] - t[0]) if n > 1 else 0.0
+    if n < 10 or var <= 0 or span <= 0:
+        return [], [], []
+    y = x - x.mean()
+    f_lo, f_hi = 1.0 / hi_hours, 1.0 / lo_hours
+    # Oversample 5x the natural resolution 1/span, between 300 and max_points.
+    count = int(min(max((f_hi - f_lo) * span * 5, 300), max_points))
+    freqs = np.linspace(f_lo, f_hi, count)
+    power = np.empty(count)
+    chunk = max(1, 4_000_000 // n)
+    for a in range(0, count, chunk):
+        w = 2 * np.pi * freqs[a:a + chunk, None]
+        tau = np.arctan2(np.sin(2 * w * t).sum(1), np.cos(2 * w * t).sum(1))[:, None] / (2 * w)
+        arg = w * (t - tau)
+        c, s = np.cos(arg), np.sin(arg)
+        power[a:a + chunk] = ((c @ y) ** 2 / (c * c).sum(1) + (s @ y) ** 2 / (s * s).sum(1)) / (2 * var)
+    independent = max((f_hi - f_lo) * span, 1.0)
+    level = -math.log(1.0 - 0.95 ** (1.0 / independent))
+    periods = (1.0 / freqs)[::-1]
+    return list(periods), list(power[::-1]), [level] * count
+
+
+def chi_square(t, x, step_hours: float, lo_hours: float, hi_hours: float):
+    """Sokolove-Bushell chi-square periodogram Qp for whole-sample periods
+    lo..hi hours (samples may be missing: each phase bin's own count is
+    used), and the 5% point of chi-square with P-1 degrees of freedom."""
+    import numpy as np
+    n = len(t)
+    var = float(((x - x.mean()) ** 2).sum()) if n else 0.0
+    if n < 10 or var <= 0:
+        return [], [], []
+    idx = np.rint((t - t[0]) / step_hours).astype(np.int64)
+    mean = x.mean()
+    periods, power, level = [], [], []
+    for p in range(max(2, int(math.ceil(lo_hours / step_hours))), int(hi_hours / step_hours) + 1):
+        phase = idx % p
+        counts = np.bincount(phase, minlength=p)
+        sums = np.bincount(phase, weights=x, minlength=p)
+        ok = counts > 0
+        means = sums[ok] / counts[ok]
+        q = n * float((counts[ok] * (means - mean) ** 2).sum()) / var
+        k = int(ok.sum()) - 1
+        periods.append(p * step_hours)
+        power.append(q)
+        # Wilson-Hilferty: chi-square 95% point with k degrees of freedom.
+        level.append(k * (1 - 2 / (9 * k) + _Z95 * math.sqrt(2 / (9 * k))) ** 3 if k > 0 else 0.0)
+    return periods, power, level
+
+
+def periodogram(sleeps: list[Period], cut: list[Period], spans_utc, method: str,
+                lo_hours: float, hi_hours: float, gap_hours: float) -> Periodogram:
+    """Periodogram of the asleep/awake series of `sleeps` (see sleep_series)
+    by `method` (PERIODOGRAM_METHODS) over periods lo..hi hours. The last
+    few results are kept: redrawing a plot (theme, zoom, grid) costs nothing."""
+    key = (tuple(sleeps), tuple(cut), tuple(spans_utc) if spans_utc else None, method,
+           float(lo_hours), float(hi_hours), float(gap_hours))
+    for k, result in _PG_CACHE:
+        if k == key:
+            return result
+    result = _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours)
+    _PG_CACHE.insert(0, (key, result))
+    del _PG_CACHE[16:]
+    return result
+
+
+_PG_CACHE: list = []
+
+
+def _periodogram(sleeps, cut, spans_utc, method, lo_hours, hi_hours, gap_hours) -> Periodogram:
+    lo_hours, hi_hours = min(lo_hours, hi_hours), max(lo_hours, hi_hours)
+    if method == "chi_square":
+        step = 5.0
+        t, x = sleep_series(sleeps, cut, spans_utc, step, gap_hours)
+        periods, power, level = chi_square(t, x, step / 60.0, lo_hours, hi_hours)
+    else:
+        # Coarser samples for long logs keep it under about a second.
+        days = 0.0
+        if sleeps:
+            first = min(p.start_utc for p in sleeps)
+            last = max(p.end_utc for p in sleeps)
+            days = (last - first).total_seconds() / 86400.0
+        step = 10.0 if days <= 120 else 20.0 if days <= 400 else 30.0
+        t, x = sleep_series(sleeps, cut, spans_utc, step, gap_hours)
+        periods, power, level = lomb_scargle(t, x, lo_hours, hi_hours)
+    peak, top = _peak(periods, power)
+    return Periodogram(method, periods, power, level, peak, top, len(t) * step / 60.0 / 24.0, step)
+
+
 # ---------- formatting ----------
 
 def fmt_hm(hours: float | None) -> str:

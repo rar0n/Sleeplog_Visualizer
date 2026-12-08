@@ -179,6 +179,11 @@ class AppSettings:
     # log, not Non-24 days (global). A forgotten sleep makes one long "day".
     n24_min_hours: int = 12
     n24_max_hours: int = 72
+    # Plots -> Periodogram (global): method ("lomb_scargle" or "chi_square",
+    # analysis.PERIODOGRAM_METHODS) and its range of trial periods, hours.
+    periodogram_method: str = "lomb_scargle"
+    periodogram_min_hours: int = 16
+    periodogram_max_hours: int = 36
     # Analysis plots' moving average line (Length over dates), global.
     moving_average_enabled: bool = True
     moving_average_days: int = 7

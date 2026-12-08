@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QPushButton, QRadioButton, QScrollArea, QTimeEdit, QVBoxLayout, QWidget,
 )
 
+from analysis import PERIODOGRAM_METHODS
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
@@ -773,11 +774,50 @@ class SettingsTab(QWidget):
         n24_layout.addWidget(italic_note(
             "Spans outside these count as gaps in the log, not days."))
 
+        pg_group = QGroupBox("")
+        pg_layout = QVBoxLayout(pg_group)
+        pg_tip = ("How the Periodogram plot measures how strongly the log repeats with each "
+                  "period. Lomb-Scargle: fits a sine wave per period; handles gaps, smooth "
+                  "curve, dashed line = 5% false-alarm level. Chi-square (Sokolove-Bushell, "
+                  "common in sleep and circadian research): folds the log at each period in "
+                  "5-minute steps, dashed curve = 5% level. Shared by all themes.")
+        self.pg_combo = QComboBox()
+        for value, label in PERIODOGRAM_METHODS.items():
+            self.pg_combo.addItem(label, value)
+        self.pg_combo.setCurrentIndex(max(self.pg_combo.findData(s.periodogram_method), 0))
+        self.pg_combo.setToolTip(pg_tip)
+        self.pg_combo.currentIndexChanged.connect(self._on_periodogram)
+        self._titled_line(pg_layout, "Method", pg_tip, self.pg_combo)
+        self.pg_spins: dict[str, SliderSpinBox] = {}
+        for key, title, tip in (
+                ("periodogram_min_hours", "Shortest period",
+                 "The shortest period the periodogram tries (left end of its x axis)."),
+                ("periodogram_max_hours", "Longest period",
+                 "The longest period the periodogram tries (right end of its x axis).")):
+            spin = SliderSpinBox()
+            spin.setRange(4, 96)
+            spin.setSuffix(" h")
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            pg_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_periodogram)
+            self.pg_spins[key] = spin
+        self._color_row(pg_layout, "Curve color", [(None, "plot.periodogram")],
+                        "The periodogram's power curve.")
+        pg_layout.addWidget(italic_note(
+            "The peak is the measured day length; gaps (see Non-24 days) are left out."))
+
 
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Naps", naps_group, "half"),
                            grid.block("Short wakes", merge_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
+                           grid.block("Periodogram", pg_group, "half"),
                            grid.block("Moving average", lines_group, "half"),
                            grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
@@ -1102,6 +1142,14 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()  # the trend line uses the same day limits
         self._changed()
 
+    def _on_periodogram(self, *_):
+        s = self.window.settings
+        s.periodogram_method = self.pg_combo.currentData()
+        s.periodogram_min_hours = int(self.pg_spins["periodogram_min_hours"].value())
+        s.periodogram_max_hours = int(self.pg_spins["periodogram_max_hours"].value())
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _on_moving_average(self, *_):
         s = self.window.settings
         s.moving_average_enabled = self.ma_check.isChecked()
@@ -1202,7 +1250,10 @@ class SettingsTab(QWidget):
         self.ma_spin.blockSignals(False)
         self._sync_ma_enabled()
         self._sync_tau_widgets()
-        for key, spin in {**self.n24_spins, **self.trend_spins}.items():
+        self.pg_combo.blockSignals(True)
+        self.pg_combo.setCurrentIndex(max(self.pg_combo.findData(s.periodogram_method), 0))
+        self.pg_combo.blockSignals(False)
+        for key, spin in {**self.n24_spins, **self.trend_spins, **self.pg_spins}.items():
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)

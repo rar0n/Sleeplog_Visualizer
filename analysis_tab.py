@@ -88,8 +88,9 @@ SCATTER_DATES = "Length over dates"
 HIST_COUNT = "Count per cycle histogram"
 SCATTER_MOON = "Length vs. moon phase"
 HIST_MOON = "Moon phase histogram"
+PERIODOGRAM = "Periodogram"
 PLOTS = [HIST_DURATION, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON]
+         SCATTER_MOON, HIST_MOON, PERIODOGRAM]
 HISTOGRAMS = {HIST_DURATION, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
@@ -97,7 +98,7 @@ TIMELINE_PLOTS = {SCATTER_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
-          SCATTER_MOON: "moon", HIST_MOON: "moon"}
+          SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
               "n24": "Non-24 day length", "moon": "Moon"}
@@ -111,6 +112,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
+    if plot == PERIODOGRAM and kind in ("wake", "n24", "moon"):
+        return False  # one asleep/awake series: wake is its mirror image
     if kind == "moon":  # new / full moon lines on Length over dates
         return plot == SCATTER_DATES
     if kind == "n24":
@@ -151,6 +154,8 @@ class Layer:
     xs: list = field(default_factory=list)
     ys: list[float] = field(default_factory=list)
     periods: list[A.Period] = field(default_factory=list)
+    pg: A.Periodogram | None = None  # Periodogram: x = period hours, y = power
+    parts: tuple[str, ...] = ()      # Periodogram: the kinds in its series
 
     @property
     def sleep(self) -> bool:
@@ -228,8 +233,32 @@ def _count_per_cycle(result: A.LogAnalysis, kind: str, start, end,
     return layer
 
 
+def periodogram_layer(kinds: list[str], result: A.LogAnalysis, start, end,
+                      o: "PlotOptions") -> Layer:
+    """The Periodogram's one layer: the asleep/awake series of the main
+    sleeps (Sleep), plus the ignored naps (Naps), less the ignored short
+    wakes (Short wakes), in the data range."""
+    pool = []
+    if "sleep" in kinds:
+        pool += result.main_sleeps
+    if "nap" in kinds and result.ignore_naps:
+        pool += result.naps
+    sleeps = [p for p in pool if A.in_range(p.start, start, end)]
+    cut = ([p for p in result.brief if A.in_range(p.start, start, end)]
+           if "brief" in kinds and result.merge_wakes else [])
+    spans = None
+    if isinstance(start, A.TimeRanges) and o.to_utc is not None:
+        spans = [(o.to_utc(a), o.to_utc(b)) for a, b in start.spans]
+    lo, hi = o.pg_range
+    pg = A.periodogram(sleeps, cut, spans, o.pg_method, lo, hi, o.n24_limits[1])
+    parts = tuple(k for k in ("sleep", "nap", "brief") if k in kinds
+                  and (k == "sleep" or (result.ignore_naps if k == "nap" else result.merge_wakes)))
+    return Layer("sleep", list(pg.periods), list(pg.power), pg=pg, parts=parts)
+
+
 def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
-                n24_limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
+                n24_limits: tuple[float, float] = (12.0, 72.0),
+                options: "PlotOptions | None" = None) -> list[Layer]:
     """The layers of `kinds` that `plot` can show (kind_fits); Sleep if none
     of them fits (Count per cycle: none)."""
     kinds = [k for k in kinds if k != "moon"
@@ -238,6 +267,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         if plot == HIST_COUNT:
             return [Layer("nap")]  # neither is ignored: nothing to count
         kinds = ["sleep"]
+    if plot == PERIODOGRAM:
+        return [periodogram_layer(kinds, result, start, end,
+                                  options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
@@ -314,6 +346,9 @@ class PlotOptions:
     ma_enabled: bool = True
     ma_days: int = 7
     n24_limits: tuple[float, float] = (12.0, 72.0)  # hours; outside = a gap
+    pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
+    pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
+    to_utc: object = None                           # display time -> aware UTC
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -481,6 +516,38 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length vs. moon phase"
         infos.append("r: circular-linear correlation (0 = none, 1 = fully tied to the phase)")
+    elif plot == PERIODOGRAM:
+        layer = layers[0]
+        pg = layer.pg
+        name = A.PERIODOGRAM_METHODS.get(pg.method, pg.method)
+        title = f"Periodogram ({name})"
+        lo, hi = o.pg_range
+        ax.set_xlim(min(lo, hi), max(lo, hi))
+        if layer.xs:
+            if min(lo, hi) < 24.0 < max(lo, hi):
+                ax.axvline(24.0, color=c["grid"], linestyle=":", linewidth=1, zorder=1)
+            ax.plot(layer.xs, pg.threshold, color=c["text"], linestyle="--", linewidth=0.8,
+                    alpha=0.8, zorder=2)
+            ax.plot(layer.xs, layer.ys, color=c["periodogram"], linewidth=1.2, zorder=3)
+            if pg.peak_hours is not None:
+                ax.axvline(pg.peak_hours, color=c["periodogram"], linewidth=0.8, alpha=0.6,
+                           zorder=2)
+                ax.annotate(A.fmt_hms(pg.peak_hours), (pg.peak_hours, pg.peak_power),
+                            xytext=(4, 2), textcoords="offset points", color=c["text"],
+                            fontsize=tick_pt, zorder=5)
+            sig = ("above" if pg.significant else "below") + " the 5% level (dashed)"
+            series = " + ".join(n for k, n in (("sleep", "sleeps"), ("nap", "naps"))
+                                if k in layer.parts) or "nothing"
+            if "brief" in layer.parts:
+                series += ", short wakes cut out"
+            infos.append(series[0].upper() + series[1:] + ": ")
+            infos[-1] += (f"peak {A.fmt_hms(pg.peak_hours)} ({pg.peak_hours:.3f} h), {sig}; "
+                         f"{pg.days:.1f} days of log, {pg.step_minutes:g}-min samples; "
+                         "dotted: 24 h")
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.set_xlabel("Period, hours", color=c["text"], fontsize=label_pt)
+        ax.set_ylabel("Qp" if pg.method == "chi_square" else "Power (normalized)",
+                      color=c["text"], fontsize=label_pt)
     else:  # SCATTER_DATES
         for layer in layers:
             kind = layer.kind
@@ -530,7 +597,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         return "No data in this range.", hist
     info = "; ".join(infos)
     if (o.naps_note and any(layer.kind in ("sleep", "n24") for layer in layers)
-            and not any(layer.kind == "nap" for layer in layers)):
+            and not any(layer.kind == "nap" or "nap" in layer.parts for layer in layers)):
         info += f"; {o.naps_note}"
     return info, hist
 
@@ -589,7 +656,10 @@ class PlotCell(QWidget):
             "Which analysis this plot shows. The scatter plots put the clock time of falling "
             "asleep or waking up against the length of that sleep, or (Wake) of the time "
             "awake right before falling asleep / right after waking up. In the plot: drag to "
-            "select, wheel to zoom, right-drag to pan, right-click for the menu.")
+            "select, wheel to zoom, right-drag to pan, right-click for the menu. Periodogram: how "
+            "strongly the log repeats with each period (Settings -> Plots -> Periodogram); "
+            "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
+            "wakes cuts the ignored short wakes out as wake.")
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
@@ -641,7 +711,8 @@ class PlotCell(QWidget):
         self.log_check = QCheckBox("Log")
         self.log_check.setToolTip(
             "Logarithmic count axis, so bins with few entries still show next to tall ones. "
-            "Histograms only (the count axis); saved with the plot.")
+            "Histograms (the count axis) and the Periodogram (its power axis, so the "
+            "5% level and smaller peaks show too); saved with the plot.")
         self.log_check.setChecked(len(choice) > 2 and choice[2] == "log")
         self.log_check.toggled.connect(self._on_log)
         self.auto_check = QCheckBox("Auto range")
@@ -744,7 +815,8 @@ class PlotCell(QWidget):
             self.ylim = None
         self._drawn_plot = self.plot
         self._sync_n24_enabled()
-        self.layers = (plot_layers(self.plot, self.kinds(), result, start, end, options.n24_limits)
+        self.layers = (plot_layers(self.plot, self.kinds(), result, start, end, options.n24_limits,
+                                   options)
                        if result is not None else None)
         self._options = options
         self.span = self.yspan = None  # other data: the old range may mean nothing now
@@ -754,7 +826,7 @@ class PlotCell(QWidget):
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
                                                 range_text, options, self._moons())
         self.info_label.setText(self._base_info)
-        self.log_check.setEnabled(self._hist is not None)
+        self.log_check.setEnabled(self._hist is not None or self.plot == PERIODOGRAM)
         if self.log_y:
             self.ax.set_yscale("log")
             self.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g}"))
@@ -809,6 +881,14 @@ class PlotCell(QWidget):
         ys = [y for layer in self.layers for x, y in zip(layer.xnums(), layer.ys) if x0 <= x <= x1]
         if not ys:
             return None
+        if self.plot == PERIODOGRAM:  # room above the peak for its label
+            levels = [v for layer in self.layers if layer.pg
+                      for x, v in zip(layer.xs, layer.pg.threshold) if x0 <= x <= x1]
+            top = max(ys + levels)
+            if self.log_y:
+                low = min((y for y in ys if y > 0), default=top * 1e-3)
+                return max(low, top * 1e-4) * 0.8, top * 3.0
+            return 0.0, top * 1.15 if top > 0 else 1.0
         lo, hi = min(ys), max(ys)
         pad = max((hi - lo) * 0.06, 0.25)
         return max(lo - pad, 0.0), hi + pad
@@ -882,7 +962,8 @@ class PlotCell(QWidget):
 
     @property
     def log_y(self) -> bool:
-        return self._hist is not None and self.log_check.isChecked()
+        return ((self._hist is not None or self._drawn_plot == PERIODOGRAM)
+                and self.log_check.isChecked())
 
     def _on_log(self, on: bool):
         self.ylim = None  # the old (linear or log) range means little on the other scale
@@ -1265,6 +1346,14 @@ class PlotCell(QWidget):
         if self.span is None or self.layers is None or self.span[1] <= self.span[0]:
             return ""
         x0, x1 = self.span
+        if self.plot == PERIODOGRAM:
+            layer = self.layers[0]
+            idx = self._in_span(layer)
+            if not idx:
+                return f"Selected {A.fmt_hms(x0)} \u2013 {A.fmt_hms(x1)} h: no points"
+            k = max(idx, key=lambda i: layer.ys[i])
+            return (f"Selected {A.fmt_hms(x0)} \u2013 {A.fmt_hms(x1)} h: highest at "
+                    f"{A.fmt_hms(layer.xs[k])} (power {layer.ys[k]:.1f})")
         if self.plot in TIMELINE_PLOTS:
             rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
         elif self.plot == HIST_DURATION:
@@ -1291,8 +1380,9 @@ class PlotCell(QWidget):
         behind a selected bar or point (a sleep, a wake, or for a Non-24
         day its sleep and the wake after it), merged into ranges
         (analysis.Selection), or None."""
-        if self.span is None or self.layers is None or self.span[1] <= self.span[0]:
-            return None
+        if (self.span is None or self.layers is None or self.span[1] <= self.span[0]
+                or self.plot == PERIODOGRAM):
+            return None  # periods, not log entries
         periods = [layer.periods[i] for layer in self.layers for i in self._in_span(layer)]
         times = self.tab.window.analysis().times
         ranges = []
@@ -1502,7 +1592,10 @@ class AnalysisTab(QWidget):
             look=s.look(),
             ma_enabled=bool(s.moving_average_enabled),
             ma_days=int(s.moving_average_days),
-            n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)))
+            n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
+            pg_method=str(s.periodogram_method),
+            pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
+            to_utc=w.display_tz.to_utc)
         for cell in self.cells:
             cell._sync_n24_enabled()  # Naps follows Ignore naps
             cell.draw(result, start, end, range_text, options)

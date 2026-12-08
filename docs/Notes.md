@@ -319,3 +319,10 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## Opacity below its color (2026.12.08.8)
 - Rule (Ragnar): an opacity/translucency line sits right below the color it applies to. Selection opacity under Selection colors, Crosshair label opacity under Crosshair label, Prediction opacity under Prediction color, Hover tint under Hover color, Bar info opacity under Hover info / Selection info (DST and Scrollbars already were).
+
+## Phase 7: Periodogram (2026.12.08.9)
+- **Plots → Periodogram**: how strongly the log repeats with each period. The log becomes a 0/1 asleep series (analysis.sleep_series); x = trial period (hours), y = power. The peak (labelled H:MM:SS, interpolated) is the measured day length; dotted line = 24 h, dashed = 5% significance level. Log checkbox works here too (power axis). Drag-select shows the highest point in the range; it maps to no log entries (no Select in chart).
+- Checkboxes: Sleep = main sleeps; Naps (when ignored) adds them as sleep; Short wakes (when ignored) cuts them out as wake. Wake / Non-24 / Moon don't fit (the series is one asleep/awake signal).
+- Gaps: from a sleep's end to the next sleep's start where onset-to-onset is over Non-24 days → Longest day; left out. A Selection data range uses only its spans.
+- **Settings → Plots → Periodogram** (shared): Method Lomb-Scargle (default; even frequency grid, 5x oversampled, 300–1500 points; samples 10/20/30 min for logs up to 120/400/longer days; level = Horne-Baliunas false-alarm 5%) or Chi-square (Sokolove-Bushell, 5-min samples and period steps, level = chi-square 95% point with P-1 dof via Wilson-Hilferty); Shortest / Longest period (16 / 36 h); Curve color (plot.periodogram).
+- analysis.periodogram keeps the last 16 results (redraws are free). No scipy: numpy only.
