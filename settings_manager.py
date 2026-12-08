@@ -193,6 +193,9 @@ class AppSettings:
     # Phase shift plot: wakes drawn as (waking up, falling asleep) like a
     # sleep's (start, end); False flips them to (falling asleep, waking up).
     phase_swap_wake: bool = True
+    # Phase shift lines: "trend" (straight least-squares) or "hourly" (the
+    # average per hour of x, as in SuperMemo's SleepChart).
+    phase_line: str = "trend"
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2

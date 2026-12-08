@@ -119,8 +119,6 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
     per cycle only Naps and Short wakes."""
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
-    if plot == SCATTER_PHASE and kind == "n24":
-        return False  # a Non-24 day starts and ends at about the same clock time
     if plot == PERIODOGRAM and kind in ("wake", "n24", "moon"):
         return False  # one asleep/awake series: wake is its mirror image
     if plot == CIRCADIAN and kind not in ("sleep", "nap"):
@@ -135,7 +133,7 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return merge_wakes
     return True
 # Plots the Non-24 day length (main sleep onset to the next) fits on.
-N24_PLOTS = {SCATTER_DATES, HIST_DURATION, SCATTER_MOON, HIST_MOON}
+N24_PLOTS = {SCATTER_DATES, HIST_DURATION, SCATTER_MOON, HIST_MOON, SCATTER_PHASE}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
 PROGRESS_DELAY_S = 0.25  # a redraw slower than this shows the progress bar
@@ -375,8 +373,10 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 # Each period's start (x) and end (y) clock time. Wakes with
                 # Swap off: flipped, so every kind is x = falling asleep,
                 # y = waking up (Settings -> Plots -> Phase shift).
+                # Non-24 days: falling asleep (x) against falling asleep the
+                # next time (y), never flipped.
                 swap = options is None or options.phase_swap_wake
-                asleep = kind in ("sleep", "nap") or swap
+                asleep = kind in ("sleep", "nap", "n24") or swap
                 layers.append(Layer(kind, [A.clock_hours(p.start if asleep else p.end)
                                            for p in periods],
                                     [A.clock_hours(p.end if asleep else p.start)
@@ -435,6 +435,7 @@ class PlotOptions:
     trend_enabled: bool = True     # least-squares lines on the X-Y scatters
     legends: bool = True           # Plot legends checkbox on the tab
     phase_swap_wake: bool = True   # Phase shift: wakes as (waking up, falling asleep)
+    phase_line: str = "trend"      # Phase shift lines: "trend" or "hourly"
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
@@ -609,7 +610,12 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_yticks(range(0, 25, 3))
         ax.set_yticklabels([f"{h:02d}" for h in range(0, 25, 3)])
         wakes = [layer.kind in ("wake", "brief") for layer in layers]
-        if not o.phase_swap_wake or not any(wakes):
+        days = [layer.kind == "n24" for layer in layers]
+        if all(days):
+            xl, yl = "Time falling asleep", "Next time falling asleep"
+        elif any(days):
+            xl, yl = "Start", "End (Non-24 day: next time falling asleep)"
+        elif not o.phase_swap_wake or not any(wakes):
             xl, yl = "Time falling asleep", "Time waking up"
         elif all(wakes):
             xl, yl = "Time waking up", "Time falling asleep"
@@ -745,10 +751,12 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
         y = mean + ((d - mean + 12.0) % 24.0 - 12.0)
     if np.ptp(x) <= 0:
         return ""
-    slope, icpt = np.polyfit(x, y, 1)
     kind = layer.kind
     style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
                  linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4)
+    if phase and o.phase_line == "hourly":
+        return _hourly_phase_line(ax, x, y, style, kind, flipped)
+    slope, icpt = np.polyfit(x, y, 1)
     if phase:
         xs = np.linspace(0.0, 24.0, 481)
         ys = (xs + icpt + slope * xs) % 24.0
@@ -759,7 +767,11 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
         mid = icpt + slope * 12.0
         if flipped:  # a wake's end vs its start: fitted 24 h - its length
             mid, slope = 24.0 - mid, -slope
-        start = "falling asleep" if kind in ("sleep", "nap") or flipped else "waking up"
+        start = "falling asleep" if kind in ("sleep", "nap", "n24") or flipped else "waking up"
+        if kind == "n24":
+            shift = ((mid + 12.0) % 24.0 - 12.0) * 60
+            return (f" (trend: next onset {shift:+.0f} min later when falling asleep at 12:00, "
+                    f"{slope * 60:+.1f} min per hour later)")
         return (f" (trend: {A.fmt_hm(mid)} long when {start} at 12:00, "
                 f"{slope * 60:+.1f} min per hour later)")
     xs = np.array([x.min(), x.max()])
@@ -830,6 +842,43 @@ def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) ->
     infos.append("solid: mean length, dashed: share of starts (right axis), green: awake + "
                  "asleep = " + " / ".join(A.fmt_hm(d) for d, _ in days))
     return "Circadian: sleep vs. hours awake"
+
+
+def _hourly_phase_line(ax, x, d, style, kind: str, flipped: bool) -> str:
+    """Phase shift, Average per hour: per hour of x (start), the mean length
+    d (start to end, already kept near its circular mean), joined from hour
+    to hour around the clock (hours with fewer than 2 points skipped) and
+    drawn wrapped at midnight, like SleepChart's phase lines."""
+    hours = np.floor(x).astype(int) % 24
+    centers, ends = [], []
+    for h in range(24):
+        sel = hours == h
+        if sel.sum() >= 2:
+            centers.append(h + 0.5)
+            ends.append(h + 0.5 + float(d[sel].mean()))
+    if len(centers) < 2:
+        return ""
+    # Closed around the clock: repeat the first hour after the last.
+    xs = np.array(centers + [centers[0] + 24.0])
+    ys = np.array(ends + [ends[0] + 24.0])
+    fine = np.linspace(xs[0], xs[-1], 481)
+    yf = np.interp(fine, xs, ys)
+    fine, yf = fine % 24.0, yf % 24.0
+    order = np.argsort(fine, kind="stable")
+    fine, yf = fine[order], yf[order]
+    jumps = np.where((np.abs(np.diff(yf)) > 12.0) | (np.diff(fine) > 1.0))[0]
+    fine = np.insert(fine, jumps + 1, np.nan)
+    yf = np.insert(yf, jumps + 1, np.nan)
+    ax.plot(fine, yf, **style)
+    lengths = np.array(ends) - np.array(centers)
+    if flipped:
+        lengths = 24.0 - lengths
+    i, j = int(np.argmin(lengths)), int(np.argmax(lengths))
+    what = "next onset" if kind == "n24" else "length"
+    fmt = ((lambda v: f"{((v + 12.0) % 24.0 - 12.0) * 60:+.0f} min") if kind == "n24"
+           else A.fmt_hm)
+    return (f" (average per hour: {what} {fmt(lengths[i])} at {centers[i] - 0.5:02.0f}h to "
+            f"{fmt(lengths[j])} at {centers[j] - 0.5:02.0f}h)")
 
 
 def _moon_axis(ax):
@@ -1884,6 +1933,7 @@ class AnalysisTab(QWidget):
             trend_enabled=bool(s.plot_trend_lines),
             legends=bool(s.plot_legends),
             phase_swap_wake=bool(s.phase_swap_wake),
+            phase_line=str(s.phase_line),
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),

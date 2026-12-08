@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.24 Phase shift: Average per hour lines, Non-24 day layer (SleepChart idea 2).
 - 2026.12.08.23 Circadian plot (hours since waking; SleepChart idea 1).
 - 2026.12.08.22 Startup splash with progress (from DirComp); back-tests in the background; Phase shift trend fix for wakes over 24 h.
 - 2026.12.08.21 Merged PR 2 (Sleep table name, Records zone, Sleepmeter time zone offer) and everything into main.

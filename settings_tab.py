@@ -852,8 +852,22 @@ class SettingsTab(QWidget):
             "sleeps, so both bands slope the same way. Shared by all themes.")
         self.phase_swap_check.toggled.connect(self._on_phase_swap)
         phase_layout.addWidget(self.phase_swap_check)
+        line_tip = ("The lines through the Phase shift points (when Trend lines is on). "
+                    "Straight trend: a least-squares line. Average per hour: the typical end "
+                    "time for each hour of start time, joined up (as in SuperMemo's "
+                    "SleepChart), so it can bend where your rhythm shifts more at some hours. "
+                    "Shared by all themes.")
+        self.phase_line_combo = QComboBox()
+        self.phase_line_combo.addItem("Straight trend", "trend")
+        self.phase_line_combo.addItem("Average per hour", "hourly")
+        self.phase_line_combo.setCurrentIndex(
+            max(self.phase_line_combo.findData(s.phase_line), 0))
+        self.phase_line_combo.setToolTip(line_tip)
+        self.phase_line_combo.currentIndexChanged.connect(self._on_phase_line)
+        self._titled_line(phase_layout, "Lines", line_tip, self.phase_line_combo)
         phase_layout.addWidget(italic_note(
-            "Phase shift plot: clock time falling asleep against waking up."))
+            "Phase shift plot: clock time falling asleep against waking up. Non-24 day "
+            "length: falling asleep against falling asleep the next time."))
 
         pg_group = QGroupBox("")
         pg_layout = QVBoxLayout(pg_group)
@@ -1256,6 +1270,11 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self._changed()
 
+    def _on_phase_line(self, *_):
+        self.window.settings.phase_line = str(self.phase_line_combo.currentData())
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _on_periodogram(self, *_):
         s = self.window.settings
         s.periodogram_method = self.pg_combo.currentData()
@@ -1355,6 +1374,9 @@ class SettingsTab(QWidget):
         self.drag_tol_spin.blockSignals(True)
         self.drag_tol_spin.setValue(int(s.right_drag_tolerance_px))
         self.drag_tol_spin.blockSignals(False)
+        self.phase_line_combo.blockSignals(True)
+        self.phase_line_combo.setCurrentIndex(max(self.phase_line_combo.findData(s.phase_line), 0))
+        self.phase_line_combo.blockSignals(False)
         for box, on in ((self.phase_swap_check, s.phase_swap_wake),
                         (self.ma_check, s.moving_average_enabled),
                          (self.plot_trend_check, s.plot_trend_lines),
