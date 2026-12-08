@@ -13,11 +13,11 @@ analysis_tab.py        -  2177 - Plots tab: data range, grid of plots (each with
 chart_widget.py        -  1051 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   236 - Sleep table tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, Mark menu, selection and its right-click menu
 verify.py              -   202 - Verify log: verify_log (overlaps, long sleeps/wakes, short sleeps, DST gaps, missing wake-up) + VerifyDialog
-pdf_export.py          -   550 - Chart / Plots as PDF (vector, drawn for the paper): export_chart_pdf, export_plots_pdf, PdfExportDialog
+pdf_export.py          -   554 - Chart / Plots as PDF (vector, drawn for the paper): export_chart_pdf, export_plots_pdf, PdfExportDialog
 table_model.py         -   343 - Qt table model and delegates (date picker, multi-line notes) for the Sleep table tab
 save_load_tab.py       -   716 - Save / Load tab: .json default Open/Save (also .txt, Sleepmeter FE .csv), imports, exports (txt, csv, rows, PDFs), Messages
 data_model.py          -   428 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
-sleepmeter_import.py   -   385 - Sleepmeter FE (Android) .csv import parser + export_sleepmeter writer, offers the file's time zone
+sleepmeter_import.py   -   387 - Sleepmeter FE (Android) .csv import parser + export_sleepmeter writer, offers the file's time zone
 settings_tab.py        -  1604 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults
 color_settings.py      -   176 - ColorSwatch (Qt color dialog) and ColorTable (Item | Fg | Bg) for the Settings tab
 settings_page.py       -   161 - page building blocks: title levels, FlowLayout helpers, L2 width grid, italic notes

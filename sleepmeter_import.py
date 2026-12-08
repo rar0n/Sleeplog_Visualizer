@@ -321,11 +321,13 @@ def suggest_timezone(samples: list[tuple[datetime, timedelta]],
 # Export (the same .csv format)
 # ---------------------------------------------------------------------------
 
-# Pairs of one blank-line group closer than this become one Sleepmeter
-# record with holes; further apart (a nap and the main sleep), records of
-# their own.
-EXPORT_HEADER = ('"Wake","Sleep","Bedtime","Holes","Type","Dreams","Aid","Hindrances",'
-                 '"Tags","Quality","Notes"')
+# As in a real Sleepmeter FE export (Ragnar's file, 2026-12-08): plain
+# header, quoted times with a +HHMM offset, holes unquoted, the fields we
+# don't have as Sleepmeter writes them by default, notes quoted.
+EXPORT_HEADER = "wake,sleep,bedtime,holes,type,dreams,aid,hindrances,tags,quality,notes"
+EXPORT_TYPE = "NIGHT_SLEEP"
+EXPORT_NONE = "NONE"     # dreams, aid, hindrances, tags
+EXPORT_QUALITY = "5"
 
 
 def _sm_time(dt: datetime, tz: TimezoneSettings) -> str:
@@ -333,7 +335,7 @@ def _sm_time(dt: datetime, tz: TimezoneSettings) -> str:
     minutes = int(off.total_seconds() // 60)
     sign = "-" if minutes < 0 else "+"
     h, m = divmod(abs(minutes), 60)
-    return f"{dt.strftime(SLEEPMETER_FMT)}{sign}{h:02d}:{m:02d}"
+    return f"{dt.strftime(SLEEPMETER_FMT)}{sign}{h:02d}{m:02d}"
 
 
 def sleepmeter_records(log: SleepLog, hole_max_minutes: int = 0, nap_max_minutes: int = 0
@@ -377,9 +379,9 @@ def export_sleepmeter(log: SleepLog, path: str | Path, recording_tz: TimezoneSet
             end = int((ts[2 * b] - sleep).total_seconds() // 60)
             holes.append(f"{start}-{end}")
         notes = "\n".join(log.notes[p] for p in pairs if log.notes.get(p)) if include_notes else ""
-        fields = [_sm_time(wake, recording_tz), _sm_time(sleep, recording_tz),
-                  _sm_time(sleep, recording_tz), "|".join(holes), "", "", "", "", "", "",
-                  notes.replace('"', '""')]
-        lines.append(",".join(f'"{f}"' for f in fields))
+        times = [f'"{_sm_time(t, recording_tz)}"' for t in (wake, sleep, sleep)]
+        fields = times + ["|".join(holes), EXPORT_TYPE] + [EXPORT_NONE] * 4 + [
+            EXPORT_QUALITY, '"' + notes.replace('"', '""') + '"']
+        lines.append(",".join(fields))
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(records)

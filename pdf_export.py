@@ -205,7 +205,11 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     summaries = [A.summarize(result),
                  A.summarize(result, t0.replace(tzinfo=None) if t0.tzinfo else t0,
                              t1.replace(tzinfo=None) if t1.tzinfo else t1)]
-    heads = ["All", f"These pages\n{t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d}"]
+    log_end = result.times[-1] if result.times else t1
+    log_end = log_end.replace(tzinfo=None) if log_end.tzinfo else log_end
+    past = (t1.replace(tzinfo=None) if t1.tzinfo else t1) > log_end
+    heads = ["All", "These pages\n" + ("Including prediction" if past
+                                         else f"{t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d}")]
     if window.selection:
         summaries.append(A.summarize_blocks(result, window.selection))
         heads.append("Selection")

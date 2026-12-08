@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.08.40 Sleepmeter FE export in the real file's format; PDF stats 'Including prediction'
 - 2026.12.08.39 PDF stats header and short last page fixed; Sleepmeter FE export follows Ignore naps / short wakes, with copies in Save / Load
 - 2026.12.08.38 Context menu order, PDF stats page, legend opacity group, Sleepmeter FE export, .json default Open/Save
 - 2026.12.08.37 Chart right-click: Export chart as PDF.
