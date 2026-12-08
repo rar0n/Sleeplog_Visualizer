@@ -725,6 +725,9 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
 TAU_WAKE = 18.2   # hours: sleep pressure rises toward 1 while awake (Daan, Beersma, Borbely)
 TAU_SLEEP = 4.2   # hours: and falls toward 0 while asleep
 MODEL_STEP = 5.0 / 60.0  # simulation step, hours
+RUNON_TOLERANCE = 0.15  # hours: a fitted model's run-on day must be this close to tau
+RUNON_CANDIDATES = 51   # fits tried for that, best first
+RUNON_DAYS = 20         # days run on to measure it
 
 
 @dataclass(frozen=True)
@@ -754,6 +757,16 @@ class TwoProcess:
 
     def hours(self, when_utc: datetime) -> float:
         return (when_utc - self.origin).total_seconds() / 3600.0
+
+    def runon_day_error(self, t: float, s: float) -> float | None:
+        """Hours between the mean onset to onset of the model run on from
+        (t, s, awake) for RUNON_DAYS days and its body clock's day; None
+        with under 3 sleeps."""
+        sleeps = [(a, b) for a, b in self.run(t, s, False, t + RUNON_DAYS * self.tau)
+                  if b - a >= 1.0]
+        if len(sleeps) < 3:
+            return None
+        return abs((sleeps[-1][0] - sleeps[0][0]) / (len(sleeps) - 1) - self.tau)
 
     def run(self, t: float, s: float, asleep: bool, until: float, stop_after_onset: bool = False):
         """Runs the model from time t (pressure s, asleep or awake) to
@@ -892,13 +905,39 @@ def fit_two_process(pool: list[Period], cut: list[Period], tau: float,
         err = np.where(ok, (need - level[..., None]) / np.maximum(speed, 1e-3), 12.0)
         total += (np.clip(err, -12.0, 12.0) ** 2).sum(-1)
         levels.append(level)
-    i, j = np.unravel_index(int(np.argmin(total)), total.shape)
-    upper, lower = float(levels[0][i, j]), float(levels[1][i, j])
-    if upper <= lower:
-        return None
     n = len(on_t) + len(off_t)
-    return TwoProcess(origin, offset, float(tau), float(phases[i, 0, 0]), float(amps[0, j, 0]),
-                      upper, lower, math.sqrt(float(total[i, j]) / n), n)
+
+    def model_at(i, j):
+        upper, lower = float(levels[0][i, j]), float(levels[1][i, j])
+        if upper <= lower:
+            return None
+        return TwoProcess(origin, offset, float(tau), float(phases[i, 0, 0]),
+                          float(amps[0, j, 0]), upper, lower,
+                          math.sqrt(float(total[i, j]) / n), n)
+
+    # On a chaotic stretch the best fit can have almost no body clock
+    # (amplitude near 0): run on, such a model sleeps on its own pressure
+    # alone, in days of 28-33 h, far from the log's. So take the best fit
+    # (each amplitude's best phase, best first) whose run-on keeps the
+    # day length: mean onset to onset within RUNON_TOLERANCE of tau; else
+    # the one of them closest to it.
+    end_t, end_s = sp[-1][2], sp[-1][3]
+    best_phase = np.argmin(total, axis=0)                # per amplitude
+    order = np.argsort(total[best_phase, np.arange(total.shape[1])])
+    fallback, fallback_off = None, None
+    for j in order[:RUNON_CANDIDATES]:
+        model = model_at(int(best_phase[j]), int(j))
+        if model is None:
+            continue
+        off = model.runon_day_error(end_t, end_s)
+        if off is not None and off <= max(RUNON_TOLERANCE, 0.01 * tau):
+            return model
+        if off is not None and (fallback_off is None or off < fallback_off):
+            fallback, fallback_off = model, off
+    if fallback is not None:
+        return fallback
+    i, j = np.unravel_index(int(np.argmin(total)), total.shape)
+    return model_at(int(i), int(j))
 
 
 def two_process_model(main_sleeps: list[Period], pool: list[Period], cut: list[Period],

@@ -467,7 +467,7 @@ class SettingsTab(QWidget):
         self._titled_line(trend_layout, "Method", proj_tip, self.proj_combo)
         self.trend_spins: dict[str, SliderSpinBox] = {}
         for key, title, lo, hi, tip in (
-                ("trend_fit_days", "Fit to the last", 0, 365,
+                ("trend_fit_days", "Fit to the last", 0, 1105,
                  "The trend line is fitted to the main sleeps of this many days before the "
                  "log's last sleep. 0 = the whole log."),
                 ("predict_days", "Predicted days", 1, 90,
