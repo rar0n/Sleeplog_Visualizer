@@ -15,19 +15,28 @@ Will have to finish this readme at a later time.
 Python program to visualize sleep logs, primarily imported from Sleepmeter FE (An awesome Android app btw! Btw not affiliated with it, just a fan)
 
 ### Mainly
+- Show a sleep log
+- Different plots
+- Different types of predictions
+  - I love the DFT Fourier epicycle prediction (screenshot above, red field, unlogged / future atm)
+- Custom day length
+  - Non-24 completely custom or from statistics analysis
+  - Earth (for the Earthlings)
+  - Mars (becuase Mars)
 
 ### Details
-I'll fill in details later
+I'll fill in details later. Probably.
 
 
 ### Nice-to-have
 - Export to pdf
-
+- Dark / Light theme with lots of color settings
+- A few (a lot) other settings
 
 ### Road map / planned wish list / Maybe
 
-- Export to Supermemo Sleep Chart ?
-- Other?
+- Not sure yet.
+- Complete this Readme?
 
 ### Vibe coded
 
