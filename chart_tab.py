@@ -88,6 +88,18 @@ class ChartTab(QWidget):
         self.days_spin.setValue(window.settings.days_per_line)
         self.days_spin.valueChanged.connect(self.on_days_changed)
         controls.addWidget(self.days_spin)
+        self.planet_combo = QComboBox()
+        self.planet_combo.addItems(list(A.PLANET_DAYS))
+        self.planet_combo.setToolTip(
+            "Day length of the chart rows when it isn't normalized: a planet's mean solar day "
+            "(noon to noon), shown in the day length field. Earth = 24 h; Mars 24:39:35.244 (the "
+            "sol), Jupiter 9:55:33.12, Saturn 10:39:23.98, Uranus 17:14:22.55, Neptune "
+            "15:57:59.32. Off while Normalize to Non-24 day length is on.")
+        self.planet_combo.setCurrentText(
+            window.settings.chart_planet if window.settings.chart_planet in A.PLANET_DAYS
+            else "Earth")
+        self.planet_combo.currentTextChanged.connect(self._on_planet)
+        controls.addWidget(self.planet_combo)
         controls.addSpacing(16)
         s = window.settings
         self.tau_check = QCheckBox("Normalize to Non-24 day length:")
@@ -123,6 +135,7 @@ class ChartTab(QWidget):
             "The same peak as a Periodogram plot of Sleep over that range.")
         self.tau_pg_button.clicked.connect(self._on_tau_periodogram)
         controls.addWidget(self.tau_pg_button)
+        self._sync_day_controls()
         controls.addStretch()
         self.selection_label = QLabel("")
         controls.addWidget(self.selection_label)
@@ -710,14 +723,52 @@ class ChartTab(QWidget):
                                             w.settings.merge_wakes)
             return
         result = w.analysis()
-        selection = A.summarize_blocks(result, w.selection) if w.selection else None
-        self.stats_panel.show_summaries(A.summarize(result), selection, w.settings.ignore_naps,
+        pg = self.pg_args()
+        selection = A.summarize_blocks(result, w.selection, pg) if w.selection else None
+        self.stats_panel.show_summaries(A.summarize(result, pg=pg), selection, w.settings.ignore_naps,
                                         w.settings.merge_wakes)
 
-    def day_length(self) -> float:
-        """Hours per chart row step: 24, or the normalized day length."""
+    def pg_args(self) -> tuple[str, float, float, float]:
+        """The periodogram settings as analysis.summarize's pg argument."""
         s = self.window.settings
-        return float(s.tau_hours) if s.tau_mode and s.tau_hours else 24.0
+        return (s.periodogram_method, float(s.periodogram_min_hours),
+                float(s.periodogram_max_hours), float(s.n24_max_hours))
+
+    def planet(self) -> str:
+        name = self.window.settings.chart_planet
+        return name if name in A.PLANET_DAYS else "Earth"
+
+    def day_length(self) -> float:
+        """Hours per chart row step: the normalized day length, else the
+        chosen planet's solar day (Earth: 24)."""
+        s = self.window.settings
+        if s.tau_mode and s.tau_hours:
+            return float(s.tau_hours)
+        return A.PLANET_DAYS[self.planet()] / 3600.0
+
+    def _sync_day_controls(self):
+        """Normalized: day length field and its buttons on, planets off.
+        Not normalized: the reverse, the field showing the planet's day."""
+        s = self.window.settings
+        on = bool(s.tau_mode)
+        self.planet_combo.setEnabled(not on)
+        self.tau_edit.setEnabled(on)
+        self.tau_measured_button.setEnabled(on)
+        self.tau_pg_button.setEnabled(on)
+        hours = float(s.tau_hours) if on and s.tau_hours else (
+            None if on else A.PLANET_DAYS[self.planet()] / 3600.0)
+        self.tau_edit.setText(A.fmt_hms(hours, 3) if hours else "")
+
+    def _on_planet(self, name: str):
+        s = self.window.settings
+        if name not in A.PLANET_DAYS or name == s.chart_planet:
+            return
+        top = self.top_row_start()
+        s.chart_planet = name
+        s.save_quiet(("chart_planet",))
+        self._sync_day_controls()
+        self.scroll_to_row_start(top)
+        self.refresh()
 
     def _config(self) -> ChartConfig:
         s = self.window.settings
@@ -738,7 +789,9 @@ class ChartTab(QWidget):
                 first = tau_first_row_start(ts0, day_len, anchor)
         overlay, extend = self._overlay()
         self.canvas.overlay = overlay
+        planet = "" if s.tau_mode or self.planet() == "Earth" else self.planet()
         return ChartConfig(days_per_line=s.days_per_line, day_length_hours=day_len,
+                           day_name=planet,
                            first_row_start=first, tick_style=s.tau_tick_style,
                            extend_until=extend)
 
@@ -799,7 +852,7 @@ class ChartTab(QWidget):
         top = self.top_row_start()
         if hours is not None:
             s.tau_hours = float(hours)
-        self.tau_edit.setText(A.fmt_hms(float(s.tau_hours), 3) if s.tau_hours else "")
+        self._sync_day_controls()
         self.tau_edit.setStyleSheet("")
         s.save_quiet(("tau_mode", "tau_hours"))
         self.scroll_to_row_start(top)

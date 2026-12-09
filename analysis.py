@@ -237,6 +237,7 @@ class Summary:
     brief_wakes: Spread | None = None  # merged short wakes (hours), each one
     asleep: Spread | None = None       # main sleeps' time asleep (short wakes out)
     moon_corr: tuple[float, float, int] | None = None  # sleep length vs moon phase: r, p, n
+    pg_peak: tuple[float, str] | None = None  # periodogram peak (hours, method), main sleeps
 
 
 # ---------- selections: one or more block ranges ----------
@@ -305,7 +306,11 @@ def in_range(p_start: datetime, start, end: datetime | None) -> bool:
     return (start is None or p_start >= start) and (end is None or p_start < end)
 
 
-def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | None = None) -> Summary:
+def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | None = None,
+              pg: tuple[str, float, float, float] | None = None) -> Summary:
+    """Stats of the periods starting in [start, end) (or a TimeRanges).
+    pg = (method, lo hours, hi hours, gap hours): also the main sleeps'
+    periodogram peak (as Use periodogram peak / a Periodogram plot of Sleep)."""
     sleeps = [s for s in a.sleeps if in_range(s.start, start, end)]
     main = [s for s in a.main_sleeps if in_range(s.start, start, end)]
     naps = [s for s in a.naps if in_range(s.start, start, end)]
@@ -326,7 +331,19 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
                    Spread.of(lengths), per_day, estimate_day_length(main),
                    Spread.of([b.hours for b in a.brief if in_range(b.start, start, end)]),
-                   Spread.of([s.asleep_hours for s in main]), _moon_corr(main))
+                   Spread.of([s.asleep_hours for s in main]), _moon_corr(main),
+                   periodogram_peak(main, pg) if pg else None)
+
+
+def periodogram_peak(main: list[Period], pg: tuple[str, float, float, float]
+                     ) -> tuple[float, str] | None:
+    """(peak hours, method) of the main sleeps' periodogram, or None (too
+    few sleeps, no peak)."""
+    method, lo, hi, gap = pg
+    if len(main) < 3:
+        return None
+    peak = periodogram(main, [], None, method, lo, hi, gap).peak_hours
+    return (float(peak), method) if peak is not None else None
 
 
 def _moon_corr(sleeps: list[Period]) -> tuple[float, float, int] | None:
@@ -345,10 +362,11 @@ def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, dateti
     return a.times[first], a.times[last + 1]
 
 
-def summarize_blocks(a: LogAnalysis, sel: Selection | None) -> Summary | None:
+def summarize_blocks(a: LogAnalysis, sel: Selection | None,
+                     pg: tuple[str, float, float, float] | None = None) -> Summary | None:
     """Stats for a selection: the periods that start inside its ranges."""
     times = selection_times(a, sel)
-    return summarize(a, times) if times else None
+    return summarize(a, times, pg=pg) if times else None
 
 
 def clock_hours(dt: datetime) -> float:
@@ -1430,6 +1448,12 @@ def fmt_hms(hours: float | None, decimals: int = 0) -> str:
     sec = f"{s:0{3 + decimals if decimals else 2}.{decimals}f}"
     return f"{h}:{m:02d}:{sec}"
 
+
+# Mean solar days (noon to noon), seconds: the planets the chart offers
+# (from Ragnar's Non-24 clock desklet, rar0n/non24-clock-desklet README:
+# IAU WGCCRE 2015 rotation rates, Jupiter System III, Mars = the sol).
+PLANET_DAYS = {"Earth": 86400.0, "Mars": 88775.244, "Jupiter": 35733.12,
+               "Saturn": 38363.98, "Uranus": 62062.55, "Neptune": 57479.32}
 
 DAY_LENGTH_RANGE = (12.0, 48.0)  # hours a normalized chart day may have
 

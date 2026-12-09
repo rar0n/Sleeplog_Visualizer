@@ -57,6 +57,10 @@ ROWS = [
     ("tau", "Day length (τ)",
      "Estimated day length: a straight line fitted through the times you fell asleep "
      "(main sleeps), over real time. Over 24 h means a drift later each day."),
+    ("pg", "Periodogram peak",
+     "The strongest period of the main sleeps' asleep/awake rhythm, by the method and period "
+     "range in Settings → Plots → Periodogram (the Chart's Use periodogram peak, and a "
+     "Periodogram plot of Sleep)."),
 ]
 
 
@@ -86,6 +90,10 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
         r, p, n = sm.moon_corr
         verdict = "likely more than chance" if p < 0.05 else "consistent with chance"
         v["moon"] = (f"r {r:.2f}", f"r = {r:.3f}, p = {p:.3g}, {n} sleeps: {verdict}.")
+    if sm.pg_peak is not None:
+        hours, method = sm.pg_peak
+        v["pg"] = (A.fmt_hms(hours), f"{A.PERIODOGRAM_METHODS.get(method, method)}: "
+                                     f"{A.fmt_hms(hours, 3)}")
     if sm.per_cycle is not None:
         v["per_cycle"] = (A.fmt_hm(sm.per_cycle.mean), _spread_tip("Sleep per cycle", sm.per_cycle))
     return v

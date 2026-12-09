@@ -201,16 +201,17 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     c = theme["chart"]
     result = window.analysis()
     t0, t1 = span
-    summaries = [A.summarize(result),
+    pg = tab.pg_args()
+    summaries = [A.summarize(result, pg=pg),
                  A.summarize(result, t0.replace(tzinfo=None) if t0.tzinfo else t0,
-                             t1.replace(tzinfo=None) if t1.tzinfo else t1)]
+                             t1.replace(tzinfo=None) if t1.tzinfo else t1, pg=pg)]
     log_end = result.times[-1] if result.times else t1
     log_end = log_end.replace(tzinfo=None) if log_end.tzinfo else log_end
     past = (t1.replace(tzinfo=None) if t1.tzinfo else t1) > log_end
     heads = ["All", "These pages\n" + ("Including prediction" if past
                                          else f"{t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d}")]
     if window.selection:
-        summaries.append(A.summarize_blocks(result, window.selection))
+        summaries.append(A.summarize_blocks(result, window.selection, pg))
         heads.append("Selection")
     rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes))
 
@@ -291,8 +292,13 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
               if s.merge_wakes else "Short wakes: not merged"),
              f"Non-24 days: {int(s.n24_min_hours)}-{int(s.n24_max_hours)} h",
              f"Days per line: {int(s.days_per_line)}"]
-    if tab.day_length() != 24.0:
+    if s.tau_mode and tab.day_length() != 24.0:
         notes.append(f"Chart normalized to a {A.fmt_hms(tab.day_length(), 3)} day")
+    elif tab.planet() != "Earth":
+        notes.append(f"Chart in {tab.planet()} days ({A.fmt_hms(tab.day_length(), 3)})")
+    notes.append("Periodogram: " + A.PERIODOGRAM_METHODS.get(s.periodogram_method,
+                                                             s.periodogram_method)
+                 + f", {int(s.periodogram_min_hours)}-{int(s.periodogram_max_hours)} h")
     line("; ".join(notes) + ".", 8, wrap=110)
     return fig
 

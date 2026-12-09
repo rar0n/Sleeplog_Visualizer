@@ -84,6 +84,7 @@
   "merge_max_minutes": 30,
   "n24_min_hours": 12,
   "n24_max_hours": 72,
+  "chart_planet": "Earth",
   "periodogram_method": "lomb_scargle",
   "periodogram_min_hours": 16,
   "periodogram_max_hours": 36,

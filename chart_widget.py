@@ -205,6 +205,7 @@ class ChartConfig:
     # normalized (Non-24) chart: each row starts this much after the one above,
     # so a schedule with this period stands straight.
     day_length_hours: float = 24.0
+    day_name: str = ""  # a planet's name when the day is its solar day (title)
     # Normalized chart ticks: "mars" (quarters labelled 00/06/12/18) or "wrap"
     # (the same quarters, labelled in real hours since the day's start).
     tick_style: str = "mars"
@@ -1002,7 +1003,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
         ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
         ax.set_yticks([])
         title = f"Sleep chart (Display: {display_tz.label()})"
-        if normalized:
+        if normalized and config.day_name:
+            title = (f"Sleep chart in {config.day_name} days of {fmt_hms(day_len, 3)} "
+                     f"(Display: {display_tz.label()})")
+        elif normalized:
             title = f"Sleep chart, normalized to a {fmt_hms(day_len, 3)} day (Display: {display_tz.label()})"
         ax.set_title(title, color=c["text"], fontsize=fs(10))
 

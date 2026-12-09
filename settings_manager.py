@@ -133,7 +133,7 @@ BUILTIN_LOOK = {
     "colors": {},
 }
 
-QUIET_KEYS = ("last_log_path", "days_per_line", "sm_use_bedtime", "sm_include_notes",
+QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime", "sm_include_notes",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
@@ -186,6 +186,8 @@ class AppSettings:
     n24_max_hours: int = 72
     # Plots -> Periodogram (global): method ("lomb_scargle" or "chi_square",
     # analysis.PERIODOGRAM_METHODS) and its range of trial periods, hours.
+    # Chart rows' day length when not normalized: a planet (analysis.PLANET_DAYS).
+    chart_planet: str = "Earth"
     periodogram_method: str = "lomb_scargle"
     periodogram_min_hours: int = 16
     periodogram_max_hours: int = 36
