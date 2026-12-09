@@ -2,9 +2,6 @@
 
 WIP! (Work in progress) (No guarantee these instructions work atm, but I think so)
 
-## Placeholder readme
-Will have to finish this readme at a later time.
-
 <img width="1840" height="1300" alt="image" src="https://github.com/user-attachments/assets/a134c6ea-3aaa-460d-84e0-b382ec3fabc2" />
 
 <img width="1830" height="1294" alt="image" src="https://github.com/user-attachments/assets/698100a1-cf1b-4dd4-b1fa-3615b8f17a0c" />
@@ -12,21 +9,18 @@ Will have to finish this readme at a later time.
 
 ## Features (WIP)
 
-Python program to visualize sleep logs, primarily imported from Sleepmeter FE (An awesome Android app btw! Btw not affiliated with it, just a fan)
+Python program to visualize sleep logs, primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan)
 
 ### Mainly
 - Show a sleep log
 - Different plots
 - Different types of predictions
   - I love the DFT Fourier epicycle prediction (screenshot above, red field, unlogged / future atm)
-- Custom day length
+- Custom chart day length
   - Non-24 completely custom or from statistics analysis
   - Earth (for the Earthlings)
   - Mars (becuase Mars)
-
-### Details
-I'll fill in details later. Probably.
-
+- Custom multi-charted days next to each other (to see pattern easier)
 
 ### Nice-to-have
 - Export to pdf
@@ -133,4 +127,4 @@ python main.py
 
 # INSTRUCTIONS
 (WIP - Not finished writing yet, sorry!  Atm these short instructions will have to do)
-
+Will have to finish this readme at a later time.
