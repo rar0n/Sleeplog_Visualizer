@@ -1452,8 +1452,9 @@ def fmt_hms(hours: float | None, decimals: int = 0) -> str:
 # Mean solar days (noon to noon), seconds: the planets the chart offers
 # (from Ragnar's Non-24 clock desklet, rar0n/non24-clock-desklet README:
 # IAU WGCCRE 2015 rotation rates, Jupiter System III, Mars = the sol).
-PLANET_DAYS = {"Earth": 86400.0, "Mars": 88775.244, "Jupiter": 35733.12,
-               "Saturn": 38363.98, "Uranus": 62062.55, "Neptune": 57479.32}
+# The others (Jupiter 9:55:33.12, Saturn 10:39:23.98, Uranus 17:14:22.55,
+# Neptune 15:57:59.32) made too busy a chart; Ragnar kept Earth and Mars.
+PLANET_DAYS = {"Earth": 86400.0, "Mars": 88775.244}
 
 DAY_LENGTH_RANGE = (12.0, 48.0)  # hours a normalized chart day may have
 

@@ -6,9 +6,9 @@ main.py                -    46 - entry point: QApplication, Fusion, app-wide fil
 splash.py              -   157 - startup splash (from DirComp): name, version, current step, progress bar
 main_window.py         -   381 - MainWindow: app state (settings, time zones, log, cached analysis, selection), the tabs, apply_* methods
 constants.py           -    28 - app name/version/window title, Settings page title sizes and gaps
-chart_tab.py           -   936 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
+chart_tab.py           -   935 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   163 - Statistics block of the Chart side panel (All | Selection), table_rows for the PDF stats page
-analysis.py            -  1490 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
+analysis.py            -  1491 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
 analysis_tab.py        -  2191 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -  1055 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
 data_tab.py            -   236 - Sleep table tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, Mark menu, selection and its right-click menu

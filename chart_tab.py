@@ -93,8 +93,7 @@ class ChartTab(QWidget):
         self.planet_combo.setToolTip(
             "Day length of the chart rows when it isn't normalized: a planet's mean solar day "
             "(noon to noon), shown in the day length field. Earth = 24 h; Mars 24:39:35.244 (the "
-            "sol), Jupiter 9:55:33.12, Saturn 10:39:23.98, Uranus 17:14:22.55, Neptune "
-            "15:57:59.32. Off while Normalize to Non-24 day length is on.")
+            "sol). Off while Normalize to Non-24 day length is on.")
         self.planet_combo.setCurrentText(
             window.settings.chart_planet if window.settings.chart_planet in A.PLANET_DAYS
             else "Earth")
