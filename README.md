@@ -5,7 +5,7 @@ WIP! (Work in progress) (No guarantee these instructions work atm, but I think s
 ## Placeholder readme
 Will have to finish this readme at a later time.
 
-<img width="1830" height="1294" alt="image" src="https://github.com/user-attachments/assets/6ebf248f-5311-4f31-9dd4-e883883330ee" />
+<img width="1840" height="1300" alt="image" src="https://github.com/user-attachments/assets/a134c6ea-3aaa-460d-84e0-b382ec3fabc2" />
 
 <img width="1830" height="1294" alt="image" src="https://github.com/user-attachments/assets/698100a1-cf1b-4dd4-b1fa-3615b8f17a0c" />
 
