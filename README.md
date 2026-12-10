@@ -1,24 +1,19 @@
 # Sleeplog Visualizer
 
-WIP! (Work in progress) (No guarantee these instructions work atm, but I think so)
-
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
-
 
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/4e0c2774-0e6b-4171-b5d8-fb173f489d0d" />
 
 
 ## Features (WIP)
 
-Visualize sleep logs.
-
-Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan), as well as my own never published Processing java program, but that's just for me (and kind of useless now that I have imported its data).
-
-### Mainly
-- Show a sleep log
-  - Optionally multi-charted for multiple days on the same row (double-charted etc. to see pattern easier)
-  - Predictions past last log entry
-- Plots / Graphs (multiple types)
+Visualize sleep logs and statistics
+- Optionally multi-charted for multiple days on the same row (double-charted etc. to see patterns easier)
+- Plots (Graphs)
+- Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan).
+  - I suppose you could enter it manually in the Sleep table as well. But it's not optimized for it (kinda rudimentary).
+  - There's also an Import from my own never published Processing java program, but that's just for me (and kind of useless now that I have imported its data).
+- Predictions past last log entry
 
 ### Nice-to-have
 - Export to pdf
@@ -27,23 +22,25 @@ Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliate
 - Predictions
   - A few different types of predictions
   - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
-    - (It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings)
+    - It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings
+    - Experiment with its settings (epicycles etc)
   - "Difficult to see. Always in motion is the future" - Yoda
 - Custom chart day length
   - 24 hour days (for the Earthlings)
   - Mars (because Mars)
   - Non-24 completely custom length, or taken from a statistics analysis day length.
+    - So you can see those diagonal sleep marks straighten out (maybe)
 
 ### Road map / planned wish list / Maybe
 
-- Not sure yet.
+- Not sure yet, layout, QOL features?
 - Complete this Readme?
 
 ### Vibe coded
 
-Well, yes! And also no. I don't know Python that well. But Claude does! :-)
-Also no as it started out as a Processing Java program I made about a decade ago and tweaked a bit over the years (before AI as we know it today).
-I did however ask Claude to convert it to Python for some reason (I guess as Claude's proved very proficient in it). So this is that program on steroids, it's **much** improved!
+Well, yes and no! (But mostly kind of entirely yes). I don't know Python that well. But Claude does! :-)
+- No, as it started out as a Processing Java program I made about a decade ago and tweaked a bit over the years (before AI as we know it today).
+- Yes, as I asked Claude to convert it to Python for some reason (I guess as Claude's proved very proficient in it). So this is that program on steroids, it's **much** improved!
 
 
 ## Install
@@ -131,7 +128,3 @@ Windows (PowerShell):
 .\venv\Scripts\Activate.ps1
 python main.py
 ```
-
-# INSTRUCTIONS
-(WIP - Not finished writing yet, sorry!  Atm these short instructions will have to do)
-Will have to finish this readme at a later time.
