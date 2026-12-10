@@ -2,9 +2,10 @@
 
 WIP! (Work in progress) (No guarantee these instructions work atm, but I think so)
 
-<img width="1840" height="1300" alt="image" src="https://github.com/user-attachments/assets/a134c6ea-3aaa-460d-84e0-b382ec3fabc2" />
+<img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
 
-<img width="1830" height="1294" alt="image" src="https://github.com/user-attachments/assets/698100a1-cf1b-4dd4-b1fa-3615b8f17a0c" />
+
+<img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/4e0c2774-0e6b-4171-b5d8-fb173f489d0d" />
 
 
 ## Features (WIP)
