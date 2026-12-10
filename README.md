@@ -9,18 +9,20 @@ WIP! (Work in progress) (No guarantee these instructions work atm, but I think s
 
 ## Features (WIP)
 
-Python program to visualize sleep logs, primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan)
+Visualize sleep logs.
+
+Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan), as well as my own never published Processing java program, but that's just for me (and kind of useless now that I have imported its data).
 
 ### Mainly
 - Show a sleep log
-- Different plots
-- Different types of predictions
-  - I love the DFT Fourier epicycle prediction (screenshot above, red field, unlogged / future atm)
+  - Optionally multi-charted for multiple days on the same row (double-charted etc. to see pattern easier)
+- Show predictions in chart past last logged time
+  - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
 - Custom chart day length
-  - Non-24 completely custom or from statistics analysis
-  - Earth (for the Earthlings)
+  - 24 hour days (for the Earthlings)
   - Mars (becuase Mars)
-- Custom multi-charted days next to each other (to see pattern easier)
+  - Non-24 completely custom length, or taken from a statistics analysis day length.
+- Plots / Graphs (multiple types)
 
 ### Nice-to-have
 - Export to pdf
