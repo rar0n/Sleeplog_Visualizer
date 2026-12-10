@@ -17,19 +17,22 @@ Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliate
 ### Mainly
 - Show a sleep log
   - Optionally multi-charted for multiple days on the same row (double-charted etc. to see pattern easier)
-- Show predictions in chart past last logged time
-  - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
-    - (It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings)
-- Custom chart day length
-  - 24 hour days (for the Earthlings)
-  - Mars (becuase Mars)
-  - Non-24 completely custom length, or taken from a statistics analysis day length.
+  - Predictions past last log entry
 - Plots / Graphs (multiple types)
 
 ### Nice-to-have
 - Export to pdf
 - Dark / Light theme with lots of color settings
 - A few (a lot) other settings
+- Predictions
+  - A few different types of predictions
+  - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
+    - (It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings)
+  - "Difficult to see. Always in motion is the future" - Yoda
+- Custom chart day length
+  - 24 hour days (for the Earthlings)
+  - Mars (because Mars)
+  - Non-24 completely custom length, or taken from a statistics analysis day length.
 
 ### Road map / planned wish list / Maybe
 
