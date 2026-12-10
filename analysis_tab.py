@@ -599,6 +599,7 @@ class PlotOptions:
     legends: bool = True           # Plot legends checkbox on the tab
     phase_swap_wake: bool = True   # Phase shift: wakes as (waking up, falling asleep)
     phase_line: str = "trend"      # Phase shift lines: "trend" or "hourly"
+    phase_guides: tuple[float, ...] = ()  # Phase shift guide lengths (h), empty = off
     pg_method: str = "lomb_scargle"                 # Periodogram (analysis.PERIODOGRAM_METHODS)
     pg_range: tuple[float, float] = (16.0, 36.0)    # its trial periods, hours
     to_utc: object = None                           # display time -> aware UTC
@@ -790,6 +791,13 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         else:
             title = f"{label(layers[0])} vs. {point}"
     elif plot == SCATTER_PHASE:
+        if o.phase_guides:
+            # Lengths along the guides: start -> end for every layer except
+            # wakes flipped by Swap off (and Non-24 days, onset -> onset).
+            flips = [layer.kind in ("wake", "brief") and not o.phase_swap_wake
+                     for layer in layers if layer.xs]
+            _phase_guides(ax, o.phase_guides, bool(flips) and all(flips),
+                          c.get("phase_guide", c["grid"]), label_pt)
         for layer in layers:
             if layer.xs:
                 ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12), color=color(layer),
@@ -1284,6 +1292,34 @@ def _rayleigh_text(ages: list[float]) -> str:
     r, mean_deg, p = res
     return (f": clustering R = {r:.2f} around {moon_text(mean_deg / 360.0 * A.SYNODIC_DAYS)}, "
             f"p = {_p_text(p)}")
+
+
+def _guide_lengths(center: int, spread: int) -> tuple[float, ...]:
+    """The Phase shift guide lengths: center, and center -/+ spread."""
+    lengths = [center - spread, center, center + spread] if spread else [center]
+    return tuple(float(h) for h in lengths if h > 0)
+
+
+def _phase_guides(ax, lengths, flipped: bool, color: str, label_pt: float):
+    """Faint diagonals where y - x (clock times, wrapped) = a length: points
+    of that length lie on them (24 h on y = x). flipped: y is the start, x
+    the end (wakes with Swap off), so the lines run the other way."""
+    first = True
+    for hours in lengths:
+        off = (-hours if flipped else hours) % 24.0
+        segs = [((0.0, 24.0 - off), (off, 24.0))]
+        if off > 0:
+            segs.append(((24.0 - off, 24.0), (0.0, off)))
+        for xs, ys in segs:
+            ax.plot(xs, ys, color=color, linewidth=0.8, alpha=0.45, linestyle=":",
+                    zorder=1, label=("Guides: " + ", ".join(f"{h:g} h" for h in lengths)
+                                     if first else None))
+            first = False
+        # The length near the upper end of the line's longer part.
+        xs, ys = max(segs, key=lambda seg: seg[0][1] - seg[0][0])
+        x = xs[0] + 0.8 * (xs[1] - xs[0])
+        ax.text(x, ys[0] + (x - xs[0]), f"{hours:g} h", color=color, alpha=0.8,
+                fontsize=max(label_pt - 2, 5), ha="right", va="bottom", zorder=1)
 
 
 def _clock_axis(ax):
@@ -2344,6 +2380,9 @@ class AnalysisTab(QWidget):
             legends=bool(s.plot_legends),
             phase_swap_wake=bool(s.phase_swap_wake),
             phase_line=str(s.phase_line),
+            phase_guides=(_guide_lengths(int(s.phase_guide_center_hours),
+                                         int(s.phase_guide_spread_hours))
+                          if s.phase_guides else ()),
             n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),

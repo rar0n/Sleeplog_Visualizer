@@ -1033,6 +1033,37 @@ class SettingsTab(QWidget):
         self.phase_line_combo.setToolTip(line_tip)
         self.phase_line_combo.currentIndexChanged.connect(self._on_phase_line)
         self._titled_line(phase_layout, "Lines", line_tip, self.phase_line_combo)
+        guide_tip = ("Faint diagonal guide lines on the Phase shift plot where end minus "
+                     "start (clock times) is the center length, and the center minus and "
+                     "plus the spread. A point on a line lasted that long (or that plus "
+                     "or minus whole days); 24 h falls on the line y = x. Shared by all "
+                     "themes.")
+        self.phase_guide_check = QCheckBox("Guide lines of equal length")
+        self.phase_guide_check.setToolTip(guide_tip)
+        self.phase_guide_check.setChecked(bool(s.phase_guides))
+        self.phase_guide_check.toggled.connect(self._on_phase_guides)
+        phase_layout.addWidget(self.phase_guide_check)
+        self.phase_guide_spins: dict[str, SliderSpinBox] = {}
+        for key, title, lo, hi in (("phase_guide_center_hours", "Center", 1, 48),
+                                   ("phase_guide_spread_hours", "Spread ±", 0, 12)):
+            spin = SliderSpinBox()
+            spin.setRange(lo, hi)
+            spin.setSuffix(" h")
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(guide_tip)
+            label = QLabel(title)
+            label.setToolTip(guide_tip)
+            spin.spin_title_label = label
+            line = QHBoxLayout()
+            line.addSpacing(20)
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False), indent=20))
+            line.addStretch(1)
+            phase_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_phase_guides)
+            self.phase_guide_spins[key] = spin
+        self._color_row(phase_layout, "Guide color", [(None, "plot.phase_guide")],
+                        "The Phase shift guide lines.")
+        self._sync_phase_guides_enabled()
         phase_layout.addWidget(italic_note(
             "Phase shift plot: clock time falling asleep against waking up. Non-24 day "
             "length: falling asleep against falling asleep the next time."))
@@ -1485,6 +1516,22 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self._changed()
 
+    def _on_phase_guides(self, *_):
+        s = self.window.settings
+        s.phase_guides = bool(self.phase_guide_check.isChecked())
+        for key, spin in self.phase_guide_spins.items():
+            setattr(s, key, int(spin.value()))
+        self._sync_phase_guides_enabled()
+        self.window.analysis_tab.refresh()
+        self._changed()
+
+    def _sync_phase_guides_enabled(self):
+        on = self.phase_guide_check.isChecked()
+        for spin in self.phase_guide_spins.values():
+            spin.setEnabled(on)
+            if hasattr(spin, "spin_title_label"):
+                spin.spin_title_label.setEnabled(on)
+
     def _on_row_stats(self, *_):
         self.window.settings.chart_row_stats = str(self.row_stats_combo.currentData())
         self.window.chart_tab.refresh()
@@ -1620,7 +1667,12 @@ class SettingsTab(QWidget):
         self.phase_line_combo.blockSignals(True)
         self.phase_line_combo.setCurrentIndex(max(self.phase_line_combo.findData(s.phase_line), 0))
         self.phase_line_combo.blockSignals(False)
-        for box, on in ((self.phase_swap_check, s.phase_swap_wake),
+        for key, spin in self.phase_guide_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(int(getattr(s, key)))
+            spin.blockSignals(False)
+        for box, on in ((self.phase_guide_check, s.phase_guides),
+                        (self.phase_swap_check, s.phase_swap_wake),
                         (self.ma_check, s.moving_average_enabled),
                          (self.plot_trend_check, s.plot_trend_lines),
                          (self.window.analysis_tab.ma_check, s.moving_average_enabled),
@@ -1633,6 +1685,7 @@ class SettingsTab(QWidget):
         self.ma_spin.blockSignals(False)
         self._sync_ma_enabled()
         self._sync_tau_widgets()
+        self._sync_phase_guides_enabled()
         self.pg_combo.blockSignals(True)
         self.pg_combo.setCurrentIndex(max(self.pg_combo.findData(s.periodogram_method), 0))
         self.pg_combo.blockSignals(False)

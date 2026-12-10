@@ -206,6 +206,11 @@ class AppSettings:
     # Phase shift lines: "trend" (straight least-squares) or "hourly" (the
     # average per hour of x, as in SuperMemo's SleepChart).
     phase_line: str = "trend"
+    # Phase shift guide lines: faint diagonals where end - start (clock time)
+    # = center and center +/- spread hours (24 h lands on y = x).
+    phase_guides: bool = True
+    phase_guide_center_hours: int = 24
+    phase_guide_spread_hours: int = 4
     # Chart: a column at the right of each row with its sleep total and the
     # shift of its main-sleep onset from the row above (beyond one chart
     # day): "off", "day" or "average" (mean of the last 7 rows).

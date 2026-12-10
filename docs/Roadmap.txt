@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.10.11 Phase shift guide lines of equal length (center ± spread)
 - 2026.12.10.10 Statistics totals moved under Sleeps, in orange; Settings → Chart → Statistics text colors
 - 2026.12.10.9 Selection stats for short blocks, Total sleep / Total awake rows, PDF stats All + Selection, PDF selection marking
 - 2026.12.10.8 Progress bar for open, save, import and export

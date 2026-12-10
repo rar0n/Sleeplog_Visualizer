@@ -565,3 +565,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## v2026.12.10.10 - Statistics totals placement and colors (Ragnar's asks)
 - Total sleep / Total awake rows moved right below Sleeps (also on the PDF stats page, which follows stats_panel.ROWS).
 - New per-theme colors chart.stats_text (Normal text, = the theme's text color) and chart.stats_total (Totals text, bright orange: Dark #ff9933, Light #e07000). Settings → Chart → Statistics block (inline swatches, in INLINE_COLORS); StatsPanel.set_colors, called from MainWindow.apply_chart_colors.
+
+## v2026.12.10.11 - Phase shift guide lines (Ragnar's ask)
+- Ragnar saw a diagonal y = x in Phase shift (Wake). Checked on his real log: the plot is right; clock times drop the date, so wakes near 24 h (12 of 137 within 1.5 h of the line, ~60 wakes of 19-25 h forming a band below it) land on y = x.
+- Settings → Plots → Phase shift: "Guide lines of equal length" (phase_guides, default on), Center (phase_guide_center_hours 24), Spread ± (phase_guide_spread_hours 4, 0 = center only), color plot.phase_guide (inline). analysis_tab._phase_guides draws dotted wrapped diagonals y = x + L (mod 24), labelled, with one legend entry; reversed when every shown layer is a wake flipped by Swap off.
