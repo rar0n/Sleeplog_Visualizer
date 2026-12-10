@@ -1,6 +1,6 @@
 """
 DataTab: the editable table of sleep/wake pairs (table_model.SleepTableModel)
-with Add Row / Delete Selected Row. Edits go straight into the window's
+with Add Row / Delete Selected Rows. Edits go straight into the window's
 SleepLog; the chart is refreshed through MainWindow.on_log_changed.
 
 Selection: selecting table rows (Ctrl/Shift+click for several runs of
@@ -44,7 +44,10 @@ class DataTab(QWidget):
 
         btn_row = QHBoxLayout()
         add_btn = QPushButton("Add Row")
-        del_btn = QPushButton("Delete Selected Row")
+        del_btn = QPushButton("Delete Selected Rows")
+        del_btn.setToolTip("Delete every selected row (asks first when there are several). Also "
+                           "in the right-click menu. Nothing is written to the log file until "
+                           "you save.")
         verify_btn = QPushButton("Verify log...")
         verify_btn.setToolTip("Check the log for probable mistakes: entries out of order "
                               "(overlapping sleeps), very long sleeps or wakes (gaps), very short "
@@ -159,6 +162,13 @@ class DataTab(QWidget):
             act.triggered.connect(lambda _=False, m=mark: self.model.set_marks(rows, m))
             menu.addAction(act)
         menu.addSeparator()
+        n_sel = len({i.row() for i in self.table.selectionModel().selectedIndexes()})
+        delete = QAction(f"Delete selected row{'s' if n_sel != 1 else ''}", menu)
+        delete.setToolTip("Delete the selected rows (asks first when there are several).")
+        delete.setEnabled(n_sel > 0)
+        delete.triggered.connect(self.on_delete_row)
+        menu.addAction(delete)
+        menu.addSeparator()
         export = QAction("Export selected rows as...", menu)
         export.setToolTip("Save the selected rows (all ranges) as a new .json or .txt file. "
                           "The open log and its file stay as they are.")
@@ -265,8 +275,28 @@ class DataTab(QWidget):
         self.window.on_log_changed()
 
     def on_delete_row(self):
-        idx = self.table.currentIndex()
-        if not idx.isValid():
-            return
-        self.model.delete_row(idx.row())
+        """Delete the selected rows (logged and pending); several ask first.
+        No selection: the current row, as before."""
+        rows = sorted({i.row() for i in self.table.selectionModel().selectedIndexes()})
+        if not rows:
+            idx = self.table.currentIndex()
+            if not idx.isValid():
+                return
+            rows = [idx.row()]
+        if len(rows) > 1:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("Delete rows")
+            box.setText(f"Delete the {len(rows)} selected rows?")
+            box.setInformativeText("Their notes, marks and ratings go too. The log file itself "
+                                   "is only changed if you save afterwards.")
+            box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
+            box.setDefaultButton(QMessageBox.Cancel)
+            if box.exec() != QMessageBox.Yes:
+                return
+        self.table.selectionModel().clearSelection()
+        for row in reversed(rows):  # from the bottom: the rows above keep their numbers
+            self.model.delete_row(row)
+        self.update_markers()
+        self.window.set_selection(None)
         self.window.on_log_changed()

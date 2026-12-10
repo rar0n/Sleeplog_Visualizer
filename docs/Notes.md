@@ -573,3 +573,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## v2026.12.10.12 - Shift+click selection (Ragnar's ask)
 - Chart: Shift+click (and Shift+drag) selects from the block the last selection started at (the anchor) to the clicked block, both included, like most programs; ranges added before with Ctrl stay (Ctrl+click, then Shift+click extends that new range). ActogramCanvas._shift_anchor/_shift_base; set_selection (from the table/menus) puts the anchor at the start of the last range. Ctrl+click add/remove unchanged.
 - Sleep table: Shift/Ctrl+click were already Qt's ExtendedSelection; show_selection now also moves the current index to the last range's start.
+
+## v2026.12.10.13 - Delete several rows (Ragnar's ask)
+- Sleep table "Delete Selected Rows" deletes every selected row (logged and pending), bottom up so notes/marks/ratings stay with their rows; asks first when more than one. Same as "Delete selected rows" in the table's right-click menu. Clears the selection afterwards.
