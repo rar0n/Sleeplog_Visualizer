@@ -477,6 +477,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.moon_view = "north"  # MOON_VIEWS key
         self.label_max_pt: float | None = None  # paper: date label size (pt), at most
         self.title_pt: float | None = None      # paper: title size (pt)
+        self.tick_pt: float | None = None       # paper: hour labels (pt)
+        self.day_line_width: float | None = None  # paper: only day lines, this thin
         self.left_margin_px: float | None = None
         self._row_stats_cache = (None, None)
         self._wheel_callback = None
@@ -1073,14 +1075,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
         w_px0 = max(self.width(), 1)
         left0, right0, _t, _b = self._margins()
         tick_gap = (w_px0 - left0 - right0) / max(len(ticks) - 1, 1)
-        widest = max(len(t) for t in labels) * fs(10) * 0.62 * self._pt_px() + 4.0
+        tick_pt = self.tick_pt or fs(10)
+        widest = max(len(t) for t in labels) * tick_pt * 0.62 * self._pt_px() + 4.0
         every = next((k for k in (1, 2, 4) if tick_gap * k >= widest), 4)
         labels = [t if q % every == 0 else "" for q, t in enumerate(labels)]
-        ax.set_xticklabels(labels, color=c["text"], fontsize=fs(10))
+        ax.set_xticklabels(labels, color=c["text"], fontsize=tick_pt)
         for d in range(dpl + 1):
-            ax.axvline(d * day_len, color=c["grid_major"], linewidth=1.0)
-        for minor in ticks:
-            ax.axvline(minor, color=c["grid_minor"], linewidth=0.5, zorder=0)
+            ax.axvline(d * day_len, color=c["grid_major"], linewidth=self.day_line_width or 1.0)
+        if self.day_line_width is None:  # paper: only the day lines (the old Sleeplog look)
+            for minor in ticks:
+                ax.axvline(minor, color=c["grid_minor"], linewidth=0.5, zorder=0)
 
         ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
         ax.set_yticks([])

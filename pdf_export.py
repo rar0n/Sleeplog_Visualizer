@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 PAPER_INCHES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}
 PT = 72.0  # the figures are laid out at 72 dpi: one pixel = one point
 PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
+PAPER_DAY_LINE_PT = 0.5  # the line at each day's start (00); no lines at 06/12/18
 PAPER_ROW_GAP_PT = 0.4   # white line between chart rows on paper (at most)
 SUNDAY_RED = "#d0201c"   # Sunday row labels on paper
 CHART_RANGES = {"all": "Whole log", "selection": "Chart selection", "visible": "Rows on screen",
@@ -199,6 +200,8 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     canvas.label_fit_rows = True
     canvas.label_max_pt = float(s.pdf_date_pt)
     canvas.title_pt = float(s.pdf_title_pt)
+    canvas.tick_pt = float(s.pdf_title_pt)  # hour labels as large as the title (Ragnar)
+    canvas.day_line_width = PAPER_DAY_LINE_PT
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
     pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:
@@ -511,12 +514,13 @@ class PdfExportDialog(QDialog):
             self.stats.setChecked(bool(s.pdf_chart_stats))
             grid.addWidget(self.stats, row, 0, 1, 2)
             row += 1
-            self.moon = QCheckBox("Moon phases")
+            self.moon = QCheckBox("Show moon phases on the chart")
             self.moon.setToolTip(
-                "Moon phase markers on the chart pages, sized to the rows, whether or not the "
-                "chart shows them now (phases and hemisphere: Settings \u2192 Chart \u2192 "
-                "Moon phases).")
-            self.moon.setChecked(bool(s.pdf_chart_moon))
+                "Moon phase markers, sized to the rows. The same setting as Settings \u2192 "
+                "Chart \u2192 Moon phases \u2192 Show (and the Chart side panel's box): "
+                "changing it here changes it there too.")
+            self.moon.setChecked(bool(s.chart_moon))
+            self.moon.toggled.connect(window.chart_tab.moon_check.setChecked)
             grid.addWidget(self.moon, row, 0, 1, 2)
             row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
@@ -577,18 +581,20 @@ class PdfExportDialog(QDialog):
             s.pdf_chart_one_page = self.one_page.isChecked()
             s.pdf_chart_prediction = self.prediction.isChecked()
             s.pdf_chart_stats = self.stats.isChecked()
-            s.pdf_chart_moon = self.moon.isChecked()
         else:
             s.pdf_plots_landscape = self.landscape.isChecked()
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_chart_moon", "pdf_plots_landscape",
+                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
         log = self.window.log
         stem = Path(log.source_path).stem if log.source_path else "sleeplog"
+        if self.what == "chart":  # e.g. "sleeplog_chart 2 days per line.pdf"
+            n = int(self.window.settings.days_per_line)
+            return f"{stem}_chart {n} day{'s' if n != 1 else ''} per line.pdf"
         return f"{stem}_{self.what}.pdf"
 
     def _export(self):
@@ -612,7 +618,7 @@ class PdfExportDialog(QDialog):
                     s.pdf_chart_range, 0, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
                     s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress,
-                    moon=bool(s.pdf_chart_moon))
+                    moon=bool(s.chart_moon))
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
                                          s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols,

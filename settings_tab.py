@@ -655,8 +655,8 @@ class SettingsTab(QWidget):
         view_line.addWidget(view_title)
         self.moon_view_radios: dict[str, QRadioButton] = {}
         view_group = QButtonGroup(self)
-        for key, text in (("north", "Northern"), ("south", "Southern"),
-                          ("equator", "Equator")):
+        for key, text in (("north", "Northern"), ("equator", "Equator"),
+                          ("south", "Southern")):
             radio = QRadioButton(text)
             radio.setToolTip(view_tip)
             radio.setChecked(s.moon_view == key)
@@ -666,6 +666,10 @@ class SettingsTab(QWidget):
             self.moon_view_radios[key] = radio
         view_line.addStretch(1)
         moon_layout.addLayout(view_line)
+        # Everything below the Show box follows it.
+        self._moon_dependents = [w for w in moon_group.findChildren(QWidget)
+                                 if w is not self.moon_show_check]
+        self._sync_moon_enabled()
 
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
@@ -1401,6 +1405,12 @@ class SettingsTab(QWidget):
         self.moon_show_check.blockSignals(True)
         self.moon_show_check.setChecked(bool(self.window.settings.chart_moon))
         self.moon_show_check.blockSignals(False)
+        self._sync_moon_enabled()
+
+    def _sync_moon_enabled(self):
+        on = self.moon_show_check.isChecked()
+        for widget in getattr(self, "_moon_dependents", ()):
+            widget.setEnabled(on)
 
     def _on_moon_view(self, key: str):
         self.window.settings.moon_view = key
