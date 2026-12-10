@@ -139,7 +139,7 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime"
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
               "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
-              "pdf_chart_range", "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
+              "pdf_chart_range", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
               "pdf_plots_rows", "pdf_plots_cols")
 
 
@@ -223,19 +223,29 @@ class AppSettings:
     # PDF export (Save / Load -> Export), remembered by its dialog: paper
     # "A4" | "Letter", printer-friendly colors (the Light theme's) or the
     # current theme's; chart: orientation, range "all" | "selection" |
-    # "visible" | "dates", rows per page or all on one page; plots:
+    # "visible" | "dates", or all on one page; plots:
     # orientation, plots per page as rows x columns (1-3 each).
     pdf_paper: str = "A4"
     pdf_print_colors: bool = True
     pdf_chart_landscape: bool = False
     pdf_chart_range: str = "all"
-    pdf_chart_rows: int = 45
     pdf_chart_one_page: bool = False
     pdf_chart_stats: bool = True  # a statistics page at the end
     pdf_chart_prediction: bool = True  # rows past the log (prediction) when the range reaches its end
     pdf_plots_landscape: bool = True
     pdf_plots_rows: int = 2
     pdf_plots_cols: int = 2
+    # Settings -> PDF export (saved by Save Settings): the chart PDF's page
+    # title and date label sizes (pt; a date label shrinks to fit a thinner
+    # row), chart rows per page at 2 days per line, how much thinner rows get
+    # with more days per line (100% = in step with the day width, as the old
+    # Processing Sleeplog: 7 days per line = 3.5x the rows), and the thinnest
+    # row allowed (pt).
+    pdf_title_pt: float = 10.0
+    pdf_date_pt: float = 8.0
+    pdf_rows_2days: int = 92
+    pdf_row_thin_pct: int = 100
+    pdf_min_row_pt: float = 2.0
     plot_skip_marked: bool = False
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.

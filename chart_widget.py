@@ -463,6 +463,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.row_gap_px = 1.5
         self.sunday_color: str | None = None
         self.label_fit_rows = False
+        self.label_max_pt: float | None = None  # paper: date label size (pt), at most
+        self.title_pt: float | None = None      # paper: title size (pt)
         self.left_margin_px: float | None = None
         self._row_stats_cache = (None, None)
         self._wheel_callback = None
@@ -969,10 +971,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Rows thinner than the label font: label only every label_step-th
         # day (and always the 1st of the month), so the labels don't overlap.
         label_pt = fs(8)
-        if self.label_fit_rows:  # paper: smaller labels rather than fewer (down to 4 pt)
-            label_pt = min(label_pt, max(4.0, row_height_px * 0.92 / self._pt_px()))
-        spacing = 1.0 if self.label_fit_rows else 1.2
-        label_step = max(1, math.ceil(label_pt * spacing * self._pt_px() / max(row_height_px, 1)))
+        label_step = max(1, math.ceil(label_pt * 1.2 * self._pt_px() / max(row_height_px, 1)))
+        if self.label_fit_rows:  # paper: every row's date, at a size that fits the row
+            label_pt = min(self.label_max_pt or label_pt, row_height_px * 0.92 / self._pt_px())
+            label_step = 1
         label_kw = {}
         if self.left_margin_px is not None:  # paper: 3 pt left of the chart at any scale
             from matplotlib.transforms import offset_copy
@@ -1070,7 +1072,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                      f"(Display: {display_tz.label()})")
         elif normalized:
             title = f"Sleep chart, normalized to a {fmt_hms(day_len, 3)} day (Display: {display_tz.label()})"
-        ax.set_title(title, color=c["text"], fontsize=fs(10))
+        ax.set_title(title, color=c["text"], fontsize=self.title_pt or fs(10))
 
         for spine in ax.spines.values():
             spine.set_color(c["grid_major"])

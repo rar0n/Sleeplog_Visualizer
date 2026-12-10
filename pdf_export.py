@@ -41,11 +41,7 @@ if TYPE_CHECKING:
 PAPER_INCHES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}
 PT = 72.0  # the figures are laid out at 72 dpi: one pixel = one point
 PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
-# A chart row on paper is at most a day's width / this tall: with many days
-# per line the days get narrow, and rows as tall as at 1-2 days per line
-# look like a stack of blocks, so more (thinner) rows go on each page.
-ROW_ASPECT_MIN = 7.0
-PAPER_ROW_GAP_PT = 0.4   # white line between chart rows on paper
+PAPER_ROW_GAP_PT = 0.4   # white line between chart rows on paper (at most)
 SUNDAY_RED = "#d0201c"   # Sunday row labels on paper
 CHART_RANGES = {"all": "Whole log", "selection": "Chart selection", "visible": "Rows on screen",
                 "dates": "From / to dates"}
@@ -134,6 +130,14 @@ def _row_span(window: "MainWindow", rows, how: str, first: date | None,
     return 0, n
 
 
+def chart_rows_per_page(settings, days_per_line: int) -> int:
+    """Settings -> PDF export: rows at 2 days per line x (days / 2) ^
+    (Thinner rows / 100). 100% keeps a day's shape (as the old Processing
+    Sleeplog: 92 rows at 2 days, about 322 at 7)."""
+    p = max(0, min(100, int(settings.pdf_row_thin_pct))) / 100.0
+    return max(1, round(int(settings.pdf_rows_2days) * (max(days_per_line, 1) / 2.0) ** p))
+
+
 def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
                      first: date | None = None, last: date | None = None,
@@ -148,7 +152,9 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     rows = build_rows(display_log, config)
     r0, r1 = chart_row_span(window, rows, how, first, last, prediction)
     count = max(1, r1 - r0)
-    per_page = count if one_page else max(5, int(rows_per_page))
+    per_page = count if one_page else max(1, int(rows_per_page or
+                                                 chart_rows_per_page(window.settings,
+                                                                     config.days_per_line)))
     w_in, h_in = page_inches(paper, landscape)
     canvas = _PaperCanvas(w_in * PT, h_in * PT)
     s = window.settings
@@ -165,21 +171,21 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     page_h = h_in * PT
     avail = page_h - top - bottom - footer_pt
     # Paper look (Ragnar's old Sleeplog PDFs): thin white lines between
-    # rows, every row labelled (the label shrinks to fit), Sundays in red,
-    # and a left margin just wide enough for "2026.06.01".
-    label_pt = 8.0 * canvas.font_pt / 8.0
-    left = 10 * 0.6 * label_pt + 10.0
-    row_pt = max(2.0, avail / per_page)
-    if not one_page:
-        cap = (w_in * PT - left - right) / max(config.days_per_line, 1) / ROW_ASPECT_MIN
-        if row_pt > cap:
-            per_page = max(per_page, int(avail // max(cap, 2.0)))
-            row_pt = max(2.0, avail / per_page)
-    label_pt = min(label_pt, max(4.0, row_pt * 0.92))
+    # rows, every row's date at a size that fits the row (Settings -> PDF
+    # export -> Dates at most), Sundays in red, and a left margin just wide
+    # enough for "2026.06.01".
+    row_pt = avail / per_page
+    min_row = float(s.pdf_min_row_pt)
+    if not one_page and row_pt < min_row:
+        per_page = max(1, int(avail // min_row))
+        row_pt = avail / per_page
+    label_pt = min(float(s.pdf_date_pt), row_pt * 0.92)
     canvas.left_margin_px = 10 * 0.6 * label_pt + 10.0
-    canvas.row_gap_px = PAPER_ROW_GAP_PT
+    canvas.row_gap_px = min(PAPER_ROW_GAP_PT, row_pt * 0.15)
     canvas.sunday_color = SUNDAY_RED
     canvas.label_fit_rows = True
+    canvas.label_max_pt = float(s.pdf_date_pt)
+    canvas.title_pt = float(s.pdf_title_pt)
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
     pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:
@@ -468,17 +474,14 @@ class PdfExportDialog(QDialog):
             self.range_radios[key].setChecked(True)
             grid.addLayout(box, row, 1)
             row += 1
-            self.rows_spin = SliderSpinBox()
-            self.rows_spin.setRange(5, 150)
-            self.rows_spin.setValue(int(s.pdf_chart_rows))
-            self.rows_spin.setToolTip("Chart rows on each page; more rows = thinner rows. About 45 "
-                                      "suits portrait A4 at the default label size. With many "
-                                      "days per line more rows go on a page, so a row is at "
-                                      "most 1/7 of a day's width tall (no tall blocks).")
-            title = QLabel("Rows per page")
-            title.setToolTip(self.rows_spin.toolTip())
-            grid.addWidget(spin_slider_inline(title, self.rows_spin,
-                                              SpinSlider(self.rows_spin, live=False)), row, 0, 1, 2)
+            dpl = int(s.days_per_line)
+            self.rows_label = QLabel(
+                f"Rows per page: {chart_rows_per_page(s, dpl)} at {dpl} days per line "
+                f"(Settings \u2192 PDF export)")
+            self.rows_label.setToolTip(
+                "Set by Settings \u2192 PDF export: rows per page at 2 days per line, and how much "
+                "thinner rows get with more days per line (with a thinnest row).")
+            grid.addWidget(self.rows_label, row, 0, 1, 2)
             row += 1
             self.prediction = QCheckBox("Include the prediction when the rows reach the log's end")
             self.prediction.setToolTip(
@@ -497,8 +500,8 @@ class PdfExportDialog(QDialog):
             row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
             self.one_page.setChecked(bool(s.pdf_chart_one_page))
-            self.one_page.toggled.connect(lambda on: self.rows_spin.setEnabled(not on))
-            self.rows_spin.setEnabled(not self.one_page.isChecked())
+            self.one_page.toggled.connect(lambda on: self.rows_label.setEnabled(not on))
+            self.rows_label.setEnabled(not self.one_page.isChecked())
             grid.addWidget(self.one_page, row, 0, 1, 2)
             row += 1
             layout.addWidget(italic_note(
@@ -550,7 +553,6 @@ class PdfExportDialog(QDialog):
         if self.what == "chart":
             s.pdf_chart_landscape = self.landscape.isChecked()
             s.pdf_chart_range = next(k for k, r in self.range_radios.items() if r.isChecked())
-            s.pdf_chart_rows = int(self.rows_spin.value())
             s.pdf_chart_one_page = self.one_page.isChecked()
             s.pdf_chart_prediction = self.prediction.isChecked()
             s.pdf_chart_stats = self.stats.isChecked()
@@ -559,7 +561,7 @@ class PdfExportDialog(QDialog):
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_rows", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
+                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
@@ -585,7 +587,7 @@ class PdfExportDialog(QDialog):
                 f, t = self.date_from.date(), self.date_to.date()
                 pages = export_chart_pdf(
                     self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
-                    s.pdf_chart_range, s.pdf_chart_rows, s.pdf_chart_one_page,
+                    s.pdf_chart_range, 0, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
                     s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress)
             else:

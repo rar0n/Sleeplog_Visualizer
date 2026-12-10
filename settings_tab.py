@@ -1025,6 +1025,57 @@ class SettingsTab(QWidget):
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
         layout.addWidget(section("Plots", analysis_frame))
 
+        # ---- PDF export ----
+        pdf_text_group = QGroupBox("")
+        pdf_text_layout = QVBoxLayout(pdf_text_group)
+        pdf_rows_group = QGroupBox("")
+        pdf_rows_layout = QVBoxLayout(pdf_rows_group)
+        self.pdf_spins: dict[str, QWidget] = {}
+        for key, title, lo, hi, step, suffix, target, tip in (
+                ("pdf_title_pt", "Page title", 4.0, 24.0, 0.5, " pt", pdf_text_layout,
+                 "Font size of the chart PDF's title at the top of each page."),
+                ("pdf_date_pt", "Dates", 2.0, 14.0, 0.5, " pt", pdf_text_layout,
+                 "Font size of the dates left of the chart rows. On rows thinner than this "
+                 "the dates shrink to fit the row, so every row keeps its date."),
+                ("pdf_rows_2days", "Rows per page at 2 days per line", 10, 400, 1, "",
+                 pdf_rows_layout,
+                 "Chart rows on a page at 2 days per line. 92 is about 3 months on A4, as the "
+                 "old Sleeplog program."),
+                ("pdf_row_thin_pct", "Thinner rows with more days per line", 0, 100, 5, " %",
+                 pdf_rows_layout,
+                 "100%: a row's height goes down in step with the day width (7 days per line "
+                 "= 3.5 times the rows of 2 days per line, as the old Sleeplog program). "
+                 "0%: the same row height at any days per line. Fewer days than 2 per line "
+                 "get taller rows the same way."),
+                ("pdf_min_row_pt", "Thinnest row", 0.5, 20.0, 0.1, " pt", pdf_rows_layout,
+                 "Rows never get thinner than this; then fewer go on a page.")):
+            if isinstance(step, float):
+                spin = SliderDoubleSpinBox()
+                spin.setDecimals(1)
+                spin.setSingleStep(step)
+            else:
+                spin = SliderSpinBox()
+                spin.setSingleStep(step)
+            spin.setRange(lo, hi)
+            spin.setSuffix(suffix)
+            spin.setValue(getattr(s, key))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            target.addLayout(line)
+            spin.valueChanged.connect(self._on_pdf_settings)
+            self.pdf_spins[key] = spin
+        pdf_rows_layout.addWidget(italic_note(
+            "Rows per page = rows at 2 days per line x (days per line / 2) ^ (Thinner rows / "
+            "100). \"Fit all rows on one page\" in the export dialog "
+            "ignores these."))
+        pdf_frame, _ = frame_with_flow(grid.block("Text", pdf_text_group, "half"),
+                                       grid.block("Chart rows", pdf_rows_group, "half"))
+        layout.addWidget(section("PDF export", pdf_frame))
+
         # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
             if title in ("Chart", "GUI", "Buttons", "Plots") or not any(r.in_use for r in rows):
@@ -1339,6 +1390,13 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self._changed()
 
+    def _on_pdf_settings(self, *_):
+        s = self.window.settings
+        for key, spin in self.pdf_spins.items():
+            value = spin.value()
+            setattr(s, key, float(value) if isinstance(value, float) else int(value))
+        self._changed()
+
     def _on_n24_limits(self, *_):
         s = self.window.settings
         s.n24_min_hours = int(self.n24_spins["n24_min_hours"].value())
@@ -1515,6 +1573,10 @@ class SettingsTab(QWidget):
         for key, spin in {**self.n24_spins, **self.trend_spins, **self.pg_spins}.items():
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
+            spin.blockSignals(False)
+        for key, spin in self.pdf_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(getattr(s, key))
             spin.blockSignals(False)
         self.moon_combo.blockSignals(True)
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))

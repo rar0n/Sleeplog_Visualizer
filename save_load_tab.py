@@ -193,23 +193,30 @@ class SaveLoadTab(QWidget):
         plots_btn = QPushButton("Plots as PDF...")
         plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
         plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
-        for b in (rows_btn, chart_btn, plots_btn):
+        for b in (rows_btn, txt_btn):
             export_row.addWidget(b)
         export_row.addStretch()
         eg.addLayout(export_row)
-        export_row2 = QHBoxLayout()
-        export_row2.addWidget(txt_btn)
-        export_row2.addStretch()
-        eg.addLayout(export_row2)
         eg.addWidget(subgroup_block("Sleepmeter FE (Android)", self._sm_export_group(),
                                     space_above=True))
         eg.addWidget(italic_note("Exports write new files; the open log and its file stay as "
                                  "they are."))
 
+        pdf_group = QGroupBox("")
+        pg = QVBoxLayout(pdf_group)
+        pdf_row = QHBoxLayout()
+        pdf_row.addWidget(chart_btn)
+        pdf_row.addWidget(plots_btn)
+        pdf_row.addStretch()
+        pg.addLayout(pdf_row)
+        pg.addWidget(italic_note("Rows per page, font sizes: Settings \u2192 PDF export. The "
+                                 "progress shows at the bottom of this page."))
+
         blocks = flow(
             group_block("Sleep log file", file_group, space_above=False),
             group_block("Import into the current log", import_group, space_above=False),
             group_block("Export", export_group, space_above=False),
+            group_block("PDF export", pdf_group, space_above=False),
             reorder=False)
         layout.addLayout(blocks)
 
