@@ -975,6 +975,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         if self.label_fit_rows:  # paper: every row's date, at a size that fits the row
             label_pt = min(self.label_max_pt or label_pt, row_height_px * 0.92 / self._pt_px())
             label_step = 1
+        # DST labels: inside the row, like the dates (paper: a bit smaller than them).
+        dst_pt = min(fs(7), label_pt * 0.9) if self.label_fit_rows else fs(7)
         label_kw = {}
         if self.left_margin_px is not None:  # paper: 3 pt left of the chart at any scale
             from matplotlib.transforms import offset_copy
@@ -1022,7 +1024,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     ax.plot([hx, hx], [y - 0.5, y + 0.5], color=c["dst_label"], linewidth=1.2,
                             linestyle=(0, (2, 1)), zorder=4)
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
-                            color=c["dst_label"], fontsize=fs(7), zorder=4)
+                            color=c["dst_label"], fontsize=dst_pt, zorder=4)
 
         for color, rects in bars_by_color.items():
             ax.add_collection(PolyCollection(rects, facecolors=color, edgecolors="none",

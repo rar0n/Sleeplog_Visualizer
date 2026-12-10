@@ -534,3 +534,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Settings → PDF export (saved by Save Settings, all themes): Page title (pt), Dates (pt, at most: on thinner rows every date shrinks to fit its row, none are skipped, as the old program), Rows per page at 2 days per line (92, about 3 months on A4, Ragnar's old export), Thinner rows with more days per line (100%), Thinnest row (2 pt).
 - Rows per page = rows at 2 days x (days per line / 2) ^ (pct / 100) (pdf_export.chart_rows_per_page). 100% keeps a day's shape: Ragnar's old export gave 92 rows at 2 days and 329 at 7 days per line (322 by this formula); then capped by the thinnest row. Replaces the dialog's Rows per page spin (pdf_chart_rows removed; the dialog shows the resulting number) and the 1/7-day-width cap of v.1.
 - Row gap on paper: 0.4 pt, at most 15% of the row.
+
+## v2026.12.10.4 - DST labels fit the row on paper (Ragnar)
+- Chart PDF: the "+1h" / "−1h" DST labels are 0.9 x the row-fitted date size (at most the screen size), so they stay inside thin rows.
