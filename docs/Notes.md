@@ -579,3 +579,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## v2026.12.10.14 - Ignore naps / short wakes on the Chart tab (Ragnar's ask)
 - Chart side panel, Statistics block, under the table: copies of Settings → Plots → Ignore naps and Ignore short wakes, with their limits in the text ("under 120 min"). ChartTab.sync_analysis_options (called where save_load_tab.sync_export_options is) / _on_analysis_copy drives the Settings checkboxes.
+
+## v2026.12.10.15 - Quick options group (Ragnar's ask)
+- The Ignore naps / Ignore short wakes copies moved to their own side-panel group "Quick options", between Statistics and Overlays (more quick copies can go there later).

@@ -174,17 +174,16 @@ class ChartTab(QWidget):
         panel_layout = QVBoxLayout(panel_page)
         panel_layout.setContentsMargins(6, 0, 6, 6)
         self.stats_panel = StatsPanel()
-        stats_box = QWidget()
-        stats_layout = QVBoxLayout(stats_box)
-        stats_layout.setContentsMargins(0, 0, 0, 0)
-        stats_layout.addWidget(self.stats_panel)
-        # Copies of Settings -> Plots -> Ignore naps / Ignore short wakes.
+        panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
+        # Quick options: copies of Settings -> Plots -> Ignore naps / short wakes.
+        quick = QGroupBox("")
+        quick_layout = QVBoxLayout(quick)
         self.naps_copy = QCheckBox()
         self.merge_copy = QCheckBox()
         for check in (self.naps_copy, self.merge_copy):
             check.toggled.connect(self._on_analysis_copy)
-            stats_layout.addWidget(check)
-        panel_layout.addWidget(group_block("Statistics", stats_box, space_above=False))
+            quick_layout.addWidget(check)
+        panel_layout.addWidget(group_block("Quick options", quick))
         self.sync_analysis_options()
         panel_layout.addWidget(group_block("Overlays", self._build_trend_group()))
         panel_layout.addStretch(1)
