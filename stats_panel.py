@@ -30,6 +30,12 @@ def _spread_tip(name: str, sp: A.Spread) -> str:
 ROWS = [
     ("span", "Days", "Days from the first to the last logged entry."),
     ("sleep_n", "Sleeps", "Number of sleeps (main sleeps when naps are ignored)."),
+    ("total_sleep", "Total sleep",
+     "All the time asleep (naps included, merged short wakes left out); for the selection, "
+     "the part inside it. h:mm; hover for days and the share of the logged time."),
+    ("total_awake", "Total awake",
+     "All the logged time not asleep: from the first sleep to the last wake-up (for the "
+     "selection, its own span), less Total sleep. h:mm; hover for days and share."),
     ("sleep_mean", "Sleep: mean", "Average length of one sleep (main sleeps when naps are ignored)."),
     ("sleep_median", "Sleep: median", "Middle value of the sleep lengths: half are shorter, half longer."),
     ("per_cycle", "Sleep: per cycle",
@@ -47,12 +53,6 @@ ROWS = [
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
     ("cycle_mean", "Cycle: mean",
      "Average time from falling asleep to falling asleep the next time (main sleeps)."),
-    ("total_sleep", "Total sleep",
-     "All the time asleep (naps included, merged short wakes left out); for the selection, "
-     "the part inside it. h:mm; hover for days and the share of the logged time."),
-    ("total_awake", "Total awake",
-     "All the logged time not asleep: from the first sleep to the last wake-up (for the "
-     "selection, its own span), less Total sleep. h:mm; hover for days and share."),
     ("per_day", "Sleep per 24 h",
      "Total time asleep (naps included, merged short wakes left out), divided by the logged days."),
     ("moon", "Moon ↔ sleep length",
@@ -131,6 +131,9 @@ def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
             for key, text, _tip in ROWS if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
 
 
+TOTAL_KEYS = ("total_sleep", "total_awake")
+
+
 class StatsPanel(QGroupBox):
     def __init__(self):
         super().__init__("")
@@ -159,6 +162,13 @@ class StatsPanel(QGroupBox):
         outer.addLayout(grid)
         self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
         outer.addWidget(self.note)
+
+    def set_colors(self, text: str, total: str):
+        """Theme colors: normal text, and the Total sleep / Total awake rows."""
+        self.setStyleSheet(f"QLabel {{ color: {text}; }}")
+        for key in TOTAL_KEYS:
+            for w in self._labels[key]:
+                w.setStyleSheet(f"color: {total};")
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
                        ignore_naps: bool, merge_wakes: bool = False):

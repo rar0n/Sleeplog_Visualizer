@@ -674,6 +674,14 @@ class SettingsTab(QWidget):
                                  if w is not self.moon_show_check]
         self._sync_moon_enabled()
 
+        # Statistics panel (Chart tab side panel): text colors, per theme.
+        stats_group = QGroupBox("")
+        stats_layout = QVBoxLayout(stats_group)
+        self._color_row(stats_layout, "Normal text", [(None, "chart.stats_text")],
+                        "Text in the Chart tab's Statistics panel.")
+        self._color_row(stats_layout, "Totals text", [(None, "chart.stats_total")],
+                        "The Total sleep and Total awake rows of the Statistics panel.")
+
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
@@ -682,6 +690,7 @@ class SettingsTab(QWidget):
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Trend line and prediction", trend_group, "half"),
             grid.block("Moon phases", moon_group, "half"),
+            grid.block("Statistics", stats_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         layout.addWidget(section("Chart", chart_frame))
 

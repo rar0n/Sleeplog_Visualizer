@@ -561,3 +561,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Statistics rows "Total sleep" and "Total awake" (Summary.total_sleep / total_awake / total_span, analysis._totals): time asleep (sleeps minus ignored short wakes, clipped to the range) and the rest of the logged span (first sleep start to last end, inside the range). Tooltip: days and percent of the logged span.
 - PDF stats page: columns All and Selection (with its dates) only; the "including prediction" column is gone.
 - Chart PDF dialog: "Mark the chart selection" (quiet key pdf_chart_mark_selection, default on, enabled only with a selection) draws the selection rectangles on the PDF pages.
+
+## v2026.12.10.10 - Statistics totals placement and colors (Ragnar's asks)
+- Total sleep / Total awake rows moved right below Sleeps (also on the PDF stats page, which follows stats_panel.ROWS).
+- New per-theme colors chart.stats_text (Normal text, = the theme's text color) and chart.stats_total (Totals text, bright orange: Dark #ff9933, Light #e07000). Settings → Chart → Statistics block (inline swatches, in INLINE_COLORS); StatsPanel.set_colors, called from MainWindow.apply_chart_colors.
