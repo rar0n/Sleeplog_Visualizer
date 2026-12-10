@@ -1574,6 +1574,7 @@ class SettingsTab(QWidget):
         self._sync_merge_enabled()
         self.window.apply_analysis_options()
         self.window.save_load_tab.sync_export_options()
+        self.window.chart_tab.sync_analysis_options()
         self._changed()
 
     def _on_legends(self, on: bool):
@@ -1601,6 +1602,7 @@ class SettingsTab(QWidget):
         self._sync_nap_enabled()
         self.window.apply_analysis_options()
         self.window.save_load_tab.sync_export_options()
+        self.window.chart_tab.sync_analysis_options()
         self._changed()
 
     def _on_plot_grid(self, *_):
@@ -1736,6 +1738,7 @@ class SettingsTab(QWidget):
         self.sync_legends()
         if hasattr(self.window, "save_load_tab"):
             self.window.save_load_tab.sync_export_options()
+            self.window.chart_tab.sync_analysis_options()
         for widget, value in ((self.fit_marked_check, bool(s.fit_skip_marked)),
                               (self.plot_marked_check, bool(s.plot_skip_marked))):
             widget.blockSignals(True)

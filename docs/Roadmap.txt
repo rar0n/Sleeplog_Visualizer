@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.10.14 Chart side panel copies of Ignore naps / Ignore short wakes
 - 2026.12.10.13 Sleep table: delete several selected rows (button and right-click)
 - 2026.12.10.12 Chart Shift+click extends the selection (standard anchor); Ctrl+click adds/removes
 - 2026.12.10.11 Phase shift guide lines of equal length (center ± spread)

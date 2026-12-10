@@ -576,3 +576,6 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## v2026.12.10.13 - Delete several rows (Ragnar's ask)
 - Sleep table "Delete Selected Rows" deletes every selected row (logged and pending), bottom up so notes/marks/ratings stay with their rows; asks first when more than one. Same as "Delete selected rows" in the table's right-click menu. Clears the selection afterwards.
+
+## v2026.12.10.14 - Ignore naps / short wakes on the Chart tab (Ragnar's ask)
+- Chart side panel, Statistics block, under the table: copies of Settings → Plots → Ignore naps and Ignore short wakes, with their limits in the text ("under 120 min"). ChartTab.sync_analysis_options (called where save_load_tab.sync_export_options is) / _on_analysis_copy drives the Settings checkboxes.

@@ -174,7 +174,18 @@ class ChartTab(QWidget):
         panel_layout = QVBoxLayout(panel_page)
         panel_layout.setContentsMargins(6, 0, 6, 6)
         self.stats_panel = StatsPanel()
-        panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
+        stats_box = QWidget()
+        stats_layout = QVBoxLayout(stats_box)
+        stats_layout.setContentsMargins(0, 0, 0, 0)
+        stats_layout.addWidget(self.stats_panel)
+        # Copies of Settings -> Plots -> Ignore naps / Ignore short wakes.
+        self.naps_copy = QCheckBox()
+        self.merge_copy = QCheckBox()
+        for check in (self.naps_copy, self.merge_copy):
+            check.toggled.connect(self._on_analysis_copy)
+            stats_layout.addWidget(check)
+        panel_layout.addWidget(group_block("Statistics", stats_box, space_above=False))
+        self.sync_analysis_options()
         panel_layout.addWidget(group_block("Overlays", self._build_trend_group()))
         panel_layout.addStretch(1)
         self.side_panel = QScrollArea()
@@ -189,6 +200,30 @@ class ChartTab(QWidget):
         self.splitter.setCollapsible(0, False)
         self.splitter.splitterMoved.connect(lambda *_: self._fit_trend_label())
         self._panel_sized = False
+
+    def sync_analysis_options(self):
+        """Show the settings' Ignore naps / Ignore short wakes on the copies."""
+        s = self.window.settings
+        for check, on, text, tip in (
+                (self.naps_copy, s.ignore_naps, f"Ignore naps (under {s.nap_max_minutes} min)",
+                 "Copy of Settings → Plots → Ignore naps: sleeps shorter than the limit are "
+                 "naps, left out of the main-sleep stats; their time counts as awake."),
+                (self.merge_copy, s.merge_wakes,
+                 f"Ignore short wakes (under {s.merge_max_minutes} min)",
+                 "Copy of Settings → Plots → Ignore short wakes: sleeps with only a short wake "
+                 "between them count as one sleep, the short wakes as sleep.")):
+            check.blockSignals(True)
+            check.setChecked(bool(on))
+            check.blockSignals(False)
+            check.setText(text)
+            check.setToolTip(tip + " The limit is set in Settings → Plots. Shared by all themes.")
+
+    def _on_analysis_copy(self, *_):
+        """Drives the Settings tab's checkboxes, whose handlers apply the
+        change everywhere and sync back here."""
+        st = self.window.settings_tab
+        st.ignore_naps_check.setChecked(self.naps_copy.isChecked())
+        st.merge_check.setChecked(self.merge_copy.isChecked())
 
     def _build_trend_group(self) -> QGroupBox:
         s = self.window.settings
