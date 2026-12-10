@@ -273,7 +273,10 @@ class SettingsTab(QWidget):
                  "0%: the same row height at any days per line. Fewer days than 2 per line "
                  "get taller rows the same way."),
                 ("pdf_min_row_pt", "Thinnest row", 0.5, 20.0, 0.1, " pt", pdf_rows_layout,
-                 "Rows never get thinner than this; then fewer go on a page.")):
+                 "Rows never get thinner than this; then fewer go on a page."),
+                ("pdf_trend_line_pt", "Trend lines", 0.1, 4.0, 0.1, " pt", pdf_text_layout,
+                 "Thickness of the trend line and the back-test line (the prediction's onset "
+                 "lines) in the chart PDF. Color and dash style as on the chart.")):
             if isinstance(step, float):
                 spin = SliderDoubleSpinBox()
                 spin.setDecimals(1)
@@ -297,7 +300,7 @@ class SettingsTab(QWidget):
             "Rows per page = rows at 2 days per line x (days per line / 2) ^ (Thinner rows / "
             "100). \"Fit all rows on one page\" in the export dialog "
             "ignores these."))
-        pdf_frame, _ = frame_with_flow(grid.block("Text", pdf_text_group, "half"),
+        pdf_frame, _ = frame_with_flow(grid.block("Text and lines", pdf_text_group, "half"),
                                        grid.block("Chart rows", pdf_rows_group, "half"))
         layout.addWidget(section("PDF export", pdf_frame))
         self.recording_block.changed.connect(self._on_time_zones)

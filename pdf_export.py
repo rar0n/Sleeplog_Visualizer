@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import matplotlib
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
 from PySide6.QtCore import QDate
@@ -41,6 +42,10 @@ if TYPE_CHECKING:
 PAPER_INCHES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}
 PT = 72.0  # the figures are laid out at 72 dpi: one pixel = one point
 PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
+# Fonts embedded as TrueType (42) instead of matplotlib's default Type 3:
+# PDF viewers draw Type 3 glyphs without hinting / smoothing, so text looked
+# blurry, "lower resolution", although everything is vector either way.
+matplotlib.rcParams["pdf.fonttype"] = 42
 PAPER_DAY_LINE_PT = 0.5  # the line at each day's start (00); no lines at 06/12/18
 PAPER_ROW_GAP_PT = 0.4   # white line between chart rows on paper (at most)
 SUNDAY_RED = "#d0201c"   # Sunday row labels on paper
@@ -202,6 +207,9 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     canvas.title_pt = float(s.pdf_title_pt)
     canvas.tick_pt = float(s.pdf_title_pt)  # hour labels as large as the title (Ragnar)
     canvas.day_line_width = PAPER_DAY_LINE_PT
+    if canvas.overlay is not None:  # trend / back-test lines: Settings -> PDF export
+        from dataclasses import replace as _replace
+        canvas.overlay = _replace(canvas.overlay, line_width=float(s.pdf_trend_line_pt))
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
     pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:

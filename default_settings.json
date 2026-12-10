@@ -116,6 +116,7 @@
   "pdf_rows_2days": 92,
   "pdf_row_thin_pct": 100,
   "pdf_min_row_pt": 2.0,
+  "pdf_trend_line_pt": 0.6,
   "right_drag_tolerance_px": 2,
   "link_x_axes": false,
   "analysis_grid_rows": 1,

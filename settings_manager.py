@@ -246,6 +246,7 @@ class AppSettings:
     pdf_rows_2days: int = 92
     pdf_row_thin_pct: int = 100
     pdf_min_row_pt: float = 2.0
+    pdf_trend_line_pt: float = 0.6  # trend and back-test lines in the chart PDF
     plot_skip_marked: bool = False
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.

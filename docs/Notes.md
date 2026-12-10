@@ -548,3 +548,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - PDF export dialog: its moon checkbox is now a copy of that same setting (chart_moon); pdf_chart_moon removed.
 - Chart PDF: hour labels at the page title's size (Settings → PDF export → Page title); only the day lines (00) go through the chart, 0.5 pt (PAPER_DAY_LINE_PT); no 06/12/18 lines. Rows stay separated by white lines (Ragnar prefers them to his old black ones: less ink).
 - Chart PDF default file name ends in " N days per line" (e.g. "sleeplog_chart 2 days per line.pdf").
+
+## v2026.12.10.7 - PDF trend line width, sharper PDF text (Ragnar's asks)
+- Settings → PDF export → Text and lines → Trend lines (pdf_trend_line_pt, 0.6 pt): trend and back-test lines in the chart PDF.
+- "Higher resolution": both our PDFs and Ragnar's old ones are pure vector (pdfimages lists no images), so there is no resolution to raise; his old pages are just ~3.9x A4 in size (2293 x 3080 pt). What looked soft was matplotlib's Type 3 fonts, which viewers draw without hinting. pdf_export sets pdf.fonttype = 42 (TrueType embedding) for all PDF exports. (This container's matplotlibrc uses Inter, an OpenType-CFF font; poppler warns about the font type there but renders fine. Ragnar's default DejaVu Sans is TrueType.)
