@@ -255,12 +255,14 @@ class SaveLoadTab(QWidget):
     # ---------- helpers ----------
 
     def pdf_progress(self, done: int, total: int):
-        """PDF export progress (pdf_export calls it before each page): the
-        bar at the bottom of this page, and the status bar for an export
-        started from the chart's menu on another tab. The export runs on
-        this thread, so both are repainted at once rather than through
-        the event loop."""
-        text = f"Exporting PDF: page {min(done + 1, total)} of {total}"
+        """PDF export progress (pdf_export calls it before each page)."""
+        self.show_progress(f"Exporting PDF: page {min(done + 1, total)} of {total}", done, total)
+
+    def show_progress(self, text: str, done: int, total: int):
+        """The bar at the bottom of this page (open, save, import, export,
+        PDF), and the status bar, for work started from another tab (the
+        chart's menu, the Sleep table's). The work runs on this thread, so
+        both are repainted at once rather than through the event loop."""
         self.progress_label.setText(text)
         self.progress_bar.setRange(0, max(total, 1))
         self.progress_bar.setValue(done)
@@ -272,9 +274,25 @@ class SaveLoadTab(QWidget):
         bar.showMessage(text)
         bar.repaint()
 
-    def pdf_progress_done(self):
+    def progress_done(self):
         self.progress_widget.hide()
         self.window.statusBar().clearMessage()
+
+    pdf_progress_done = progress_done
+
+    def _write(self, write, path: str, error_title: str) -> bool:
+        """Runs write() (writes `path`) with the progress bar showing; an
+        OSError is shown as `error_title`. True = written."""
+        self.show_progress(f"Writing {Path(path).name}", 0, 1)
+        try:
+            write()
+        except OSError as e:
+            self.progress_done()
+            QMessageBox.critical(self, error_title, str(e))
+            return False
+        self.show_progress(f"Writing {Path(path).name}", 1, 1)
+        self.progress_done()
+        return True
 
     def log_message(self, text: str):
         stamp = datetime.now().strftime("%H:%M:%S")
@@ -323,7 +341,9 @@ class SaveLoadTab(QWidget):
         if mode is None:
             self.log_message(f"Cancelled merging {what}.")
             return False
+        self.show_progress(f"Merging {what}", 0, 1)
         res = self.window.log.merge(incoming, mode)
+        self.progress_done()
         parts = [f"added {res.added_pairs} sleep period(s)"]
         if res.replaced_pairs:
             parts.append(f"overwrote {res.replaced_pairs} existing")
@@ -339,9 +359,12 @@ class SaveLoadTab(QWidget):
         self._after_change()
 
     def _after_change(self):
+        self.show_progress("Updating the Sleep table", 0, 2)
         self.window.data_tab.reload()
+        self.show_progress("Updating the chart and plots", 1, 2)
         self.window.on_log_changed()
         self.update_current_file()
+        self.progress_done()
 
     def _report_parse_warnings(self, result, path):
         if result is not None and result.non_ascending_lines:
@@ -350,12 +373,16 @@ class SaveLoadTab(QWidget):
             QMessageBox.warning(self, "Date order warning", msg)
 
     def _read_sleeplog(self, path: str):
+        self.show_progress(f"Reading {Path(path).name}", 0, 1)
         try:
             return SleepLog.load(path)
         except (SleepLogError, ValueError, OSError) as e:
+            self.progress_done()
             QMessageBox.critical(self, "Read error", f"{Path(path).name}: {e}")
             self.log_message(f"Could not read {path}: {e}")
             return None, None
+        finally:
+            self.progress_done()
 
     @staticmethod
     def _tz_text(tz: TimezoneSettings) -> str:
@@ -519,10 +546,7 @@ class SaveLoadTab(QWidget):
         if path.lower().endswith(".csv"):
             self._write_sleepmeter(self.window.log, path)
             return
-        try:
-            self.window.log.save(path)
-        except OSError as e:
-            QMessageBox.critical(self, "Save error", str(e))
+        if not self._write(lambda: self.window.log.save(path), path, "Save error"):
             return
         self.window.settings.last_log_path = path
         self.window.settings.save_quiet(("last_log_path",))
@@ -541,10 +565,7 @@ class SaveLoadTab(QWidget):
             return
         if not self._save_checks(log, path):
             return
-        try:
-            log.save(path)
-        except OSError as e:
-            QMessageBox.critical(self, "Save error", str(e))
+        if not self._write(lambda: log.save(path), path, "Save error"):
             return
         self.update_current_file()
         self.log_message(f"Saved {log.entry_count} entries to {path}")
@@ -657,14 +678,14 @@ class SaveLoadTab(QWidget):
 
     def _write_sleepmeter(self, log: SleepLog, path: str):
         s = self.window.settings
-        try:
-            n = export_sleepmeter(
+        out = []
+        if not self._write(lambda: out.append(export_sleepmeter(
                 log, path, self.window.recording_tz, bool(s.sm_include_notes),
                 hole_max_minutes=int(s.merge_max_minutes) if s.merge_wakes else 0,
-                nap_max_minutes=int(s.nap_max_minutes) if s.ignore_naps else 0)
-        except OSError as e:
-            QMessageBox.critical(self, "Export error", str(e))
+                nap_max_minutes=int(s.nap_max_minutes) if s.ignore_naps else 0)),
+                path, "Export error"):
             return
+        n = out[0]
         text = f"Exported {n} Sleepmeter FE record{'s' if n != 1 else ''} to {path}"
         self.log_message(text)
         self.window.statusBar().showMessage(text, 10000)
@@ -688,10 +709,7 @@ class SaveLoadTab(QWidget):
             self._write_sleepmeter(log, path)
             return
         copy = log.subset(range(len(log.timestamps) // 2 + 1))
-        try:
-            copy.save(path)
-        except OSError as e:
-            QMessageBox.critical(self, "Export error", str(e))
+        if not self._write(lambda: copy.save(path), path, "Export error"):
             return
         text = f"Exported {copy.entry_count} entries to {path}"
         self.log_message(text)
@@ -713,10 +731,7 @@ class SaveLoadTab(QWidget):
         if path.lower().endswith(".csv"):
             self._write_sleepmeter(log, path)
             return
-        try:
-            log.save(path)
-        except OSError as e:
-            QMessageBox.critical(self, "Export error", str(e))
+        if not self._write(lambda: log.save(path), path, "Export error"):
             return
         n = (len(log.timestamps) + 1) // 2
         text = f"Exported {n} row{'s' if n != 1 else ''} ({log.entry_count} entries) to {path}"
@@ -745,14 +760,17 @@ class SaveLoadTab(QWidget):
     def _read_sleepmeter(self, path: str):
         """Read a Sleepmeter FE .csv, report it in Messages; the result or None."""
         s = self.window.settings
+        self.show_progress(f"Reading {Path(path).name}", 0, 1)
         try:
             res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes,
                                     include_ratings=bool(s.sm_include_ratings),
                                     skip_default_quality=bool(s.sm_skip_default_quality))
         except (SleepmeterImportError, OSError) as e:
+            self.progress_done()
             QMessageBox.critical(self, "Sleepmeter FE", str(e))
             self.log_message(f"Sleepmeter FE read failed: {e}")
             return None
+        self.progress_done()
         name = Path(path).name
         rated = ""
         if s.sm_include_ratings:
