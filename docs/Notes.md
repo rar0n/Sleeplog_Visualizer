@@ -522,3 +522,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Chart: Days per line up to 14 (chart_widget.MAX_DAYS_PER_LINE).
 - Chart PDF at many days per line: a row is at most 1/7 of a day's width tall (pdf_export.ROW_ASPECT_MIN), so more rows go on a page instead of tall blocks. Row date labels are thinned to every 2nd/3rd day when rows are thinner than the label (1st of the month always), and the hour labels to every 12 h or every day start when they'd overlap; both on screen and paper.
 - Sleep table: date, time, Duration and rating columns are fixed to their widest possible content (font's widest digit) plus two spaces; headers on two lines ("Date / asleep") so they don't force the width. Notes takes the rest.
+
+## v2026.12.10.2 - Chart PDF look (Ragnar's asks, after his old Sleeplog PDFs)
+- Left margin just wide enough for the first row's "2026.06.01" (10 characters at the label size + 10 pt), labels 3 pt left of the chart (was 90 px and 1 chart hour).
+- White line between rows 0.4 pt (pdf_export.PAPER_ROW_GAP_PT; the screen keeps 1.5 px).
+- Every row labelled on paper: the label shrinks to fit the row (down to 4 pt) instead of being thinned; Sunday labels red (SUNDAY_RED). DST markings unchanged.
+- ActogramCanvas attributes for this: row_gap_px, sunday_color, label_fit_rows, left_margin_px (paper only).

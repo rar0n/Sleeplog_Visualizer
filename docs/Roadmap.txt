@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.10.2 Chart PDF: narrow left margin, thin row lines, every row labelled, Sundays red
 - 2026.12.10.1 Sleep / Dream quality ratings (Sleepmeter FE import/export, Sleep table, 5 Quality plots);
                 PDF export progress bar; 14 days per line; thinner chart PDF rows and thinned labels at many
                 days per line; fitted Sleep table date/time columns; row delete/insert keeps notes in place

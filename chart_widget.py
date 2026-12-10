@@ -457,6 +457,13 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.row_stats_mode = "off"
         self.main_onsets: list[datetime] = []
         self.marks: dict[int, str] = {}  # pair index -> mark (Sleep table Mark column)
+        # Paper (pdf_export) sets these: the gap between rows, a color for
+        # Sunday row labels, row labels shrunk to fit the rows instead of
+        # thinned, and a left margin (None = chart_margins_px's).
+        self.row_gap_px = 1.5
+        self.sunday_color: str | None = None
+        self.label_fit_rows = False
+        self.left_margin_px: float | None = None
         self._row_stats_cache = (None, None)
         self._wheel_callback = None
         self._resize_callback = None
@@ -729,6 +736,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 rects.append([(x0, y - half), (x1, y - half), (x1, y + half), (x0, y + half)])
         return rects
 
+    def _margins(self) -> tuple[float, float, float, float]:
+        left, right, top, bottom = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
+        return (left if self.left_margin_px is None else self.left_margin_px), right, top, bottom
+
     def _pt_px(self) -> float:
         """Logical pixels (width(), height(), row heights) per point of font."""
         dpr = float(getattr(self, "device_pixel_ratio", 1.0) or 1.0)
@@ -946,7 +957,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # ~1px gap between rows, expressed as a fraction of the data-unit
         # row height (1.0), so the gap stays visually ~1px at any zoom level
         # instead of scaling proportionally with the row.
-        gap_frac = min(0.4, 1.5 / max(row_height_px, 1))
+        gap_frac = min(0.4, self.row_gap_px / max(row_height_px, 1))
         bar_half_height = (1.0 - gap_frac) / 2.0
         self._bar_half_height = bar_half_height
         self._display_tz = display_tz
@@ -957,7 +968,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._last_rows = []
         # Rows thinner than the label font: label only every label_step-th
         # day (and always the 1st of the month), so the labels don't overlap.
-        label_step = max(1, math.ceil(fs(8) * 1.2 * self._pt_px() / max(row_height_px, 1)))
+        label_pt = fs(8)
+        if self.label_fit_rows:  # paper: smaller labels rather than fewer (down to 4 pt)
+            label_pt = min(label_pt, max(4.0, row_height_px * 0.92 / self._pt_px()))
+        spacing = 1.0 if self.label_fit_rows else 1.2
+        label_step = max(1, math.ceil(label_pt * spacing * self._pt_px() / max(row_height_px, 1)))
+        label_kw = {}
+        if self.left_margin_px is not None:  # paper: 3 pt left of the chart at any scale
+            from matplotlib.transforms import offset_copy
+            label_kw["transform"] = offset_copy(ax.transData, fig=self.fig, x=-3, y=0,
+                                                units="points")
 
         # Every bar of one color, over all shown rows, goes into one
         # collection (far cheaper to build and draw than one per row).
@@ -984,7 +1004,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
             else:
                 label = ""
             if label:
-                ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=fs(8))
+                sunday = self.sunday_color and row_start.weekday() == 6
+                ax.text(0 if label_kw else -1, y, label, ha="right", va="center",
+                        color=self.sunday_color if sunday else c["text"], fontsize=label_pt,
+                        **label_kw)
 
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
@@ -1028,7 +1051,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # 4th tick (12 h / day starts) when the labels wouldn't fit; the
         # ticks and grid lines all stay.
         w_px0 = max(self.width(), 1)
-        left0, right0, _t, _b = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
+        left0, right0, _t, _b = self._margins()
         tick_gap = (w_px0 - left0 - right0) / max(len(ticks) - 1, 1)
         widest = max(len(t) for t in labels) * fs(10) * 0.62 * self._pt_px() + 4.0
         every = next((k for k in (1, 2, 4) if tick_gap * k >= widest), 4)
@@ -1055,7 +1078,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Fixed pixel margins (not tight_layout -- that's an expensive full
         # layout solve we don't want running on every scroll/resize tick).
         w_px, h_px = max(self.width(), 1), max(self.height(), 1)
-        left, right, top, bottom = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
+        left, right, top, bottom = self._margins()
         self.fig.subplots_adjust(
             left=min(left / w_px, 0.5),
             right=1 - right / w_px,

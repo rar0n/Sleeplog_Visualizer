@@ -45,6 +45,8 @@ PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
 # per line the days get narrow, and rows as tall as at 1-2 days per line
 # look like a stack of blocks, so more (thinner) rows go on each page.
 ROW_ASPECT_MIN = 7.0
+PAPER_ROW_GAP_PT = 0.4   # white line between chart rows on paper
+SUNDAY_RED = "#d0201c"   # Sunday row labels on paper
 CHART_RANGES = {"all": "Whole log", "selection": "Chart selection", "visible": "Rows on screen",
                 "dates": "From / to dates"}
 
@@ -158,16 +160,26 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     canvas.row_stats_mode = src.row_stats_mode
     canvas.main_onsets = src.main_onsets
     canvas.marks = src.marks
-    left, right, top, bottom = chart_margins_px(canvas.font_pt, canvas.row_stats_mode != "off")
+    _, right, top, bottom = chart_margins_px(canvas.font_pt, canvas.row_stats_mode != "off")
     footer_pt = 18.0
     page_h = h_in * PT
     avail = page_h - top - bottom - footer_pt
+    # Paper look (Ragnar's old Sleeplog PDFs): thin white lines between
+    # rows, every row labelled (the label shrinks to fit), Sundays in red,
+    # and a left margin just wide enough for "2026.06.01".
+    label_pt = 8.0 * canvas.font_pt / 8.0
+    left = 10 * 0.6 * label_pt + 10.0
     row_pt = max(2.0, avail / per_page)
     if not one_page:
         cap = (w_in * PT - left - right) / max(config.days_per_line, 1) / ROW_ASPECT_MIN
         if row_pt > cap:
             per_page = max(per_page, int(avail // max(cap, 2.0)))
             row_pt = max(2.0, avail / per_page)
+    label_pt = min(label_pt, max(4.0, row_pt * 0.92))
+    canvas.left_margin_px = 10 * 0.6 * label_pt + 10.0
+    canvas.row_gap_px = PAPER_ROW_GAP_PT
+    canvas.sunday_color = SUNDAY_RED
+    canvas.label_fit_rows = True
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
     pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:
@@ -177,7 +189,7 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             off = r0 + page * per_page
             n = min(per_page, r1 - off)
             canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
-                          row_height_px=int(row_pt), local_tz=window.recording_tz)
+                          row_height_px=row_pt, local_tz=window.recording_tz)
             canvas.fig.subplots_adjust(bottom=(bottom + footer_pt) / page_h)
             if n < per_page:  # a short last page keeps the row height and ends at its
                 pos = canvas.ax.get_position()  # last row, with the time axis under it
