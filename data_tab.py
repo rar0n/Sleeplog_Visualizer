@@ -195,6 +195,9 @@ class DataTab(QWidget):
             for first, last in selection:
                 sel.select(self.model.index(first // 2, 0), self.model.index(last // 2, last_col))
             sm.select(sel, QItemSelectionModel.ClearAndSelect)
+            # Shift+click goes on from the start of the last range.
+            sm.setCurrentIndex(self.model.index(selection[-1][0] // 2, 0),
+                               QItemSelectionModel.NoUpdate)
             self.table.scrollTo(self.model.index(selection[0][0] // 2, 0))
         finally:
             self._syncing_selection = False

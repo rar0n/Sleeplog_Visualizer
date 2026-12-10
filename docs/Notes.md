@@ -569,3 +569,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 ## v2026.12.10.11 - Phase shift guide lines (Ragnar's ask)
 - Ragnar saw a diagonal y = x in Phase shift (Wake). Checked on his real log: the plot is right; clock times drop the date, so wakes near 24 h (12 of 137 within 1.5 h of the line, ~60 wakes of 19-25 h forming a band below it) land on y = x.
 - Settings → Plots → Phase shift: "Guide lines of equal length" (phase_guides, default on), Center (phase_guide_center_hours 24), Spread ± (phase_guide_spread_hours 4, 0 = center only), color plot.phase_guide (inline). analysis_tab._phase_guides draws dotted wrapped diagonals y = x + L (mod 24), labelled, with one legend entry; reversed when every shown layer is a wake flipped by Swap off.
+
+## v2026.12.10.12 - Shift+click selection (Ragnar's ask)
+- Chart: Shift+click (and Shift+drag) selects from the block the last selection started at (the anchor) to the clicked block, both included, like most programs; ranges added before with Ctrl stay (Ctrl+click, then Shift+click extends that new range). ActogramCanvas._shift_anchor/_shift_base; set_selection (from the table/menus) puts the anchor at the start of the last range. Ctrl+click add/remove unchanged.
+- Sleep table: Shift/Ctrl+click were already Qt's ExtendedSelection; show_selection now also moves the current index to the last range's start.

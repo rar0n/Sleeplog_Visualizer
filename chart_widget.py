@@ -452,6 +452,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.selection: tuple[tuple[int, int], ...] | None = None
         self._drag_anchor: int | None = None
         self._drag_base = None  # Ctrl+drag: the ranges kept besides the dragged one
+        # Shift+click: the block the last selection started from, and the
+        # ranges kept besides the one it started (from a Ctrl+click).
+        self._shift_anchor: int | None = None
+        self._shift_base = None
         self._selection_artist = None
         self._ts: list[datetime] = []  # display-time timestamps of the last render
         self._display_tz: TimezoneSettings | None = None
@@ -549,6 +553,13 @@ class ActogramCanvas(FigureCanvasQTAgg):
     def set_selection(self, selection):
         """Show `selection` (block ranges) without calling the callback."""
         self.selection = normalize_selection(selection)
+        # Shift+click goes on from the start of its last range.
+        if self.selection:
+            last = self.selection[-1]
+            self._shift_anchor = last[0]
+            self._shift_base = tuple(r for r in self.selection if r != last) or None
+        else:
+            self._shift_anchor = self._shift_base = None
         self._blit_overlays()
 
     def _emit_selection(self):
@@ -795,9 +806,18 @@ class ActogramCanvas(FigureCanvasQTAgg):
         if event.button == 1:
             target = self._target_at(event)
             k = self._block_at(target) if target is not None else None
-            ctrl = bool(event.guiEvent is not None
-                        and event.guiEvent.modifiers() & _Qt.ControlModifier)
-            if ctrl and k is not None and self.selection:
+            mods = event.guiEvent.modifiers() if event.guiEvent is not None else None
+            ctrl = bool(mods is not None and mods & _Qt.ControlModifier)
+            shift = bool(mods is not None and mods & _Qt.ShiftModifier)
+            if shift and k is not None and self.selection and self._shift_anchor is not None:
+                # Shift: the range from where the last selection started to
+                # here (dragging on adjusts it); the other ranges stay.
+                self._drag_base = self._shift_base
+                self._drag_anchor = self._shift_anchor
+                dragged = (min(self._shift_anchor, k), max(self._shift_anchor, k))
+                self.selection = normalize_selection(list(self._shift_base or ()) + [dragged])
+                self._blit_overlays()
+            elif ctrl and k is not None and self.selection:
                 # Ctrl: add a range. Ctrl+click on a selected block takes it out.
                 inside = next((r for r in self.selection if r[0] <= k <= r[1]), None)
                 if inside is not None and self._drag_anchor is None:
@@ -807,18 +827,21 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     if k < inside[1]:
                         rest.append((k + 1, inside[1]))
                     self.selection = normalize_selection(rest)
+                    self._shift_anchor = self._shift_base = None
                     self._blit_overlays()
                     self._emit_selection()
                     return
                 self._drag_base = self.selection
             else:
                 self._drag_base = None
-            self._drag_anchor = k
-            if k is None:
-                self.selection = None
-            else:
-                self.selection = normalize_selection(list(self._drag_base or ()) + [(k, k)])
-            self._blit_overlays()
+            if not shift or k is None or not self.selection or self._shift_anchor is None:
+                self._drag_anchor = k
+                self._shift_anchor, self._shift_base = k, self._drag_base
+                if k is None:
+                    self.selection = None
+                else:
+                    self.selection = normalize_selection(list(self._drag_base or ()) + [(k, k)])
+                self._blit_overlays()
             if k is None:
                 self._emit_selection()  # cleared
         if self._click_callback is None:
