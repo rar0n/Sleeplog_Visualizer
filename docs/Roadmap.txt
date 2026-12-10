@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.10.9 Selection stats for short blocks, Total sleep / Total awake rows, PDF stats All + Selection, PDF selection marking
 - 2026.12.10.8 Progress bar for open, save, import and export
 - 2026.12.10.7 PDF trend line width setting; TrueType fonts in PDFs (sharper text)
 - 2026.12.10.6 Moon group enable, PDF dialog moon = chart setting, PDF hour labels and day lines, days per line in the PDF name

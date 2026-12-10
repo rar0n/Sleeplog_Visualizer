@@ -47,6 +47,12 @@ ROWS = [
     ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
     ("cycle_mean", "Cycle: mean",
      "Average time from falling asleep to falling asleep the next time (main sleeps)."),
+    ("total_sleep", "Total sleep",
+     "All the time asleep (naps included, merged short wakes left out); for the selection, "
+     "the part inside it. h:mm; hover for days and the share of the logged time."),
+    ("total_awake", "Total awake",
+     "All the logged time not asleep: from the first sleep to the last wake-up (for the "
+     "selection, its own span), less Total sleep. h:mm; hover for days and share."),
     ("per_day", "Sleep per 24 h",
      "Total time asleep (naps included, merged short wakes left out), divided by the logged days."),
     ("moon", "Moon ↔ sleep length",
@@ -81,6 +87,11 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
         "per_day": (A.fmt_hm(sm.sleep_per_day), ""),
         "tau": (A.fmt_hms(sm.day_length), A.fmt_hms(sm.day_length, 3)),
     }
+    for key, hours in (("total_sleep", sm.total_sleep), ("total_awake", sm.total_awake)):
+        if hours is not None:
+            share = (f", {100.0 * hours / sm.total_span:.0f}% of {A.fmt_hm(sm.total_span)} logged"
+                     if sm.total_span else "")
+            v[key] = (A.fmt_hm(hours), f"{hours / 24.0:.1f} days{share}.")
     if sm.brief_wakes is not None:
         v["brief_n"] = (str(sm.brief_wakes.n), "")
         v["brief_mean"] = (A.fmt_hm(sm.brief_wakes.mean), _spread_tip("Short wake", sm.brief_wakes))

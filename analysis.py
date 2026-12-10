@@ -259,6 +259,9 @@ class Summary:
     asleep: Spread | None = None       # main sleeps' time asleep (short wakes out)
     moon_corr: tuple[float, float, int] | None = None  # sleep length vs moon phase: r, p, n
     pg_peak: tuple[float, str] | None = None  # periodogram peak (hours, method), main sleeps
+    total_sleep: float | None = None   # hours asleep in the range (naps in, short wakes out)
+    total_awake: float | None = None   # the range's logged time not asleep, hours
+    total_span: float | None = None    # the range's logged time, hours
 
 
 # ---------- selections: one or more block ranges ----------
@@ -332,10 +335,20 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     """Stats of the periods starting in [start, end) (or a TimeRanges).
     pg = (method, lo hours, hi hours, gap hours): also the main sleeps'
     periodogram peak (as Use periodogram peak / a Periodogram plot of Sleep)."""
-    sleeps = [s for s in a.sleeps if in_range(s.start, start, end)]
-    main = [s for s in a.main_sleeps if in_range(s.start, start, end)]
-    naps = [s for s in a.naps if in_range(s.start, start, end)]
-    wakes = [w for w in a.wakes if in_range(w.start, start, end)]
+    spans = _range_spans(start, end)
+
+    def hit(p: Period) -> bool:
+        # A period counts when it starts in the range, or (a selection) when
+        # the selection starts inside it: a block selected in the middle of a
+        # sleep joined up over short wakes still shows that sleep.
+        if in_range(p.start, start, end):
+            return True
+        return isinstance(start, TimeRanges) and any(p.start < s0 < p.end for s0, _ in spans)
+
+    sleeps = [s for s in a.sleeps if hit(s)]
+    main = [s for s in a.main_sleeps if hit(s)]
+    naps = [s for s in a.naps if hit(s)]
+    wakes = [w for w in a.wakes if hit(w)]
     cycles = None
     if a.cycles is not None:
         cycles = Spread.of([c.sleep_hours for c in a.cycles if in_range(c.start, start, end)])
@@ -344,6 +357,9 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     lengths = [(b.start_utc - x.start_utc).total_seconds() / 3600.0
                for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)]
 
+    total_sleep, total_span = _totals(a, spans)
+    total_awake = (max(total_span - total_sleep, 0.0) if total_span is not None
+                   and total_sleep is not None else None)
     first = sleeps[0].start if sleeps else None
     last = sleeps[-1].end if sleeps else None
     span_h = (sleeps[-1].end_utc - sleeps[0].start_utc).total_seconds() / 3600.0 if sleeps else 0.0
@@ -353,7 +369,46 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
                    Spread.of(lengths), per_day, estimate_day_length(main),
                    Spread.of([b.hours for b in a.brief if in_range(b.start, start, end)]),
                    Spread.of([s.asleep_hours for s in main]), _moon_corr(main),
-                   periodogram_peak(main, pg) if pg else None)
+                   periodogram_peak(main, pg) if pg else None, total_sleep, total_awake,
+                   total_span)
+
+
+def _range_spans(start, end) -> list[tuple[datetime, datetime]] | None:
+    """The range as display-time spans; None = the whole log."""
+    if isinstance(start, TimeRanges):
+        return list(start.spans)
+    if start is None and end is None:
+        return None
+    return [(start or datetime.min, end or datetime.max)]
+
+
+def _overlap_hours(p: Period, spans) -> float:
+    """Hours of `p` inside `spans` (None = all of it). Whole periods use the
+    UTC length (DST-correct); a clipped one the display-time overlap."""
+    full = (p.end_utc - p.start_utc).total_seconds() / 3600.0
+    if spans is None:
+        return full
+    inside = sum(max((min(b, p.end) - max(a, p.start)).total_seconds(), 0.0) for a, b in spans)
+    whole = (p.end - p.start).total_seconds()
+    return full if inside >= whole - 1e-6 else inside / 3600.0
+
+
+def _totals(a: LogAnalysis, spans) -> tuple[float | None, float | None]:
+    """(hours asleep, hours logged) in the range: every sleep and nap, less
+    the merged short wakes, clipped to the range; logged = from the first
+    sleep to the last wake-up (the whole log) or the range's own length
+    within that."""
+    if not a.sleeps:
+        return None, None
+    asleep = (sum(_overlap_hours(p, spans) for p in a.sleeps)
+              - sum(_overlap_hours(b, spans) for b in a.brief))
+    t0, t1 = a.sleeps[0].start, max(p.end for p in a.sleeps)
+    if spans is None:
+        logged = (max(p.end_utc for p in a.sleeps) - a.sleeps[0].start_utc).total_seconds() / 3600.0
+    else:
+        logged = sum(max((min(b, t1) - max(x, t0)).total_seconds(), 0.0)
+                     for x, b in spans) / 3600.0
+    return max(asleep, 0.0), logged
 
 
 def periodogram_peak(main: list[Period], pg: tuple[str, float, float, float]

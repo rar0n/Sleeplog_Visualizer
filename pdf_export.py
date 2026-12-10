@@ -148,7 +148,7 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
                      first: date | None = None, last: date | None = None,
                      prediction: bool = True, stats: bool = False, progress=None,
-                     moon: bool | None = None) -> int:
+                     moon: bool | None = None, mark_selection: bool = False) -> int:
     """Writes the chart to `path`; returns the number of pages. progress(done,
     total) is called before each page (and with total, total at the end)."""
     tab = window.chart_tab
@@ -220,6 +220,15 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             n = min(per_page, r1 - off)
             canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
                           row_height_px=row_pt, local_tz=window.recording_tz)
+            if mark_selection and src.selection:
+                # The chart selection as on screen (static here; on screen
+                # it is a blitted overlay).
+                from matplotlib.collections import PolyCollection
+                canvas.selection = src.selection
+                props = canvas._selection_props()
+                props["linewidths"] = 0.6
+                canvas.ax.add_collection(PolyCollection(canvas._selection_rects(), zorder=5,
+                                                        **props), autolim=False)
             canvas.fig.subplots_adjust(bottom=(bottom + footer_pt) / page_h)
             if n < per_page:  # a short last page keeps the row height and ends at its
                 pos = canvas.ax.get_position()  # last row, with the time axis under it
@@ -262,19 +271,16 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     tab = window.chart_tab
     c = theme["chart"]
     result = window.analysis()
-    t0, t1 = span
     pg = tab.pg_args()
-    summaries = [A.summarize(result, pg=pg),
-                 A.summarize(result, t0.replace(tzinfo=None) if t0.tzinfo else t0,
-                             t1.replace(tzinfo=None) if t1.tzinfo else t1, pg=pg)]
-    log_end = result.times[-1] if result.times else t1
-    log_end = log_end.replace(tzinfo=None) if log_end.tzinfo else log_end
-    past = (t1.replace(tzinfo=None) if t1.tzinfo else t1) > log_end
-    heads = ["All", "These pages\n" + ("Including prediction" if past
-                                         else f"{t0:%Y.%m.%d} \u2013 {t1:%Y.%m.%d}")]
+    # All data, and the selection if there is one (Ragnar: a column for the
+    # exported pages only repeated All, or mixed in the prediction).
+    summaries = [A.summarize(result, pg=pg)]
+    heads = ["All"]
     if window.selection:
         summaries.append(A.summarize_blocks(result, window.selection, pg))
-        heads.append("Selection")
+        times = A.selection_times(result, window.selection)
+        heads.append("Selection" + (f"\n{times.first:%Y.%m.%d} \u2013 {times.last:%Y.%m.%d}"
+                                    if times else ""))
     rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes))
 
     fig = Figure(figsize=(w_in, h_in), dpi=PT, facecolor=c["background"])
@@ -531,6 +537,14 @@ class PdfExportDialog(QDialog):
             self.moon.toggled.connect(window.chart_tab.moon_check.setChecked)
             grid.addWidget(self.moon, row, 0, 1, 2)
             row += 1
+            self.mark_sel = QCheckBox("Mark the chart selection")
+            self.mark_sel.setToolTip(
+                "Draw the chart's selection on the pages as on screen (selection colors). The "
+                "statistics page has a Selection column whenever there is a selection.")
+            self.mark_sel.setEnabled(has_sel)
+            self.mark_sel.setChecked(has_sel and bool(s.pdf_chart_mark_selection))
+            grid.addWidget(self.mark_sel, row, 0, 1, 2)
+            row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
             self.one_page.setChecked(bool(s.pdf_chart_one_page))
             self.one_page.toggled.connect(lambda on: self.rows_label.setEnabled(not on))
@@ -589,12 +603,14 @@ class PdfExportDialog(QDialog):
             s.pdf_chart_one_page = self.one_page.isChecked()
             s.pdf_chart_prediction = self.prediction.isChecked()
             s.pdf_chart_stats = self.stats.isChecked()
+            if self.mark_sel.isEnabled():
+                s.pdf_chart_mark_selection = self.mark_sel.isChecked()
         else:
             s.pdf_plots_landscape = self.landscape.isChecked()
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
+                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_chart_mark_selection", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
@@ -626,7 +642,8 @@ class PdfExportDialog(QDialog):
                     s.pdf_chart_range, 0, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
                     s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress,
-                    moon=bool(s.chart_moon))
+                    moon=bool(s.chart_moon),
+                    mark_selection=self.mark_sel.isChecked())
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
                                          s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols,

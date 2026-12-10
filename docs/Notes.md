@@ -555,3 +555,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## v2026.12.10.8 - Progress bar for open / save / import / export (Ragnar's ask)
 - Save / Load's bottom bar (SaveLoadTab.show_progress / progress_done, also on the status bar) now shows for every file action: "Reading <file>" (Open, Import Sleeplog, Sleepmeter FE), "Merging <file>", "Updating the Sleep table" → "Updating the chart and plots" (after any load/import), and "Writing <file>" (Save, Save as, exports, Sleepmeter FE export, selected rows; SaveLoadTab._write). It hides before every question box. Most steps are quick, so on small logs it only flashes; the redraw after a load is the longest step.
+
+## v2026.12.10.9 - Selection statistics fixes, totals, PDF selection (Ragnar's asks)
+- Selecting one block that is part of a merged sleep (after a short wake) now counts that sleep: analysis.summarize counts a period if it starts in the range or a selection span starts inside it (_range_spans). Before, the merged episode started before the selection and nothing showed. With Ignore short wakes off, a block shorter than the nap limit really is a nap and still shows under naps.
+- Statistics rows "Total sleep" and "Total awake" (Summary.total_sleep / total_awake / total_span, analysis._totals): time asleep (sleeps minus ignored short wakes, clipped to the range) and the rest of the logged span (first sleep start to last end, inside the range). Tooltip: days and percent of the logged span.
+- PDF stats page: columns All and Selection (with its dates) only; the "including prediction" column is gone.
+- Chart PDF dialog: "Mark the chart selection" (quiet key pdf_chart_mark_selection, default on, enabled only with a selection) draws the selection rectangles on the PDF pages.
