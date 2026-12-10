@@ -249,6 +249,57 @@ class SettingsTab(QWidget):
             grid.block("Display", self.display_block, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
+
+        # ---- PDF export ----
+        pdf_text_group = QGroupBox("")
+        pdf_text_layout = QVBoxLayout(pdf_text_group)
+        pdf_rows_group = QGroupBox("")
+        pdf_rows_layout = QVBoxLayout(pdf_rows_group)
+        self.pdf_spins: dict[str, QWidget] = {}
+        for key, title, lo, hi, step, suffix, target, tip in (
+                ("pdf_title_pt", "Page title", 4.0, 24.0, 0.5, " pt", pdf_text_layout,
+                 "Font size of the chart PDF's title at the top of each page."),
+                ("pdf_date_pt", "Dates", 2.0, 14.0, 0.5, " pt", pdf_text_layout,
+                 "Font size of the dates left of the chart rows. On rows thinner than this "
+                 "the dates shrink to fit the row, so every row keeps its date."),
+                ("pdf_rows_2days", "Rows per page at 2 days per line", 10, 400, 1, "",
+                 pdf_rows_layout,
+                 "Chart rows on a page at 2 days per line. 92 is about 3 months on A4, as the "
+                 "old Sleeplog program."),
+                ("pdf_row_thin_pct", "Thinner rows with more days per line", 0, 100, 5, " %",
+                 pdf_rows_layout,
+                 "100%: a row's height goes down in step with the day width (7 days per line "
+                 "= 3.5 times the rows of 2 days per line, as the old Sleeplog program). "
+                 "0%: the same row height at any days per line. Fewer days than 2 per line "
+                 "get taller rows the same way."),
+                ("pdf_min_row_pt", "Thinnest row", 0.5, 20.0, 0.1, " pt", pdf_rows_layout,
+                 "Rows never get thinner than this; then fewer go on a page.")):
+            if isinstance(step, float):
+                spin = SliderDoubleSpinBox()
+                spin.setDecimals(1)
+                spin.setSingleStep(step)
+            else:
+                spin = SliderSpinBox()
+                spin.setSingleStep(step)
+            spin.setRange(lo, hi)
+            spin.setSuffix(suffix)
+            spin.setValue(getattr(s, key))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            target.addLayout(line)
+            spin.valueChanged.connect(self._on_pdf_settings)
+            self.pdf_spins[key] = spin
+        pdf_rows_layout.addWidget(italic_note(
+            "Rows per page = rows at 2 days per line x (days per line / 2) ^ (Thinner rows / "
+            "100). \"Fit all rows on one page\" in the export dialog "
+            "ignores these."))
+        pdf_frame, _ = frame_with_flow(grid.block("Text", pdf_text_group, "half"),
+                                       grid.block("Chart rows", pdf_rows_group, "half"))
+        layout.addWidget(section("PDF export", pdf_frame))
         self.recording_block.changed.connect(self._on_time_zones)
         self.display_block.changed.connect(self._on_time_zones)
 
@@ -586,8 +637,35 @@ class SettingsTab(QWidget):
                           self._swatch("chart.moon", "Moon phases",
                                        "Outline and lit part of the moon markers."),
                           self.moon_combo)
-        moon_layout.addWidget(italic_note(
-            "Shown as seen from the northern hemisphere (waxing moon lit on the right)."))
+        self.moon_show_check = QCheckBox("Show moon phases on the chart")
+        self.moon_show_check.setToolTip(
+            "Moon markers at their times on the chart. The same setting as the Moon phases "
+            "box in the Chart tab's side panel (Overlays); saved at once, like it. The PDF "
+            "export asks separately.")
+        self.moon_show_check.setChecked(bool(s.chart_moon))
+        self.moon_show_check.toggled.connect(self._on_moon_show)
+        moon_layout.insertWidget(0, self.moon_show_check)
+        view_tip = ("How the markers are drawn. Northern hemisphere: a waxing moon is lit on "
+                    "the right. Southern: on the left. Near the equator: at the bottom (the "
+                    "\"boat\" crescent; the real tilt there turns through the night, so this "
+                    "is the evening view). Shared by all themes.")
+        view_line = QHBoxLayout()
+        view_title = QLabel("Seen from")
+        view_title.setToolTip(view_tip)
+        view_line.addWidget(view_title)
+        self.moon_view_radios: dict[str, QRadioButton] = {}
+        view_group = QButtonGroup(self)
+        for key, text in (("north", "Northern"), ("south", "Southern"),
+                          ("equator", "Equator")):
+            radio = QRadioButton(text)
+            radio.setToolTip(view_tip)
+            radio.setChecked(s.moon_view == key)
+            radio.toggled.connect(lambda on, k=key: on and self._on_moon_view(k))
+            view_group.addButton(radio)
+            view_line.addWidget(radio)
+            self.moon_view_radios[key] = radio
+        view_line.addStretch(1)
+        moon_layout.addLayout(view_line)
 
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
@@ -1025,56 +1103,6 @@ class SettingsTab(QWidget):
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
         layout.addWidget(section("Plots", analysis_frame))
 
-        # ---- PDF export ----
-        pdf_text_group = QGroupBox("")
-        pdf_text_layout = QVBoxLayout(pdf_text_group)
-        pdf_rows_group = QGroupBox("")
-        pdf_rows_layout = QVBoxLayout(pdf_rows_group)
-        self.pdf_spins: dict[str, QWidget] = {}
-        for key, title, lo, hi, step, suffix, target, tip in (
-                ("pdf_title_pt", "Page title", 4.0, 24.0, 0.5, " pt", pdf_text_layout,
-                 "Font size of the chart PDF's title at the top of each page."),
-                ("pdf_date_pt", "Dates", 2.0, 14.0, 0.5, " pt", pdf_text_layout,
-                 "Font size of the dates left of the chart rows. On rows thinner than this "
-                 "the dates shrink to fit the row, so every row keeps its date."),
-                ("pdf_rows_2days", "Rows per page at 2 days per line", 10, 400, 1, "",
-                 pdf_rows_layout,
-                 "Chart rows on a page at 2 days per line. 92 is about 3 months on A4, as the "
-                 "old Sleeplog program."),
-                ("pdf_row_thin_pct", "Thinner rows with more days per line", 0, 100, 5, " %",
-                 pdf_rows_layout,
-                 "100%: a row's height goes down in step with the day width (7 days per line "
-                 "= 3.5 times the rows of 2 days per line, as the old Sleeplog program). "
-                 "0%: the same row height at any days per line. Fewer days than 2 per line "
-                 "get taller rows the same way."),
-                ("pdf_min_row_pt", "Thinnest row", 0.5, 20.0, 0.1, " pt", pdf_rows_layout,
-                 "Rows never get thinner than this; then fewer go on a page.")):
-            if isinstance(step, float):
-                spin = SliderDoubleSpinBox()
-                spin.setDecimals(1)
-                spin.setSingleStep(step)
-            else:
-                spin = SliderSpinBox()
-                spin.setSingleStep(step)
-            spin.setRange(lo, hi)
-            spin.setSuffix(suffix)
-            spin.setValue(getattr(s, key))
-            spin.setToolTip(tip + " Shared by all themes.")
-            label = QLabel(title)
-            label.setToolTip(spin.toolTip())
-            line = QHBoxLayout()
-            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
-            line.addStretch(1)
-            target.addLayout(line)
-            spin.valueChanged.connect(self._on_pdf_settings)
-            self.pdf_spins[key] = spin
-        pdf_rows_layout.addWidget(italic_note(
-            "Rows per page = rows at 2 days per line x (days per line / 2) ^ (Thinner rows / "
-            "100). \"Fit all rows on one page\" in the export dialog "
-            "ignores these."))
-        pdf_frame, _ = frame_with_flow(grid.block("Text", pdf_text_group, "half"),
-                                       grid.block("Chart rows", pdf_rows_group, "half"))
-        layout.addWidget(section("PDF export", pdf_frame))
 
         # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
@@ -1363,6 +1391,22 @@ class SettingsTab(QWidget):
         for widget in getattr(self, "ma_line_widgets", ()):
             widget.setEnabled(lines)
 
+    def _on_moon_show(self, on: bool):
+        """Drives the Chart tab's Moon phases box (it saves and redraws)."""
+        check = self.window.chart_tab.moon_check
+        if check.isChecked() != on:
+            check.setChecked(on)
+
+    def sync_moon_show(self):
+        self.moon_show_check.blockSignals(True)
+        self.moon_show_check.setChecked(bool(self.window.settings.chart_moon))
+        self.moon_show_check.blockSignals(False)
+
+    def _on_moon_view(self, key: str):
+        self.window.settings.moon_view = key
+        self.window.chart_tab.refresh()
+        self._changed()
+
     def _on_moon_markers(self, *_):
         self.window.settings.moon_markers = self.moon_combo.currentData()
         self.window.chart_tab.refresh()
@@ -1578,6 +1622,11 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(getattr(s, key))
             spin.blockSignals(False)
+        self.sync_moon_show()
+        for key, radio in self.moon_view_radios.items():
+            radio.blockSignals(True)
+            radio.setChecked(s.moon_view == key)
+            radio.blockSignals(False)
         self.moon_combo.blockSignals(True)
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.blockSignals(False)

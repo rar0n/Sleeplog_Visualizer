@@ -141,7 +141,8 @@ def chart_rows_per_page(settings, days_per_line: int) -> int:
 def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
                      first: date | None = None, last: date | None = None,
-                     prediction: bool = True, stats: bool = False, progress=None) -> int:
+                     prediction: bool = True, stats: bool = False, progress=None,
+                     moon: bool | None = None) -> int:
     """Writes the chart to `path`; returns the number of pages. progress(done,
     total) is called before each page (and with total, total at the end)."""
     tab = window.chart_tab
@@ -163,6 +164,18 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                       src.dst_tint_opacity)
     canvas.font_pt = src.font_pt
     canvas.overlay = src.overlay
+    canvas.moon_view = src.moon_view
+    if moon is not None and moon != bool(src.overlay and src.overlay.moons):
+        # Moon markers on paper whether or not the chart shows them.
+        from dataclasses import replace
+        from chart_widget import ChartOverlay
+        if moon:
+            end = config.extend_until or display_log.timestamps[-1]
+            moons = tab._moon_markers(end)
+            canvas.overlay = (replace(src.overlay, moons=moons) if src.overlay is not None
+                              else ChartOverlay(moons=moons))
+        else:
+            canvas.overlay = replace(src.overlay, moons=[])
     canvas.row_stats_mode = src.row_stats_mode
     canvas.main_onsets = src.main_onsets
     canvas.marks = src.marks
@@ -498,6 +511,14 @@ class PdfExportDialog(QDialog):
             self.stats.setChecked(bool(s.pdf_chart_stats))
             grid.addWidget(self.stats, row, 0, 1, 2)
             row += 1
+            self.moon = QCheckBox("Moon phases")
+            self.moon.setToolTip(
+                "Moon phase markers on the chart pages, sized to the rows, whether or not the "
+                "chart shows them now (phases and hemisphere: Settings \u2192 Chart \u2192 "
+                "Moon phases).")
+            self.moon.setChecked(bool(s.pdf_chart_moon))
+            grid.addWidget(self.moon, row, 0, 1, 2)
+            row += 1
             self.one_page = QCheckBox("Fit all rows on one page")
             self.one_page.setChecked(bool(s.pdf_chart_one_page))
             self.one_page.toggled.connect(lambda on: self.rows_label.setEnabled(not on))
@@ -506,7 +527,7 @@ class PdfExportDialog(QDialog):
             row += 1
             layout.addWidget(italic_note(
                 "Days per line, Non-24 normalization and the overlays (trend line, prediction, "
-                "moon, marks, sleep and shift column) are as on the chart."))
+                "marks, sleep and shift column) are as on the chart."))
         else:
             self.plot_spins = {}
             for key, title, tip in (
@@ -556,12 +577,13 @@ class PdfExportDialog(QDialog):
             s.pdf_chart_one_page = self.one_page.isChecked()
             s.pdf_chart_prediction = self.prediction.isChecked()
             s.pdf_chart_stats = self.stats.isChecked()
+            s.pdf_chart_moon = self.moon.isChecked()
         else:
             s.pdf_plots_landscape = self.landscape.isChecked()
             s.pdf_plots_rows = int(self.plot_spins["pdf_plots_rows"].value())
             s.pdf_plots_cols = int(self.plot_spins["pdf_plots_cols"].value())
         s.save_quiet(("pdf_paper", "pdf_print_colors", "pdf_chart_landscape", "pdf_chart_range",
-                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_plots_landscape",
+                      "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_chart_moon", "pdf_plots_landscape",
                       "pdf_plots_rows", "pdf_plots_cols"))
 
     def default_name(self) -> str:
@@ -589,7 +611,8 @@ class PdfExportDialog(QDialog):
                     self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
                     s.pdf_chart_range, 0, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
-                    s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress)
+                    s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress,
+                    moon=bool(s.pdf_chart_moon))
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
                                          s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols,

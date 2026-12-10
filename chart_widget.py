@@ -382,11 +382,18 @@ class ChartOverlay:
     backtest_onsets: list[datetime] = field(default_factory=list)  # the back-test line
 
 
-def moon_marker_path(elongation_deg: float) -> MplPath:
+# How the Moon is drawn (Settings -> Chart -> Moon phases -> Seen from).
+MOON_VIEWS = {"north": "Northern hemisphere", "south": "Southern hemisphere",
+              "equator": "Near the equator"}
+
+
+def moon_marker_path(elongation_deg: float, view: str = "north") -> MplPath:
     """The lit part of the Moon at this elongation as a marker path in a unit
-    circle, as seen from the northern hemisphere (waxing: lit on the right).
-    Its outline always reaches y = +-1, so markers of every phase get the
-    same scale."""
+    circle. "north": as seen from the northern hemisphere (waxing: lit on
+    the right); "south": mirrored (waxing: lit on the left); "equator":
+    turned a quarter (waxing: lit at the bottom, the "boat" crescent of the
+    tropics; the real tilt there changes through the night). Its outline
+    always reaches +-1, so markers of every phase get the same scale."""
     e = math.radians(elongation_deg % 360.0)
     k = math.cos(e)  # terminator: x = k * sqrt(1 - y^2) (1 = new, 0 = quarter, -1 = full)
     side = 1.0 if elongation_deg % 360.0 <= 180.0 else -1.0
@@ -396,6 +403,10 @@ def moon_marker_path(elongation_deg: float) -> MplPath:
     for i in range(n + 1):  # terminator, bottom to top
         y = -1.0 + 2.0 * i / n
         pts.append((side * k * math.sqrt(max(0.0, 1.0 - y * y)), y))
+    if view == "south":
+        pts = [(-x, y) for x, y in pts]
+    elif view == "equator":
+        pts = [(y, -x) for x, y in pts]  # right -> bottom, left -> top
     codes = [MplPath.MOVETO] + [MplPath.LINETO] * (len(pts) - 1)
     return MplPath(pts + [pts[0]], codes + [MplPath.CLOSEPOLY])
 
@@ -463,6 +474,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.row_gap_px = 1.5
         self.sunday_color: str | None = None
         self.label_fit_rows = False
+        self.moon_view = "north"  # MOON_VIEWS key
         self.label_max_pt: float | None = None  # paper: date label size (pt), at most
         self.title_pt: float | None = None      # paper: title size (pt)
         self.left_margin_px: float | None = None
@@ -858,7 +870,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
             return
         if ov.moons:
             span = timedelta(hours=total_hours)
-            size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)  # points across
+            if self.label_fit_rows:  # paper: inside the row, however thin
+                size = row_height_px * 0.85 / self._pt_px()
+            else:
+                size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)  # points across
+            edge = min(0.8, size * 0.1)
             by_kind: dict[str, tuple[list[float], list[float]]] = {}
             for y, (rs, _segs) in enumerate(rows):
                 for when, kind in ov.moons:
@@ -872,9 +888,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 # (plot() with markers: much cheaper than scatter() per redraw)
                 self.ax.plot(xs, ys, linestyle="none", marker="o", markersize=size,
                              markerfacecolor=c["background"], markeredgecolor=c["moon"],
-                             markeredgewidth=0.8, zorder=6)
+                             markeredgewidth=edge, zorder=6)
                 if deg % 360.0 != 0.0:
-                    self.ax.plot(xs, ys, linestyle="none", marker=moon_marker_path(deg),
+                    self.ax.plot(xs, ys, linestyle="none", marker=moon_marker_path(deg, self.moon_view),
                                  markersize=size, markerfacecolor=c["moon"],
                                  markeredgecolor="none", markeredgewidth=0, zorder=6)
         if ov.predictions and ov.prediction_opacity > 0:

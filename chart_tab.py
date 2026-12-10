@@ -222,8 +222,9 @@ class ChartTab(QWidget):
         self.moon_check.setToolTip(
             "Moon markers at their times on the chart: new moon (\u25cb), full moon (\u25cf), "
             "and the quarters or all eight phases as set in Settings \u2192 Chart \u2192 Moon "
-            "phases. Drawn as seen from the northern hemisphere; computed, accurate to about "
-            "an hour. Color: Moon phases in the chart's color table.")
+            "phases, seen from the hemisphere set there. The same setting as Settings \u2192 "
+            "Chart \u2192 Moon phases \u2192 Show. Computed, accurate to about an hour. Color: "
+            "Moon phases in the chart's color table.")
         self.moon_check.setChecked(bool(s.chart_moon))
         self.moon_check.toggled.connect(self._on_trend_toggles)
         row = QHBoxLayout()
@@ -260,6 +261,9 @@ class ChartTab(QWidget):
         s.chart_prediction = self.predict_check.isChecked()
         s.chart_moon = self.moon_check.isChecked()
         s.chart_backtest_line = self.backtest_check.isChecked()
+        st = getattr(self.window, "settings_tab", None)
+        if st is not None:
+            st.sync_moon_show()
         s.save_quiet(("chart_trend_line", "chart_prediction", "chart_moon",
                       "chart_backtest_line"))
         top = self.top_row_start()
@@ -921,6 +925,7 @@ class ChartTab(QWidget):
         mode = str(self.window.settings.chart_row_stats)
         self.canvas.row_stats_mode = mode
         self.canvas.marks = getattr(self.window.log, "marks", None) or {}
+        self.canvas.moon_view = str(self.window.settings.moon_view)
         if mode != "off":
             a = self.window.analysis()
             if getattr(self, "_onsets_of", None) is not a:

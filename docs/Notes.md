@@ -537,3 +537,8 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## v2026.12.10.4 - DST labels fit the row on paper (Ragnar)
 - Chart PDF: the "+1h" / "−1h" DST labels are 0.9 x the row-fitted date size (at most the screen size), so they stay inside thin rows.
+
+## v2026.12.10.5 - Moon phases in the PDF and Settings (Ragnar's asks)
+- Settings: PDF export section moved right below Time Zones.
+- Chart PDF: moon markers sized to fit the row (0.85 x row height, thinner outline), like the dates; dialog checkbox "Moon phases" (quiet key pdf_chart_moon, default on), drawn whether or not the chart shows them.
+- Settings → Chart → Moon phases: "Show moon phases on the chart" (= chart_moon, two-way with the side panel's Moon phases box) and "Seen from" Northern / Southern / Equator (moon_view). Southern = mirrored; Equator = turned a quarter (waxing lit at the bottom, waning at the top): the tropical "boat" crescent as seen in the evening; the real tilt there turns through the night, so it's a convention.
