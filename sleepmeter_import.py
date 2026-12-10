@@ -24,6 +24,13 @@ Parsing is carried over from the standalone sleeplogconverter.py:
 Each Sleepmeter record becomes one sleep cycle in the log (its pairs
 grouped together, with a blank-line group break after it). Non-empty notes
 go into the Notes column of the cycle's first pair.
+
+Ratings (include_ratings): the quality field (0..10) is the sleep quality,
+the dreams field ("NONE", or TYPE:MOOD[:THEME...] per dream joined by "|",
+e.g. "GOOD:0:TEST"; the mood -5..+5 is the dream quality) is kept as it is.
+Both go on the cycle's first pair (SleepLog.sleep_quality / .dreams).
+Sleepmeter writes quality 5 when it was never set, so with
+skip_default_quality a 5 counts as not rated.
 """
 
 from __future__ import annotations
@@ -33,7 +40,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from data_model import SleepLog
+from data_model import SLEEP_QUALITY_RANGE, SleepLog, parse_dreams
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 SLEEPMETER_FMT = "%Y-%m-%d %H:%M"
@@ -187,12 +194,23 @@ def check_order(rows: list[dict[str, str]]) -> list[str]:
     return warnings
 
 
+def parse_quality(raw: str) -> int | None:
+    """The quality field as 0..10, or None if it isn't one."""
+    try:
+        value = int(str(raw).strip())
+    except ValueError:
+        return None
+    lo, hi = SLEEP_QUALITY_RANGE
+    return value if lo <= value <= hi else None
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
 def import_sleepmeter(path: str | Path, use_bedtime: bool = False,
-                      include_notes: bool = True) -> SleepmeterResult:
+                      include_notes: bool = True, include_ratings: bool = True,
+                      skip_default_quality: bool = True) -> SleepmeterResult:
     path = Path(path)
     try:
         raw = path.read_text(encoding="utf-8-sig")
@@ -234,6 +252,13 @@ def import_sleepmeter(path: str | Path, use_bedtime: bool = False,
         notes = (row.get("notes") or "").replace('""', '"').strip()
         if include_notes and notes:
             log.notes[first_pair] = notes
+        if include_ratings:
+            quality = parse_quality(row.get("quality", ""))
+            if quality is not None and not (skip_default_quality and quality == EXPORT_QUALITY_DEFAULT):
+                log.sleep_quality[first_pair] = quality
+            dreams = (row.get("dreams") or "").strip()
+            if parse_dreams(dreams):
+                log.dreams[first_pair] = dreams
         result.cycle_count += 1
 
     # No trailing blank line after the very last cycle
@@ -326,8 +351,8 @@ def suggest_timezone(samples: list[tuple[datetime, timedelta]],
 # don't have as Sleepmeter writes them by default, notes quoted.
 EXPORT_HEADER = "wake,sleep,bedtime,holes,type,dreams,aid,hindrances,tags,quality,notes"
 EXPORT_TYPE = "NIGHT_SLEEP"
-EXPORT_NONE = "NONE"     # dreams, aid, hindrances, tags
-EXPORT_QUALITY = "5"
+EXPORT_NONE = "NONE"     # no dreams; aid, hindrances, tags
+EXPORT_QUALITY_DEFAULT = 5  # what Sleepmeter writes when the quality was never set
 
 
 def _sm_time(dt: datetime, tz: TimezoneSettings) -> str:
@@ -368,7 +393,8 @@ def export_sleepmeter(log: SleepLog, path: str | Path, recording_tz: TimezoneSet
     """Writes `log` as a Sleepmeter FE .csv (newest first, times with their
     UTC offset in the Records zone, bedtime = sleep time, the wakes inside
     a record as holes in minutes after sleep time, notes joined). Returns
-    the number of records."""
+    the number of records. The ratings go along: the sleep quality (5,
+    Sleepmeter's default, when not rated) and the dreams."""
     ts = log.timestamps
     lines = [EXPORT_HEADER]
     records = sleepmeter_records(log, hole_max_minutes, nap_max_minutes)
@@ -380,8 +406,12 @@ def export_sleepmeter(log: SleepLog, path: str | Path, recording_tz: TimezoneSet
             holes.append(f"{start}-{end}")
         notes = "\n".join(log.notes[p] for p in pairs if log.notes.get(p)) if include_notes else ""
         times = [f'"{_sm_time(t, recording_tz)}"' for t in (wake, sleep, sleep)]
-        fields = times + ["|".join(holes), EXPORT_TYPE] + [EXPORT_NONE] * 4 + [
-            EXPORT_QUALITY, '"' + notes.replace('"', '""') + '"']
+        # Ratings: the first rated pair's quality; every pair's dreams.
+        quality = next((log.sleep_quality[p] for p in pairs if p in log.sleep_quality),
+                       EXPORT_QUALITY_DEFAULT)
+        dreams = "|".join(log.dreams[p] for p in pairs if parse_dreams(log.dreams.get(p, "")))
+        fields = times + ["|".join(holes), EXPORT_TYPE, dreams or EXPORT_NONE] + [
+            EXPORT_NONE] * 3 + [str(quality), '"' + notes.replace('"', '""') + '"']
         lines.append(",".join(fields))
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(records)

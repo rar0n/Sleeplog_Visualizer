@@ -1,6 +1,6 @@
 """
 SaveLoadTab, in four groups: Sleep log file (Open / Save / Save as, for
-Sleeplog files: .json with notes and marks, or the original plain-text
+Sleeplog files: .json with notes, marks and ratings, or the original plain-text
 Sleeplog format, .txt), Import into the current log (Sleeplog file,
 Sleepmeter FE .csv), Export (selected Sleep table rows, Chart / Plots as
 PDF, pdf_export.py), and a Messages box logging what each action did. The
@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-    QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QVBoxLayout, QWidget,
+    QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget,
 )
 
 from data_model import SleepLog, SleepLogError, MERGE_OVERWRITE, MERGE_SKIP
@@ -42,9 +42,9 @@ TXT_FILE_FILTER = ("Sleeplog plain text (*.txt);;Sleeplog Visualizer (*.json);;"
                    "All sleep logs (*.json *.txt);;All files (*)")
 # Save dialog: file type -> extension added when the name has none of ours.
 SAVE_FILTERS = {
-    "Sleeplog Visualizer, keeps notes and marks (*.json)": ".json",
-    "Sleeplog plain text, no notes or marks (*.txt)": ".txt",
-    "Sleepmeter FE export, keeps notes (*.csv)": ".csv",
+    "Sleeplog Visualizer, keeps notes, marks and ratings (*.json)": ".json",
+    "Sleeplog plain text, no notes, marks or ratings (*.txt)": ".txt",
+    "Sleepmeter FE export, keeps notes and ratings (*.csv)": ".csv",
     "All files (*)": ".json",
 }
 LOG_EXTENSIONS = (".json", ".txt", ".csv")
@@ -87,7 +87,7 @@ class SaveLoadTab(QWidget):
         load_btn.setToolTip("Open a log (.json or .txt). If data is already loaded, you can replace it "
                             "or merge into it.")
         save_btn.setToolTip("Save the log to its current file (asks for a name when it has none).")
-        save_as_btn.setToolTip("Save the log to a new file. JSON keeps notes and marks; .txt is the "
+        save_as_btn.setToolTip("Save the log to a new file. JSON keeps notes, marks and ratings; .txt is the "
                                "plain Sleeplog format, without them. The extension is added if you "
                                "leave it out.")
         load_btn.clicked.connect(self.on_load)
@@ -98,7 +98,7 @@ class SaveLoadTab(QWidget):
         btn_row.addStretch()
         fg.addLayout(btn_row)
         fg.addWidget(italic_note(
-            "Saves as Sleeplog Visualizer .json (keeps notes and marks). Open and Save as also "
+            "Saves as Sleeplog Visualizer .json (keeps notes, marks and ratings). Open and Save as also "
             "take Sleeplog .txt and Sleepmeter FE .csv."))
 
         # --- Import (merge into the current log) ---
@@ -139,6 +139,24 @@ class SaveLoadTab(QWidget):
             "Multi-line notes keep their line breaks.")
         self.sm_notes_check.setChecked(window.settings.sm_include_notes)
         grid.addWidget(self.sm_notes_check, 1, 0, 1, 3)
+        self.sm_ratings_check = QCheckBox("Ratings (Sleep quality and Dream quality columns)")
+        self.sm_ratings_check.setToolTip(
+            "Copy each record's sleep quality (0-10) and dreams (type, mood -5 to +5, themes; the "
+            "mood is the Dream quality) to the first sleep/wake pair of that sleep.")
+        self.sm_ratings_check.setChecked(bool(window.settings.sm_include_ratings))
+        grid.addWidget(self.sm_ratings_check, 2, 0, 1, 3)
+        self.sm_skip5_check = QCheckBox("Sleep quality 5 = not rated")
+        self.sm_skip5_check.setToolTip(
+            "Sleepmeter FE writes quality 5 for every sleep you didn't rate, so on: a 5 is left "
+            "out (blank). Off: every 5 is imported as a rating. Export writes 5 for a blank.")
+        self.sm_skip5_check.setChecked(bool(window.settings.sm_skip_default_quality))
+        skip_line = QHBoxLayout()
+        skip_line.addSpacing(20)  # depends on Ratings
+        skip_line.addWidget(self.sm_skip5_check)
+        skip_line.addStretch(1)
+        grid.addLayout(skip_line, 3, 0, 1, 3)
+        self.sm_skip5_check.setEnabled(self.sm_ratings_check.isChecked())
+        self.sm_ratings_check.toggled.connect(self.sm_skip5_check.setEnabled)
         sg.addLayout(boxed)
         sm_btn_row = QHBoxLayout()
         sm_btn = QPushButton("Import Sleepmeter FE (.csv)...")
@@ -150,6 +168,8 @@ class SaveLoadTab(QWidget):
         # Remembered at once (working state, see settings_manager).
         self.sm_bedtime_radio.toggled.connect(self._remember_sm_options)
         self.sm_notes_check.toggled.connect(self._remember_sm_options)
+        self.sm_ratings_check.toggled.connect(self._remember_sm_options)
+        self.sm_skip5_check.toggled.connect(self._remember_sm_options)
 
         ig.addWidget(subgroup_block("Sleepmeter FE (Android)", sm_group, space_above=True))
 
@@ -158,8 +178,8 @@ class SaveLoadTab(QWidget):
         eg = QVBoxLayout(export_group)
         export_row = QHBoxLayout()
         txt_btn = QPushButton("Export Sleeplog (.txt)...")
-        txt_btn.setToolTip("Write the whole log as a Sleeplog plain-text file (no notes or "
-                           "marks). The open log keeps its own file.")
+        txt_btn.setToolTip("Write the whole log as a Sleeplog plain-text file (no notes, "
+                           "marks or ratings). The open log keeps its own file.")
         txt_btn.clicked.connect(lambda: self.export_copy(".txt"))
         rows_btn = QPushButton("Selected Sleep table rows...")
         rows_btn.setToolTip("Save the rows selected in the Sleep table as a new .json or .txt "
@@ -201,15 +221,53 @@ class SaveLoadTab(QWidget):
         mg.addWidget(self.messages)
         layout.addWidget(group_block("Messages", msg_group), stretch=1)
 
+        # PDF export progress, at the bottom; shown only while exporting.
+        progress_row = QHBoxLayout()
+        self.progress_label = QLabel("")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(True)
+        progress_row.addWidget(self.progress_label)
+        progress_row.addWidget(self.progress_bar, 1)
+        self.progress_widget = QWidget()
+        self.progress_widget.setLayout(progress_row)
+        progress_row.setContentsMargins(0, 4, 0, 0)
+        self.progress_widget.hide()
+        layout.addWidget(self.progress_widget)
+
         self.update_current_file()
 
     def _remember_sm_options(self, *_):
         s = self.window.settings
         s.sm_use_bedtime = self.sm_bedtime_radio.isChecked()
         s.sm_include_notes = self.sm_notes_check.isChecked()
-        s.save_quiet(("sm_use_bedtime", "sm_include_notes"))
+        s.sm_include_ratings = self.sm_ratings_check.isChecked()
+        s.sm_skip_default_quality = self.sm_skip5_check.isChecked()
+        s.save_quiet(("sm_use_bedtime", "sm_include_notes", "sm_include_ratings",
+                      "sm_skip_default_quality"))
 
     # ---------- helpers ----------
+
+    def pdf_progress(self, done: int, total: int):
+        """PDF export progress (pdf_export calls it before each page): the
+        bar at the bottom of this page, and the status bar for an export
+        started from the chart's menu on another tab. The export runs on
+        this thread, so both are repainted at once rather than through
+        the event loop."""
+        text = f"Exporting PDF: page {min(done + 1, total)} of {total}"
+        self.progress_label.setText(text)
+        self.progress_bar.setRange(0, max(total, 1))
+        self.progress_bar.setValue(done)
+        if not self.progress_widget.isVisible():
+            self.progress_widget.show()
+            self.layout().activate()
+        self.progress_widget.repaint()
+        bar = self.window.statusBar()
+        bar.showMessage(text)
+        bar.repaint()
+
+    def pdf_progress_done(self):
+        self.progress_widget.hide()
+        self.window.statusBar().clearMessage()
 
     def log_message(self, text: str):
         stamp = datetime.now().strftime("%H:%M:%S")
@@ -423,8 +481,10 @@ class SaveLoadTab(QWidget):
                 "without them?", QMessageBox.Save | QMessageBox.Cancel)
             if resp != QMessageBox.Save:
                 return False
-        if path.lower().endswith(".txt") and (log.notes or log.marks):
-            what = " and ".join(w for w, has in (("notes", log.notes), ("marks", log.marks)) if has)
+        if path.lower().endswith(".txt") and log.pair_data():
+            parts = [w for w, has in (("notes", log.notes), ("marks", log.marks),
+                                      ("ratings", log.sleep_quality or log.dreams)) if has]
+            what = ", ".join(parts[:-1]) + " and " + parts[-1] if len(parts) > 1 else parts[0]
             resp = QMessageBox.question(
                 self, f"{what.capitalize()} will be lost",
                 f"The plaintext format can't store {what}. Save as .json instead to keep them, "
@@ -549,7 +609,7 @@ class SaveLoadTab(QWidget):
         btn.setToolTip(
             "Write the whole log as a Sleepmeter FE .csv: one record per sleep (with the "
             "short wakes as holes when they are ignored), times with their UTC offset in the "
-            "Records zone, bedtime = sleep time, notes kept. Newest first, as Sleepmeter "
+            "Records zone, bedtime = sleep time, notes and ratings kept. Newest first, as Sleepmeter "
             "writes it.")
         btn.clicked.connect(lambda: self.export_copy(".csv"))
         row.addWidget(btn)
@@ -620,8 +680,7 @@ class SaveLoadTab(QWidget):
         if path.lower().endswith(".csv"):
             self._write_sleepmeter(log, path)
             return
-        copy = SleepLog(timestamps=list(log.timestamps), group_breaks=set(log.group_breaks),
-                        notes=dict(log.notes), marks=dict(log.marks))
+        copy = log.subset(range(len(log.timestamps) // 2 + 1))
         try:
             copy.save(path)
         except OSError as e:
@@ -680,14 +739,20 @@ class SaveLoadTab(QWidget):
         """Read a Sleepmeter FE .csv, report it in Messages; the result or None."""
         s = self.window.settings
         try:
-            res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes)
+            res = import_sleepmeter(path, use_bedtime=s.sm_use_bedtime, include_notes=s.sm_include_notes,
+                                    include_ratings=bool(s.sm_include_ratings),
+                                    skip_default_quality=bool(s.sm_skip_default_quality))
         except (SleepmeterImportError, OSError) as e:
             QMessageBox.critical(self, "Sleepmeter FE", str(e))
             self.log_message(f"Sleepmeter FE read failed: {e}")
             return None
         name = Path(path).name
+        rated = ""
+        if s.sm_include_ratings:
+            rated = (f", {len(res.log.sleep_quality)} with a sleep quality, "
+                     f"{len(res.log.dreams)} with dreams")
         self.log_message(f"Read {res.cycle_count} of {res.record_count} sleep record(s) from {name}"
-                         f" (start = {'bedtime' if s.sm_use_bedtime else 'sleep time'}).")
+                         f" (start = {'bedtime' if s.sm_use_bedtime else 'sleep time'}{rated}).")
         for w in res.warnings:
             self.log_message(f"  Warning: {w}")
         if not res.cycle_count:

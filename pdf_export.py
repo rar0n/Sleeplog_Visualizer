@@ -41,6 +41,10 @@ if TYPE_CHECKING:
 PAPER_INCHES = {"A4": (8.27, 11.69), "Letter": (8.5, 11.0)}
 PT = 72.0  # the figures are laid out at 72 dpi: one pixel = one point
 PLOTS_PER_PAGE_MAX = 3  # rows and columns of plots on a page
+# A chart row on paper is at most a day's width / this tall: with many days
+# per line the days get narrow, and rows as tall as at 1-2 days per line
+# look like a stack of blocks, so more (thinner) rows go on each page.
+ROW_ASPECT_MIN = 7.0
 CHART_RANGES = {"all": "Whole log", "selection": "Chart selection", "visible": "Rows on screen",
                 "dates": "From / to dates"}
 
@@ -74,6 +78,9 @@ class _PaperCanvas(ActogramCanvas):
 
     def draw(self):
         pass
+
+    def _pt_px(self) -> float:
+        return 1.0  # laid out in points
 
     def copy_from_bbox(self, bbox):
         return None
@@ -128,8 +135,9 @@ def _row_span(window: "MainWindow", rows, how: str, first: date | None,
 def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, how: str, rows_per_page: int, one_page: bool,
                      first: date | None = None, last: date | None = None,
-                     prediction: bool = True, stats: bool = False) -> int:
-    """Writes the chart to `path`; returns the number of pages."""
+                     prediction: bool = True, stats: bool = False, progress=None) -> int:
+    """Writes the chart to `path`; returns the number of pages. progress(done,
+    total) is called before each page (and with total, total at the end)."""
     tab = window.chart_tab
     tab.refresh()  # the overlay and row stats as the chart has them now
     src = tab.canvas
@@ -150,14 +158,22 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     canvas.row_stats_mode = src.row_stats_mode
     canvas.main_onsets = src.main_onsets
     canvas.marks = src.marks
-    _, _, top, bottom = chart_margins_px(canvas.font_pt, canvas.row_stats_mode != "off")
+    left, right, top, bottom = chart_margins_px(canvas.font_pt, canvas.row_stats_mode != "off")
     footer_pt = 18.0
     page_h = h_in * PT
-    row_pt = max(2.0, (page_h - top - bottom - footer_pt) / per_page)
+    avail = page_h - top - bottom - footer_pt
+    row_pt = max(2.0, avail / per_page)
+    if not one_page:
+        cap = (w_in * PT - left - right) / max(config.days_per_line, 1) / ROW_ASPECT_MIN
+        if row_pt > cap:
+            per_page = max(per_page, int(avail // max(cap, 2.0)))
+            row_pt = max(2.0, avail / per_page)
     name = Path(window.log.source_path).name if window.log.source_path else "unsaved log"
     pages = (count + per_page - 1) // per_page + (1 if stats else 0)
     with PdfPages(path) as pdf:
         for page in range(pages - (1 if stats else 0)):
+            if progress:
+                progress(page, pages)
             off = r0 + page * per_page
             n = min(per_page, r1 - off)
             canvas.render(display_log, window.display_tz, config, row_offset=off, row_count=n,
@@ -177,6 +193,8 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                             color=theme["chart"]["text"])
             pdf.savefig(canvas.fig, facecolor=canvas.fig.get_facecolor())
         if stats:
+            if progress:
+                progress(pages - 1, pages)
             span = (rows[r0][0], rows[r1 - 1][0] + (rows[1][0] - rows[0][0] if len(rows) > 1
                                                     else timedelta(days=1)) * config.days_per_line)
             fig = stats_page(window, theme, w_in, h_in, span, name)
@@ -186,6 +204,8 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                      ha="center", va="bottom", fontsize=6.5, color=theme["chart"]["text"])
             pdf.savefig(fig, facecolor=fig.get_facecolor())
     canvas.deleteLater()
+    if progress:
+        progress(pages, pages)
     return pages
 
 
@@ -304,8 +324,9 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
 
 
 def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
-                     print_colors: bool, rows: int = 2, cols: int = 2) -> int:
-    """Writes the Plots tab to `path`; returns the number of pages."""
+                     print_colors: bool, rows: int = 2, cols: int = 2, progress=None) -> int:
+    """Writes the Plots tab to `path`; returns the number of pages.
+    progress(done, total) as for export_chart_pdf."""
     import analysis_tab as T
     tab = window.analysis_tab
     tab._draw()  # the cells' layers and views as they are now
@@ -340,8 +361,11 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
 
     per_page = rows * cols
     pages = 0
+    total = max(1, (len(cells) + per_page - 1) // per_page)
     with PdfPages(path) as pdf:
         for first in range(0, len(cells), per_page):
+            if progress:
+                progress(pages, total)
             fig = Figure(figsize=(w_in, h_in), dpi=PT)
             axes = fig.subplots(rows, cols, squeeze=False).ravel()
             for ax, cell in zip(axes, cells[first:first + per_page]):
@@ -351,6 +375,8 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             _layout(fig)
             pdf.savefig(fig, facecolor=fig.get_facecolor())
             pages += 1
+    if progress:
+        progress(total, total)
     return pages
 
 
@@ -434,7 +460,9 @@ class PdfExportDialog(QDialog):
             self.rows_spin.setRange(5, 150)
             self.rows_spin.setValue(int(s.pdf_chart_rows))
             self.rows_spin.setToolTip("Chart rows on each page; more rows = thinner rows. About 45 "
-                                      "suits portrait A4 at the default label size.")
+                                      "suits portrait A4 at the default label size. With many "
+                                      "days per line more rows go on a page, so a row is at "
+                                      "most 1/7 of a day's width tall (no tall blocks).")
             title = QLabel("Rows per page")
             title.setToolTip(self.rows_spin.toolTip())
             grid.addWidget(spin_slider_inline(title, self.rows_spin,
@@ -538,6 +566,8 @@ class PdfExportDialog(QDialog):
         if Path(path).suffix.lower() != ".pdf":
             path += ".pdf"
         s = self.window.settings
+        self.hide()  # the Save / Load page's progress bar shows under it
+        progress = self.save_tab.pdf_progress
         try:
             if self.what == "chart":
                 f, t = self.date_from.date(), self.date_to.date()
@@ -545,13 +575,17 @@ class PdfExportDialog(QDialog):
                     self.window, path, s.pdf_paper, s.pdf_chart_landscape, s.pdf_print_colors,
                     s.pdf_chart_range, s.pdf_chart_rows, s.pdf_chart_one_page,
                     date(f.year(), f.month(), f.day()), date(t.year(), t.month(), t.day()),
-                    s.pdf_chart_prediction, s.pdf_chart_stats)
+                    s.pdf_chart_prediction, s.pdf_chart_stats, progress=progress)
             else:
                 pages = export_plots_pdf(self.window, path, s.pdf_paper, s.pdf_plots_landscape,
-                                         s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols)
+                                         s.pdf_print_colors, s.pdf_plots_rows, s.pdf_plots_cols,
+                                         progress=progress)
         except (OSError, ValueError) as e:
+            self.save_tab.pdf_progress_done()
+            self.show()
             QMessageBox.critical(self, "Export error", str(e))
             return
+        self.save_tab.pdf_progress_done()
         text = f"Exported the {self.what} to {path} ({pages} page{'s' if pages != 1 else ''})"
         self.save_tab.log_message(text)
         self.window.statusBar().showMessage(text, 10000)

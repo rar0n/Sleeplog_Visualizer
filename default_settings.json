@@ -77,6 +77,8 @@
   "window_maximized": false,
   "sm_use_bedtime": false,
   "sm_include_notes": true,
+  "sm_include_ratings": true,
+  "sm_skip_default_quality": true,
   "crosshair_local_time": false,
   "ignore_naps": true,
   "nap_max_minutes": 120,

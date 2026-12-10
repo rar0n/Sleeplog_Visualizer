@@ -134,6 +134,7 @@ BUILTIN_LOOK = {
 }
 
 QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime", "sm_include_notes",
+              "sm_include_ratings", "sm_skip_default_quality",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
               "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
@@ -166,6 +167,8 @@ class AppSettings:
     # Sleepmeter FE import (working state)
     sm_use_bedtime: bool = False   # cycle start = bedtime instead of sleep time
     sm_include_notes: bool = True  # copy Sleepmeter notes into the Notes column
+    sm_include_ratings: bool = True  # sleep quality and dreams into their columns
+    sm_skip_default_quality: bool = True  # quality 5 (Sleepmeter's default) = not rated
 
     # Analysis (global): sleeps shorter than nap_max_minutes count as naps
     # and are left out of the main-sleep stats when ignore_naps is on.

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
+from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget,
@@ -23,8 +23,14 @@ from PySide6.QtWidgets import (
 from analysis import normalize_selection
 from marker_scrollbar import MarkerScrollBar
 from data_model import MARKS
-from table_model import (SleepTableModel, NotesDelegate, DateDelegate, MarkDelegate, NOTES_COL,
-                         DATE_COLS, COL_MARK)
+from table_model import (SleepTableModel, NotesDelegate, DateDelegate, MarkDelegate,
+                         RatingDelegate, NOTES_COL, DATE_COLS, TIME_COLS, RATING_COLS, COL_MARK,
+                         COL_DURATION)
+
+# Narrow columns, fitted to their widest possible content (fit_columns):
+# column -> a sample of it, digits as "0".
+FIT_SAMPLES = {**{c: "0000.00.00" for c in DATE_COLS}, **{c: "00:00" for c in TIME_COLS},
+               COL_DURATION: "00:00", **{c: "-0.0" for c in RATING_COLS}}
 
 if TYPE_CHECKING:
     from main_window import MainWindow
@@ -66,6 +72,10 @@ class DataTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(COL_MARK, QHeaderView.ResizeToContents)
         for col in DATE_COLS:
             self.table.setItemDelegateForColumn(col, DateDelegate(self.table))
+        for col in RATING_COLS:
+            self.table.setItemDelegateForColumn(col, RatingDelegate(self.table))
+        self.fit_columns()
+        self.table.installEventFilter(self)
         self.table.setWordWrap(True)
         self.model.dataChanged.connect(self._on_data_changed)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -76,6 +86,29 @@ class DataTab(QWidget):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.table)
+
+    def fit_columns(self):
+        """Dates, times, Duration and the ratings: as wide as their widest
+        possible content in the table's font plus two spaces (or the
+        header's longest line, if wider), fixed; Notes takes the rest.
+        Measured from a sample with the font's widest digit, not the rows,
+        so it costs nothing on a long log and doesn't jump while editing."""
+        fm = self.table.fontMetrics()
+        hfm = self.table.horizontalHeader().fontMetrics()
+        digit = max(fm.horizontalAdvance(str(d)) for d in range(10))
+        pad = 2 * fm.horizontalAdvance(" ") + 8  # two spaces + the cell's own margins
+        header = self.table.horizontalHeader()
+        for col, sample in FIT_SAMPLES.items():
+            text = sum(digit if ch == "0" else fm.horizontalAdvance(ch) for ch in sample)
+            title = str(self.model.headerData(col, Qt.Horizontal) or "")
+            head = max(hfm.horizontalAdvance(line) for line in title.split("\n")) + 16
+            header.setSectionResizeMode(col, QHeaderView.Fixed)
+            header.resizeSection(col, max(text + pad, head))
+
+    def eventFilter(self, obj, event):
+        if obj is self.table and event.type() == QEvent.FontChange:
+            self.fit_columns()
+        return super().eventFilter(obj, event)
 
     # ---------- selection, shared with the chart ----------
 
@@ -218,7 +251,7 @@ class DataTab(QWidget):
         box.setIcon(QMessageBox.Warning)
         box.setWindowTitle("Clear all")
         box.setText(f"Delete all {n} row{'s' if n != 1 else ''} of the sleep log?")
-        box.setInformativeText("Notes, marks and cycle breaks go too. The log file itself is only "
+        box.setInformativeText("Notes, marks, ratings and cycle breaks go too. The log file itself is only "
                                "changed if you save afterwards.")
         box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
         box.setDefaultButton(QMessageBox.Cancel)

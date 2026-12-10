@@ -55,7 +55,7 @@ class _Worker:
 _BT_POOL = _Worker()
 from chart_widget import (
     ActogramCanvas, ChartConfig, ChartOverlay, build_rows, tau_first_row_start, to_display_log,
-    effective_row_height_px, compute_visible_rows,
+    effective_row_height_px, compute_visible_rows, MAX_DAYS_PER_LINE,
 )
 from marker_scrollbar import MarkerScrollBar
 from settings_page import group_block
@@ -84,7 +84,7 @@ class ChartTab(QWidget):
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Days per line:"))
         self.days_spin = QSpinBox()
-        self.days_spin.setRange(1, 12)
+        self.days_spin.setRange(1, MAX_DAYS_PER_LINE)
         self.days_spin.setValue(window.settings.days_per_line)
         self.days_spin.valueChanged.connect(self.on_days_changed)
         controls.addWidget(self.days_spin)
@@ -538,7 +538,7 @@ class ChartTab(QWidget):
             # scroll "down" (toward you) = zoom out (more days/line).
             # Flip the sign below if this feels backwards on your mouse/trackpad.
             delta = -1 if steps > 0 else 1
-            new_value = max(1, min(12, self.window.settings.days_per_line + delta))
+            new_value = max(1, min(MAX_DAYS_PER_LINE, self.window.settings.days_per_line + delta))
             if new_value != self.window.settings.days_per_line:
                 self.days_spin.setValue(new_value)  # triggers on_days_changed -> refresh
         else:

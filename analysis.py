@@ -64,6 +64,11 @@ class Period:
     # out of fits, else "".
     mark: str = ""
     fit_mark: str = ""
+    # Ratings (SleepLog.sleep_quality / .dreams) of a sleep: the first rated
+    # pair's sleep quality (0..10), the mean mood of all its pairs' dreams
+    # (-5..+5). None = not rated / no dreams.
+    sleep_quality: float | None = None
+    dream_quality: float | None = None
 
     @property
     def skip_onset(self) -> bool:
@@ -117,6 +122,18 @@ def episode_mark(marks: dict, first: int, last: int) -> str:
     delayed = head in ("delayed", "both")
     alarm = tail in ("alarm", "both")
     return "both" if delayed and alarm else "delayed" if delayed else "alarm" if alarm else ""
+
+
+def episode_ratings(qualities: dict, dreams: dict, first: int, last: int
+                    ) -> tuple[float | None, float | None]:
+    """(sleep quality, dream quality) of a sleep made of pairs first..last:
+    the first rated pair's quality; the mean mood of every dream in it."""
+    from data_model import parse_dreams
+    sq = next((float(qualities[p]) for p in range(first, last + 1) if p in qualities), None)
+    if not dreams:
+        return sq, None
+    moods = [d[1] for p in range(first, last + 1) for d in parse_dreams(dreams.get(p, ""))]
+    return sq, (sum(moods) / len(moods) if moods else None)
 
 
 def without_marked(a: "LogAnalysis") -> "LogAnalysis":
@@ -178,15 +195,19 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
                 continue
         episodes.append([p, p, []])
     marks = getattr(log, "marks", None) or {}
+    qualities = getattr(log, "sleep_quality", None) or {}
+    dreams = getattr(log, "dreams", None) or {}
     for first, last, brief in episodes:
         a, b = 2 * first, 2 * last + 1
         mark = episode_mark(marks, first, last)
+        sq, dq = episode_ratings(qualities, dreams, first, last)
         period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
-                        False, tuple(brief), brief_as_sleep, mark, mark if skip_marked else "")
+                        False, tuple(brief), brief_as_sleep, mark, mark if skip_marked else "",
+                        sq, dq)
         if ignore_naps and period.hours < nap_limit_h:
             period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
                             True, tuple(brief), brief_as_sleep, mark,
-                            mark if skip_marked else "")
+                            mark if skip_marked else "", sq, dq)
         nap = period.is_nap
         result.sleeps.append(period)
         (result.naps if nap else result.main_sleeps).append(period)

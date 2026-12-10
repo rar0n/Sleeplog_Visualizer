@@ -110,6 +110,7 @@ TOP_MARGIN_PX = 30
 BOTTOM_MARGIN_PX = 36
 
 MIN_ROW_HEIGHT_PX = 6
+MAX_DAYS_PER_LINE = 14  # Chart tab Days per line
 SHRINK_PX_PER_DAY = 1  # per additional day-per-line above 1, per your request
 
 
@@ -199,7 +200,7 @@ def compute_visible_rows(canvas_height_px: int, row_height_px: int,
 @dataclass
 class ChartConfig:
     days_per_line: int = 2
-    max_days_per_line: int = 12
+    max_days_per_line: int = MAX_DAYS_PER_LINE
     first_row_start: datetime | None = None  # if None, uses log start (beginning of that day)
     # Hours per chart "day". 24 = the normal clock chart; another value is the
     # normalized (Non-24) chart: each row starts this much after the one above,
@@ -728,6 +729,25 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 rects.append([(x0, y - half), (x1, y - half), (x1, y + half), (x0, y + half)])
         return rects
 
+    def _pt_px(self) -> float:
+        """Logical pixels (width(), height(), row heights) per point of font."""
+        dpr = float(getattr(self, "device_pixel_ratio", 1.0) or 1.0)
+        return self.fig.dpi / dpr / 72.0
+
+    @staticmethod
+    def _row_label_shown(row_start, step: int, at=None) -> bool:
+        """Row labels every `step` days: days 1, 1 + step, ..., but not in
+        the last step - 1 days of the month (too close to the next 1st).
+        With `at` (the chart's first row, which always gets its date unless
+        the next 1st is that close): only the distance from `at` counts."""
+        if step <= 1:
+            return True
+        at = at or row_start
+        days_left = (at.replace(day=28) + timedelta(days=4)).replace(day=1) - at
+        if days_left.days < step:
+            return False
+        return at is not row_start or (row_start.day - 1) % step == 0
+
     def _blit_overlays(self):
         """Redraw the blitted overlays (selection, crosshair) on the saved
         chart picture -- cheap, no full redraw."""
@@ -935,6 +955,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
         self._last_rows = []
+        # Rows thinner than the label font: label only every label_step-th
+        # day (and always the 1st of the month), so the labels don't overlap.
+        label_step = max(1, math.ceil(fs(8) * 1.2 * self._pt_px() / max(row_height_px, 1)))
 
         # Every bar of one color, over all shown rows, goes into one
         # collection (far cheaper to build and draw than one per row).
@@ -953,8 +976,15 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 segs_with_state.append((seg_start, seg_end, state))
             self._last_rows.append((row_start, segs_with_state))
 
-            label = row_start.strftime("%Y.%m.%d") if (row_i == 0 or row_start.day == 1) else row_start.strftime("%d")
-            ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=fs(8))
+            if row_start.day == 1 or (row_i == 0 and self._row_label_shown(
+                    row_start.replace(day=1), label_step, row_start)):
+                label = row_start.strftime("%Y.%m.%d")
+            elif self._row_label_shown(row_start, label_step):
+                label = row_start.strftime("%d")
+            else:
+                label = ""
+            if label:
+                ax.text(-1, y, label, ha="right", va="center", color=c["text"], fontsize=fs(8))
 
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
@@ -994,6 +1024,15 @@ class ActogramCanvas(FigureCanvasQTAgg):
         ax.set_xlim(0, total_hours)
         ticks, labels = hour_ticks(day_len, dpl, config.tick_style)
         ax.set_xticks(ticks)
+        # Many days per line on a narrow chart (or paper): label every 2nd or
+        # 4th tick (12 h / day starts) when the labels wouldn't fit; the
+        # ticks and grid lines all stay.
+        w_px0 = max(self.width(), 1)
+        left0, right0, _t, _b = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
+        tick_gap = (w_px0 - left0 - right0) / max(len(ticks) - 1, 1)
+        widest = max(len(t) for t in labels) * fs(10) * 0.62 * self._pt_px() + 4.0
+        every = next((k for k in (1, 2, 4) if tick_gap * k >= widest), 4)
+        labels = [t if q % every == 0 else "" for q, t in enumerate(labels)]
         ax.set_xticklabels(labels, color=c["text"], fontsize=fs(10))
         for d in range(dpl + 1):
             ax.axvline(d * day_len, color=c["grid_major"], linewidth=1.0)

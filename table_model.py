@@ -2,13 +2,18 @@
 QAbstractTableModel exposing the sleep log as editable rows, one row per
 sleep/wake pair, with separate date and time columns:
 
-    Date asleep | Time asleep | Date awake | Time awake | Duration | Mark | Notes
+    Date asleep | Time asleep | Date awake | Time awake | Duration |
+    Sleep quality | Dream quality | Mark | Notes
 
 Clicking a date cell opens a calendar date-picker (DateDelegate). Duration
 is read-only and computed DST-aware (via recording_tz). Notes is a
 multi-line free-text field (NotesDelegate). Mark (MarkDelegate, a combo:
 none / Alarm / Delayed / Alarm + delayed) is SleepLog.marks; marked sleeps
 can be left out of fits and plots (Settings -> Plots -> Marked sleeps).
+Sleep quality (0-10, SleepLog.sleep_quality) and Dream quality (-5..+5:
+the mood of SleepLog.dreams, the mean when a sleep has several dreams; its
+tooltip lists them) come from Sleepmeter FE or are set here (RatingDelegate,
+a combo with a blank = not rated).
 
 "Add Row" appends a blank pending row -- nothing is auto-filled. A pending
 row lives outside the underlying SleepLog until all four of its date/time
@@ -23,18 +28,41 @@ from datetime import datetime, date, time
 from PySide6.QtCore import QAbstractTableModel, Qt, QModelIndex, QDate
 from PySide6.QtWidgets import QComboBox, QStyledItemDelegate, QPlainTextEdit, QDateEdit
 
-from data_model import SleepLog, DATE_FMT, MARKS
+from data_model import (
+    DATE_FMT, DREAM_MOOD_RANGE, MARKS, PAIR_FIELDS, SLEEP_QUALITY_RANGE, SleepLog, dream_quality,
+    dream_text, set_dream_mood,
+)
 from timezone_settings import TimezoneSettings
 
 DATE_ONLY_FMT = "%Y.%m.%d"
 TIME_ONLY_FMT = "%H:%M"
 
-COLUMNS = ["Date asleep", "Time asleep", "Date awake", "Time awake", "Duration", "Mark", "Notes"]
-(COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_DURATION, COL_MARK,
- COL_NOTES) = range(7)
+# Header texts on two lines, so the narrow columns can be fitted to their
+# contents (DataTab.fit_columns).
+COLUMNS = ["Date\nasleep", "Time\nasleep", "Date\nawake", "Time\nawake", "Duration",
+           "Sleep\nquality", "Dream\nquality", "Mark", "Notes"]
+(COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_DURATION, COL_SLEEP_Q,
+ COL_DREAM_Q, COL_MARK, COL_NOTES) = range(9)
 DATE_COLS = (COL_SLEEP_DATE, COL_WAKE_DATE)
 TIME_COLS = (COL_SLEEP_TIME, COL_WAKE_TIME)
-EDITABLE_COLS = (COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_MARK, COL_NOTES)
+RATING_COLS = (COL_SLEEP_Q, COL_DREAM_Q)
+EDITABLE_COLS = (COL_SLEEP_DATE, COL_SLEEP_TIME, COL_WAKE_DATE, COL_WAKE_TIME, COL_SLEEP_Q,
+                 COL_DREAM_Q, COL_MARK, COL_NOTES)
+RATING_RANGES = {COL_SLEEP_Q: SLEEP_QUALITY_RANGE, COL_DREAM_Q: DREAM_MOOD_RANGE}
+RATING_TIPS = {
+    COL_SLEEP_Q: "Sleep quality, 0 (worst) to 10 (best), as Sleepmeter FE rates it. Blank = not "
+                 "rated. Double-click to set it.",
+    COL_DREAM_Q: "Dream quality: the dream's mood, -5 (nightmare) to +5, 0 = neutral, as "
+                 "Sleepmeter FE rates it (the mean when there are several dreams). Blank = no "
+                 "dreams. Double-click to set it (sets every dream's mood; blank removes the "
+                 "dreams).",
+}
+
+
+def fmt_rating(value: float | None) -> str:
+    if value is None:
+        return ""
+    return f"{value:.1f}" if value != int(value) else f"{int(value)}"
 MARK_LABELS = {"": "", **MARKS}  # mark -> table text
 MARK_TIPS = {
     "alarm": "Woken by an alarm (or someone): the wake-up and length aren't natural.",
@@ -81,6 +109,29 @@ class MarkDelegate(QStyledItemDelegate):
 
     def setModelData(self, editor, model, index):
         model.setData(index, editor.currentData() or "", Qt.EditRole)
+
+
+class RatingDelegate(QStyledItemDelegate):
+    """Combo editor for Sleep quality / Dream quality: blank (not rated)
+    and the column's whole numbers."""
+
+    def createEditor(self, parent, option, index):
+        editor = QComboBox(parent)
+        editor.addItem("(none)", None)
+        lo, hi = RATING_RANGES[index.column()]
+        for v in range(hi, lo - 1, -1):  # best on top
+            editor.addItem(f"{v:+d}" if index.column() == COL_DREAM_Q and v else str(v), v)
+        editor.activated.connect(lambda *_: self.commitData.emit(editor))
+        return editor
+
+    def setEditorData(self, editor, index):
+        value = index.data(Qt.UserRole)
+        i = editor.findData(round(value)) if value is not None else 0
+        editor.setCurrentIndex(max(i, 0))
+
+    def setModelData(self, editor, model, index):
+        value = editor.currentData()
+        model.setData(index, "" if value is None else str(value), Qt.EditRole)
 
 
 class DateDelegate(QStyledItemDelegate):
@@ -160,6 +211,23 @@ class SleepTableModel(QAbstractTableModel):
             if role in (Qt.DisplayRole, Qt.EditRole):
                 return MARK_LABELS.get(mark, "")
             return None
+        if col in RATING_COLS and not self._is_pending(row):
+            if col == COL_SLEEP_Q:
+                value = self.log.sleep_quality.get(row)
+                tip = RATING_TIPS[col]
+            else:
+                raw = self.log.dreams.get(row, "")
+                value = dream_quality(raw)
+                tip = (dream_text(raw) + "\n\n" if raw else "") + RATING_TIPS[col]
+            if role == Qt.UserRole:
+                return value
+            if role == Qt.ToolTipRole:
+                return tip
+            if role == Qt.TextAlignmentRole:
+                return int(Qt.AlignCenter)
+            if role in (Qt.DisplayRole, Qt.EditRole):
+                return fmt_rating(value)
+            return None
         if role not in (Qt.DisplayRole, Qt.EditRole):
             return None
 
@@ -211,6 +279,27 @@ class SleepTableModel(QAbstractTableModel):
 
         if col == COL_MARK:
             self.set_marks([row], value)
+            return True
+
+        if col in RATING_COLS:
+            try:
+                number = int(value) if value else None
+            except ValueError:
+                return False
+            lo, hi = RATING_RANGES[col]
+            if number is not None and not lo <= number <= hi:
+                return False
+            if col == COL_SLEEP_Q:
+                target = self.log.sleep_quality
+                new = number
+            else:
+                target = self.log.dreams
+                new = set_dream_mood(target.get(row, ""), number) or None
+            if new is None:
+                target.pop(row, None)
+            else:
+                target[row] = new
+            self.dataChanged.emit(index, index)
             return True
 
         if col == COL_NOTES:
@@ -296,10 +385,9 @@ class SleepTableModel(QAbstractTableModel):
         except ValueError:
             return
         self.beginResetModel()
-        self.log.add_entry(sleep_dt)
-        wake_entry_idx = self.log.add_entry(wake_dt)
+        pair = self.log.insert_pair(sleep_dt, wake_dt)
         if p["notes"]:
-            self.log.notes[wake_entry_idx // 2] = p["notes"]
+            self.log.notes[pair] = p["notes"]
         del self.pending_rows[pending_idx]
         self.endResetModel()
 
@@ -319,8 +407,8 @@ class SleepTableModel(QAbstractTableModel):
         self.beginResetModel()
         self.log.timestamps.clear()
         self.log.group_breaks.clear()
-        self.log.notes.clear()
-        self.log.marks.clear()
+        for name in PAIR_FIELDS:
+            getattr(self.log, name).clear()
         self.pending_rows = []
         self.endResetModel()
 
@@ -332,12 +420,8 @@ class SleepTableModel(QAbstractTableModel):
             self.endRemoveRows()
             return
 
-        sleep_idx = row * 2
-        wake_idx = row * 2 + 1
         self.beginRemoveRows(QModelIndex(), row, row)
-        # delete higher index first to keep lower index valid
-        if wake_idx < len(self.log.timestamps):
-            self.log.delete_entry(wake_idx)
-        if sleep_idx < len(self.log.timestamps):
-            self.log.delete_entry(sleep_idx)
+        # One call for the pair: deleting its two entries one by one moved
+        # the next pair's notes, marks and ratings onto the deleted row.
+        self.log.delete_pair(row)
         self.endRemoveRows()

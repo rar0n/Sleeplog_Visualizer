@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.10.1 Sleep / Dream quality ratings (Sleepmeter FE import/export, Sleep table, 5 Quality plots);
+                PDF export progress bar; 14 days per line; thinner chart PDF rows and thinned labels at many
+                days per line; fitted Sleep table date/time columns; row delete/insert keeps notes in place
 - 2026.12.09.4 Planet drop-down: Earth and Mars only
 - 2026.12.09.3 Periodogram peak in Statistics and PDF; planet day length drop-down on the Chart
 - 2026.12.09.2 Chart: Use periodogram peak button for the Non-24 day length

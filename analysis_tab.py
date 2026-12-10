@@ -18,6 +18,11 @@ Plots (plot_layers + draw_plot):
     awake right before falling asleep / right after waking up (Wake).
   - Length over dates: each sleep's or wake's length over time, with a
     moving average line (Settings -> Analysis -> Moving average).
+  - Quality vs. sleep length / short wakes / time falling asleep / hours
+    awake before, Quality over dates: each rated sleep's Sleep quality
+    (0-10) or Dream quality (the dreams' mood, -5..+5) from the Sleep
+    table; unrated sleeps are left out (ratings are usually sparse).
+    These show only the Sleep quality / Dream quality checkboxes.
 Several kinds ticked are drawn on the same axes; histograms then either
 overlap (shorter bars in front, so every height shows) or sit side by side,
 per the theme's Histograms setting. "Non-24 day length" (main sleep onset
@@ -58,6 +63,8 @@ saved.
 from __future__ import annotations
 
 import math
+import statistics
+import textwrap
 import time
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field, replace
@@ -99,8 +106,16 @@ PERIODOGRAM = "Periodogram"
 CIRCADIAN = "Circadian (hours since waking)"
 TWO_PROCESS = "Two-process model"
 NAP_COMP = "Nap compensation"
+# Ratings (Sleep table Sleep quality / Dream quality, from Sleepmeter FE):
+# each rated sleep's rating (y) against something about that sleep (x).
+QUAL_LENGTH = "Quality vs. sleep length"
+QUAL_BRIEF = "Quality vs. short wakes"
+QUAL_ONSET = "Quality vs. time falling asleep"
+QUAL_AWAKE = "Quality vs. hours awake before"
+QUAL_DATES = "Quality over dates"
+QUALITY_PLOTS = [QUAL_LENGTH, QUAL_BRIEF, QUAL_ONSET, QUAL_AWAKE, QUAL_DATES]
 PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP]
+         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
 HISTOGRAMS = {HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 # Duration histogram (log scale): x = log10(minutes), bins this many per
 # tenfold (2.3% wide: about 1 min at 45 min, 10 min at 7 h), so rounding
@@ -111,15 +126,22 @@ LOG_TICKS_MIN = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 75, 90, 105, 120, 150, 180,
                  1320, 1440, 1800, 2160, 2880]
 MOON_PLOTS = {SCATTER_MOON, HIST_MOON}
 MOON_BINS = 16  # Moon phase histogram: bins per lunar month (about 1.85 days each)
-TIMELINE_PLOTS = {SCATTER_DATES, TWO_PROCESS}
+TIMELINE_PLOTS = {SCATTER_DATES, TWO_PROCESS, QUAL_DATES}
 # Kind of x axis per plot, for Link x axes.
 X_KIND = {HIST_DURATION: "length", HIST_LOGLEN: "loglength", HIST_CLOCK: "clock", SCATTER_ASLEEP: "clock",
           SCATTER_WAKING: "clock", SCATTER_PHASE: "clock", SCATTER_DATES: "date", HIST_COUNT: "count",
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
-          CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length"}
+          CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length",
+          QUAL_LENGTH: "length", QUAL_BRIEF: "count", QUAL_ONSET: "clock", QUAL_AWAKE: "awake",
+          QUAL_DATES: "date"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
-              "n24": "Non-24 day length", "moon": "Moon"}
+              "n24": "Non-24 day length", "moon": "Moon", "sq": "Sleep quality",
+              "dq": "Dream quality"}
+# The Quality plots show only these (and only they show them); the cell
+# hides the other kind's checkboxes.
+RATING_KINDS = {"sq", "dq"}
+RATING_LIMITS = {"sq": (0.0, 10.0), "dq": (-5.0, 5.0)}
 # Count per cycle only counts the ignored items: naps and short wakes.
 COUNT_KINDS = {"nap", "brief"}
 
@@ -127,7 +149,11 @@ COUNT_KINDS = {"nap", "brief"}
 def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> bool:
     """Can `plot` show `kind`? Non-24 only on N24_PLOTS; Naps / Short wakes
     only while ignored (otherwise they are ordinary sleeps / wakes); Count
-    per cycle only Naps and Short wakes."""
+    per cycle only Naps and Short wakes; the Quality plots only the ratings."""
+    if (plot in QUALITY_PLOTS) != (kind in RATING_KINDS):
+        return False
+    if plot in QUALITY_PLOTS:
+        return True
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
     if plot == NAP_COMP and kind != "nap":
@@ -284,6 +310,41 @@ def _nap_compensation(result: A.LogAnalysis, start, end,
     return layer
 
 
+def _quality_layer(result: A.LogAnalysis, kind: str, plot: str, start, end,
+                   max_awake: float) -> Layer:
+    """Quality plots: each rated sleep (main sleeps and naps) in range, its
+    rating (y: Sleep quality 0..10, or Dream quality, the dreams' mood
+    -5..+5) against x: its length, its short wakes (merged ones, Ignore
+    short wakes), the clock time falling asleep, the hours awake since the
+    main sleep before (over Longest day = a gap: left out), or its date.
+    Sleeps without the rating are left out."""
+    layer = Layer(kind)
+    ends = [m.end for m in result.main_sleeps]
+    for p in sorted(result.sleeps, key=lambda q: q.start):
+        value = p.sleep_quality if kind == "sq" else p.dream_quality
+        if value is None or not A.in_range(p.start, start, end):
+            continue
+        if plot == QUAL_LENGTH:
+            x = p.hours
+        elif plot == QUAL_BRIEF:
+            x = len(p.brief_wakes)
+        elif plot == QUAL_ONSET:
+            x = A.clock_hours(p.start)
+        elif plot == QUAL_AWAKE:
+            i = bisect_left(ends, p.start) - 1
+            if i < 0:
+                continue
+            x = (p.start - ends[i]).total_seconds() / 3600.0
+            if not 0 <= x <= max_awake:
+                continue
+        else:
+            x = p.start
+        layer.xs.append(x)
+        layer.ys.append(float(value))
+        layer.periods.append(p)
+    return layer
+
+
 def nap_fit(xs, ys, bin_hours: float = 0.5):
     """Nap compensation: (bin centers, mean nap minutes, counts) per bin of
     main sleep length, and the exponential y = a exp(-b x) fitted to the
@@ -427,7 +488,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
     if not kinds:
         if plot in (HIST_COUNT, NAP_COMP):
             return [Layer("nap")]  # nothing ignored: no naps to count
-        kinds = ["sleep"]
+        kinds = ["sq"] if plot in QUALITY_PLOTS else ["sleep"]
+    if plot in QUALITY_PLOTS:
+        return [_quality_layer(result, kind, plot, start, end, n24_limits[1]) for kind in kinds]
     if plot == PERIODOGRAM:
         return [periodogram_layer(kinds, result, start, end,
                                   options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
@@ -505,6 +568,8 @@ def moving_average(xs: list[datetime], ys: list[float], days: float) -> list[flo
 
 
 def _layer_name(layer: Layer, plot: str) -> str:
+    if layer.kind in RATING_KINDS:
+        return "rated sleeps" if layer.kind == "sq" else "sleeps with dreams"
     if layer.kind == "n24":
         return "Non-24 days"
     if plot == HIST_COUNT:
@@ -539,6 +604,7 @@ class PlotOptions:
     to_utc: object = None                           # display time -> aware UTC
     day_length: float | None = None                 # Circadian: measured day length (h)
     predict_days: int = 7                           # Two-process model: run on this far
+    merge_wakes: bool = False                       # Quality vs. short wakes: counted at all
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -606,7 +672,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
 
     both = len(layers) > 1
     words = {"sleep": "sleep", "nap": "nap", "wake": "wake", "brief": "short wake",
-             "n24": "Non-24 day"}
+             "n24": "Non-24 day", "sq": "sleep quality", "dq": "dream quality"}
     parts = [words[layer.kind] for layer in layers]
     what = (", ".join(parts[:-1]) + " and " + parts[-1]) if both else parts[0]
     what = what[0].upper() + what[1:]
@@ -617,7 +683,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         return c[layer.kind]
 
     def label(layer: Layer) -> str:
-        if layer.kind in ("n24", "nap", "brief"):
+        if layer.kind in ("n24", "nap", "brief", "sq", "dq"):
             return KIND_NAMES[layer.kind]
         return _layer_name(layer, plot).capitalize()
 
@@ -769,6 +835,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length vs. moon phase"
         infos.append("r: circular-linear correlation (0 = none, 1 = fully tied to the phase)")
+    elif plot in QUALITY_PLOTS:
+        title = _draw_quality(ax, plot, layers, c, o, color, label, infos, what, label_pt)
     elif plot == CIRCADIAN:
         title = _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt)
     elif plot == TWO_PROCESS:
@@ -859,9 +927,14 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0,
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
-        ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
+        empty = "No data in this range."
+        if plot in QUALITY_PLOTS:
+            empty = ("No " + " or ".join(KIND_NAMES[layer.kind].lower() for layer in layers)
+                     + " ratings in this range (Sleep table, or Sleepmeter FE import with "
+                     "Ratings).")
+        ax.text(0.5, 0.5, "\n".join(textwrap.wrap(empty, 48)), ha="center", va="center",
                 color=c["text"], transform=ax.transAxes, fontsize=label_pt)
-        return "No data in this range.", hist
+        return empty, hist
     info = "; ".join(infos)
     if (o.naps_note and any(layer.kind in ("sleep", "n24") for layer in layers)
             and not any(layer.kind == "nap" or "nap" in layer.parts for layer in layers)):
@@ -921,6 +994,91 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
     xs = np.array([x.min(), x.max()])
     ax.plot(xs, icpt + slope * xs, **style)
     return f" (trend {slope * 60:+.1f} min per hour)"
+
+
+def _draw_quality(ax, plot, layers, c, o: PlotOptions, color, label, infos, what,
+                  label_pt) -> str:
+    """The Quality plots: rated sleeps as points, per kind a trend line
+    (Trend lines setting; on Quality over dates the moving average instead,
+    Moving average setting), on Quality vs. short wakes the mean per count;
+    the info line gives the count, mean and correlation r."""
+    per = {QUAL_LENGTH: "per hour longer", QUAL_BRIEF: "per short wake",
+           QUAL_ONSET: "per hour later", QUAL_AWAKE: "per hour awake longer",
+           QUAL_DATES: "per 30 days"}[plot]
+    for layer in layers:
+        kind = layer.kind
+        line = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
+                    linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4)
+        if layer.xs:
+            ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12) * 1.5, color=color(layer),
+                       alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
+                       label=label(layer), zorder=3)
+        n = len(layer.xs)
+        text = f"{KIND_NAMES[kind]}: {n} {_layer_name(layer, plot)}"
+        if n:
+            text += f", mean {statistics.fmean(layer.ys):.1f}"
+        x = np.asarray(layer.xnums(), dtype=float)
+        y = np.asarray(layer.ys, dtype=float)
+        if n >= 3 and np.ptp(x) > 0 and np.ptp(y) > 0:
+            r = float(np.corrcoef(x, y)[0, 1])
+            text += f", r = {r:+.2f}"
+        if plot == QUAL_BRIEF and n:
+            counts = sorted(set(layer.xs))
+            means = [float(np.mean(y[x == k])) for k in counts]
+            ax.plot(counts, means, marker="o", markersize=4, **line,
+                    label=f"{KIND_NAMES[kind]}: mean per count")
+        elif plot == QUAL_DATES and o.ma_enabled and n:
+            ax.plot(layer.xs, moving_average(layer.xs, layer.ys, o.ma_days), **line,
+                    label=f"{KIND_NAMES[kind]}: {o.ma_days}-day average")
+        elif o.trend_enabled and n >= 3 and np.ptp(x) > 0:
+            slope, icpt = np.polyfit(x, y, 1)
+            xs = np.array([x.min(), x.max()])
+            ax.plot(xs, icpt + slope * xs, **line, label=f"{KIND_NAMES[kind]}: trend")
+            text += f" (trend {slope * (30.0 if plot == QUAL_DATES else 1.0):+.2f} {per})"
+        infos.append(text)
+    kinds = {layer.kind for layer in layers}
+    lo = min(RATING_LIMITS[k][0] for k in kinds)
+    hi = max(RATING_LIMITS[k][1] for k in kinds)
+    ax.set_ylim(lo - 0.5, hi + 0.5)
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+    if kinds == {"sq"}:
+        ylabel = "Sleep quality (0-10)"
+    elif kinds == {"dq"}:
+        ylabel = "Dream quality (mood, -5 to +5)"
+    else:
+        ylabel = "Rating"
+        infos.append("sleep quality 0-10, dream quality (mood) -5 to +5")
+    ax.set_ylabel(ylabel, color=c["text"], fontsize=label_pt)
+    if plot == QUAL_LENGTH:
+        ax.set_xlabel("Sleep length, hours", color=c["text"], fontsize=label_pt)
+        subject = "sleep length"
+    elif plot == QUAL_BRIEF:
+        top = max((v for layer in layers for v in layer.xs), default=0)
+        ax.set_xlim(-0.5, max(top, 3) + 0.5)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.set_xlabel("Short wakes in the sleep", color=c["text"], fontsize=label_pt)
+        subject = "short wakes"
+        if not o.merge_wakes:
+            infos.append("short wakes are counted only with Settings → Plots → Ignore "
+                         "short wakes on (every sleep shows 0 now)")
+    elif plot == QUAL_ONSET:
+        _clock_axis(ax)
+        ax.set_xlabel("Time falling asleep", color=c["text"], fontsize=label_pt)
+        subject = "time falling asleep"
+    elif plot == QUAL_AWAKE:
+        ax.set_xlabel("Hours awake before", color=c["text"], fontsize=label_pt)
+        infos.append("hours awake: since the main sleep before")
+        subject = "hours awake before"
+    else:
+        if any(layer.xs for layer in layers):
+            ax.xaxis.set_major_locator(AutoDateLocator(minticks=3, maxticks=8))
+            ax.xaxis.set_major_formatter(ConciseDateFormatter(ax.xaxis.get_major_locator()))
+        ax.set_xlabel("Date", color=c["text"], fontsize=label_pt)
+        subject = ""
+    if any(layer.xs for layer in layers):
+        infos.append("r: correlation, -1 to +1 (0 = none)")
+    name = "Quality" if len(kinds) > 1 else KIND_NAMES[next(iter(kinds))]
+    return f"{name} over time" if not subject else f"{name} vs. {subject}"
 
 
 def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) -> str:
@@ -1158,7 +1316,9 @@ class PlotCell(QWidget):
             "clock. Periodogram: how "
             "strongly the log repeats with each period (Settings -> Plots -> Periodogram); "
             "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
-            "wakes cuts the ignored short wakes out as wake.")
+            "wakes cuts the ignored short wakes out as wake. The Quality plots put each rated "
+            "sleep's Sleep quality or Dream quality (Sleep table) against its length, short "
+            "wakes, time falling asleep, hours awake before, or the date.")
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
@@ -1175,6 +1335,10 @@ class PlotCell(QWidget):
                    "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "
                    "moving average line is the day length over time. Only on Length over "
                    "dates and the Duration histogram.",
+            "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
+                  "sleeps are shown.",
+            "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "
+                  "FE). Only sleeps with dreams are shown.",
         }
         if choice and choice[0] in PLOTS:
             self.plot_combo.setCurrentText(choice[0])
@@ -1286,10 +1450,13 @@ class PlotCell(QWidget):
         s = self.tab.window.settings
         fits = {k: kind_fits(k, self.plot, bool(s.ignore_naps), bool(s.merge_wakes))
                 for k in KIND_NAMES}
+        quality = self.plot in QUALITY_PLOTS
         for kind, check in self.kind_checks.items():
             check.setEnabled(fits[kind])
+            # The ratings only on the Quality plots, the rest only elsewhere.
+            check.setVisible((kind in RATING_KINDS) == quality)
         if not any(fits[k] for k in self.kinds()):
-            for kind in ("sleep", "nap", "brief"):
+            for kind in ("sleep", "nap", "brief", "sq"):
                 if fits[kind]:
                     check = self.kind_checks[kind]
                     check.blockSignals(True)
@@ -1389,6 +1556,10 @@ class PlotCell(QWidget):
                 low = min((y for y in ys if y > 0), default=top * 1e-3)
                 return max(low, top * 1e-4) * 0.8, top * 3.0
             return 0.0, top * 1.15 if top > 0 else 1.0
+        if self.plot in QUALITY_PLOTS:  # the whole rating scale
+            kinds = {layer.kind for layer in self.layers}
+            return (min(RATING_LIMITS[k][0] for k in kinds) - 0.5,
+                    max(RATING_LIMITS[k][1] for k in kinds) + 0.5)
         lo, hi = min(ys), max(ys)
         pad = max((hi - lo) * 0.06, 0.25)
         if self.plot == TWO_PROCESS:
@@ -1886,8 +2057,20 @@ class PlotCell(QWidget):
             rng = f"{A.fmt_hm(10 ** x0 / 60.0)} \u2013 {A.fmt_hm(10 ** x1 / 60.0)} h"
         elif self.plot in (HIST_COUNT, SCATTER_MOON, HIST_MOON):
             rng = self._bin_range_text(x0, x1)
+        elif self.plot == QUAL_BRIEF:
+            rng = f"{math.ceil(x0)} – {math.floor(x1)} short wakes"
         else:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)}"
+        if self.plot in QUALITY_PLOTS:
+            if self.yspan is not None:
+                rng += f", rated {self.yspan[0]:.1f} – {self.yspan[1]:.1f}"
+            parts = []
+            for layer in self.layers:
+                idx = self._in_span(layer)
+                vals = [layer.ys[i] for i in idx]
+                parts.append(f"{len(idx)} {_layer_name(layer, self.plot)}"
+                             + (f", mean {statistics.fmean(vals):.1f}" if vals else ""))
+            return f"Selected {rng}: " + "; ".join(parts)
         if self.yspan is not None and self.plot == SCATTER_PHASE:
             rng += f", ending {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])}"
         elif self.yspan is not None:
@@ -2166,7 +2349,8 @@ class AnalysisTab(QWidget):
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
             to_utc=w.display_tz.to_utc,
             day_length=day_length,
-            predict_days=int(s.predict_days))
+            predict_days=int(s.predict_days),
+            merge_wakes=bool(s.merge_wakes))
 
     def _draw(self):
         w = self.window

@@ -31,6 +31,60 @@ DATE_FMT = "%Y.%m.%d %H:%M"
 # Sleep marks (SleepLog.marks values) and their table labels.
 MARKS = {"alarm": "Alarm", "delayed": "Delayed", "both": "Alarm + delayed"}
 
+# Per-pair data besides the times (SleepLog attributes, each a dict pair
+# index -> value), JSON only. They travel with their pair on insert,
+# delete, merge and subset.
+PAIR_FIELDS = ("notes", "marks", "sleep_quality", "dreams")
+SLEEP_QUALITY_RANGE = (0, 10)   # Sleepmeter FE's quality field
+DREAM_MOOD_RANGE = (-5, 5)      # Sleepmeter FE's dream mood
+
+
+# ---------- dreams (Sleepmeter FE's dreams field) ----------
+# "NONE", or dreams joined by "|"; each dream is TYPE:MOOD[:THEME...],
+# e.g. "GOOD:0:TEST|NIGHTMARE:-5". The mood (-5..+5) is the dream quality.
+
+def parse_dreams(raw: str) -> list[tuple[str, int, list[str]]]:
+    """(type, mood, themes) per dream; unreadable parts are left out."""
+    out = []
+    for part in (raw or "").split("|"):
+        bits = part.strip().split(":")
+        if len(bits) < 2 or not bits[0] or bits[0] == "NONE":
+            continue
+        try:
+            mood = int(bits[1])
+        except ValueError:
+            continue
+        out.append((bits[0], mood, [b for b in bits[2:] if b]))
+    return out
+
+
+def dream_quality(raw: str) -> float | None:
+    """The dreams' mood: the mean of them when there are several, None
+    when there are none."""
+    dreams = parse_dreams(raw)
+    return sum(d[1] for d in dreams) / len(dreams) if dreams else None
+
+
+def set_dream_mood(raw: str, mood: int | None) -> str:
+    """`raw` with every dream's mood set to `mood` (a dream of unknown type
+    is added when there is none). None = no dreams ("")."""
+    if mood is None:
+        return ""
+    dreams = parse_dreams(raw) or [("UNKNOWN", 0, [])]
+    return "|".join(":".join([t, str(int(mood)), *themes]) for t, _, themes in dreams)
+
+
+def dream_text(raw: str) -> str:
+    """The dreams in words, one per line: "Good, mood 0 (Test)"."""
+    def word(s: str) -> str:
+        return s.replace("_", " ").capitalize()
+    lines = []
+    for kind, mood, themes in parse_dreams(raw):
+        lines.append(f"{word(kind)}, mood {mood:+d}" if mood else f"{word(kind)}, mood 0")
+        if themes:
+            lines[-1] += " (" + ", ".join(word(t) for t in themes) + ")"
+    return "\n".join(lines)
+
 
 MERGE_OVERWRITE = "overwrite"
 MERGE_SKIP = "skip"
@@ -46,6 +100,7 @@ class _Pair:
     break_after: bool
     src: int
     mark: str = ""
+    extra: dict = field(default_factory=dict)  # sleep_quality / dreams values
 
     @property
     def end(self) -> datetime:
@@ -99,13 +154,35 @@ class SleepLog:
     "delayed" (stayed up / slept on purpose at another time) or "both".
     Marked sleeps can be left out of trend fits and projections. JSON only,
     like notes.
+
+    `sleep_quality` (0..10) and `dreams` (Sleepmeter FE's dreams field,
+    "TYPE:MOOD[:THEME...]|...", see parse_dreams; the mood -5..+5 is the
+    dream quality) map a pair index to the ratings from Sleepmeter FE (on
+    a record's first pair) or the Sleep table. JSON only.
     """
 
     timestamps: list[datetime] = field(default_factory=list)
     group_breaks: set[int] = field(default_factory=set)
     notes: dict[int, str] = field(default_factory=dict)
     marks: dict[int, str] = field(default_factory=dict)
+    sleep_quality: dict[int, int] = field(default_factory=dict)
+    dreams: dict[int, str] = field(default_factory=dict)
     source_path: Path | None = None
+
+    def pair_data(self) -> bool:
+        """Has any per-pair data that only JSON keeps (PAIR_FIELDS)."""
+        return any(getattr(self, name) for name in PAIR_FIELDS)
+
+    def _shift_pairs(self, fn) -> None:
+        """Re-key every PAIR_FIELDS dict: fn(pair) -> new pair, or None to drop."""
+        for name in PAIR_FIELDS:
+            old = getattr(self, name)
+            new = {}
+            for k, v in old.items():
+                k2 = fn(k)
+                if k2 is not None:
+                    new[k2] = v
+            setattr(self, name, new)
 
     # ---------- parsing (plaintext) ----------
 
@@ -202,6 +279,10 @@ class SleepLog:
         }
         if self.marks:
             data["marks"] = {str(k): v for k, v in sorted(self.marks.items())}
+        if self.sleep_quality:
+            data["sleep_quality"] = {str(k): v for k, v in sorted(self.sleep_quality.items())}
+        if self.dreams:
+            data["dreams"] = {str(k): v for k, v in sorted(self.dreams.items())}
         path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
         self.source_path = path
         return path
@@ -220,6 +301,10 @@ class SleepLog:
         group_breaks = set(data.get("group_breaks", []))
         notes = {int(k): v for k, v in data.get("notes", {}).items()}
         marks = {int(k): v for k, v in data.get("marks", {}).items() if v in MARKS}
+        lo, hi = SLEEP_QUALITY_RANGE
+        quality = {int(k): int(v) for k, v in data.get("sleep_quality", {}).items()
+                   if isinstance(v, (int, float)) and lo <= v <= hi}
+        dreams = {int(k): str(v) for k, v in data.get("dreams", {}).items() if parse_dreams(str(v))}
         result = ParseResult(
             timestamps=timestamps,
             non_ascending_lines=non_ascending,
@@ -228,7 +313,7 @@ class SleepLog:
             group_breaks=group_breaks,
         )
         log = cls(timestamps=timestamps, group_breaks=group_breaks, notes=notes, marks=marks,
-                  source_path=path)
+                  sleep_quality=quality, dreams=dreams, source_path=path)
         return log, result
 
     # ---------- import ----------
@@ -256,11 +341,10 @@ class SleepLog:
         offset = len(self.timestamps)
         self.timestamps.extend(result.timestamps)
         self.group_breaks |= {offset + b for b in result.group_breaks}
-        if other is not None and other.notes:
-            pair_offset = offset // 2
-            self.notes.update({pair_offset + k: v for k, v in other.notes.items()})
-        if other is not None and other.marks:
-            self.marks.update({offset // 2 + k: v for k, v in other.marks.items()})
+        if other is not None:
+            for name in PAIR_FIELDS:
+                getattr(self, name).update({offset // 2 + k: v
+                                            for k, v in getattr(other, name).items()})
         return result
 
     # ---------- merging (overlap-aware) ----------
@@ -271,13 +355,18 @@ class SleepLog:
         for i in range(0, len(ts), 2):
             wake = ts[i + 1] if i + 1 < len(ts) else None
             last_idx = i + 1 if wake is not None else i
-            pairs.append(_Pair(ts[i], wake, self.notes.get(i // 2, ""),
+            p = i // 2
+            extra = {name: getattr(self, name)[p] for name in ("sleep_quality", "dreams")
+                     if p in getattr(self, name)}
+            pairs.append(_Pair(ts[i], wake, self.notes.get(p, ""),
                                last_idx in self.group_breaks, src,
-                               self.marks.get(i // 2, "")))
+                               self.marks.get(p, ""), extra))
         return pairs
 
     def _set_from_pairs(self, pairs: list[_Pair]) -> None:
-        self.timestamps, self.group_breaks, self.notes, self.marks = [], set(), {}, {}
+        self.timestamps, self.group_breaks = [], set()
+        for name in PAIR_FIELDS:
+            setattr(self, name, {})
         for n, p in enumerate(pairs):
             self.timestamps.append(p.sleep)
             if p.wake is not None:
@@ -286,6 +375,8 @@ class SleepLog:
                 self.notes[n] = p.note
             if p.mark:
                 self.marks[n] = p.mark
+            for name, value in p.extra.items():
+                getattr(self, name)[n] = value
             nxt = pairs[n + 1] if n + 1 < len(pairs) else None
             # Keep each source's cycle grouping, and always start a new group
             # where data from the two sources meets.
@@ -379,10 +470,9 @@ class SleepLog:
                     out.timestamps.append(self.timestamps[i])
                     if i in self.group_breaks and i % 2 == 1:
                         out.group_breaks.add(len(out.timestamps) - 1)
-            if p in self.notes:
-                out.notes[n] = self.notes[p]
-            if p in self.marks:
-                out.marks[n] = self.marks[p]
+            for name in PAIR_FIELDS:
+                if p in getattr(self, name):
+                    getattr(out, name)[n] = getattr(self, name)[p]
         if out.timestamps:
             out.group_breaks.discard(len(out.timestamps) - 1)
         return out
@@ -396,9 +486,40 @@ class SleepLog:
         idx = bisect.bisect_left(self.timestamps, dt)
         self.timestamps.insert(idx, dt)
         self.group_breaks = {b + 1 if b >= idx else b for b in self.group_breaks}
-        self.notes = {(k + 1 if k >= (idx + 1) // 2 else k): v for k, v in self.notes.items()}
-        self.marks = {(k + 1 if k >= (idx + 1) // 2 else k): v for k, v in self.marks.items()}
+        self._shift_pairs(lambda k: k + 1 if k >= (idx + 1) // 2 else k)
         return idx
+
+    def insert_pair(self, sleep: datetime, wake: datetime) -> int:
+        """Insert a sleep/wake pair before the first pair that falls asleep
+        later (before a dangling last sleep, if any); the other pairs keep
+        their notes, marks and ratings. Returns its pair index.
+        (Two add_entry calls would move the per-pair data twice.)"""
+        import bisect
+
+        ts = self.timestamps
+        full = len(ts) // 2
+        p = bisect.bisect_right([ts[2 * q] for q in range(full)], sleep)
+        i = 2 * p
+        ts[i:i] = [sleep, wake]
+        self.group_breaks = {b + 2 if b >= i else b for b in self.group_breaks}
+        self._shift_pairs(lambda k: k + 1 if k >= p else k)
+        return p
+
+    def delete_pair(self, pair: int) -> None:
+        """Delete pair `pair` (its sleep and wake, or a dangling last sleep)
+        with its notes, marks and ratings; later pairs keep theirs. If it
+        ended a cycle, the pair before it now does."""
+        i = 2 * pair
+        n = min(2, len(self.timestamps) - i)
+        if n <= 0:
+            return
+        del self.timestamps[i:i + n]
+        ended = (i + n - 1) in self.group_breaks
+        self.group_breaks = {b - n if b >= i + n else b for b in self.group_breaks
+                             if not i <= b < i + n}
+        if ended and i > 0 and i < len(self.timestamps):
+            self.group_breaks.add(i - 1)
+        self._shift_pairs(lambda k: None if k == pair else (k - 1 if k > pair else k))
 
     def edit_entry(self, index: int, dt: datetime) -> None:
         self.timestamps[index] = dt
@@ -407,8 +528,7 @@ class SleepLog:
         del self.timestamps[index]
         self.group_breaks = {(b - 1 if b > index else b) for b in self.group_breaks if b != index}
         pair = index // 2
-        self.notes = {(k - 1 if k > pair else k): v for k, v in self.notes.items() if k != pair}
-        self.marks = {(k - 1 if k > pair else k): v for k, v in self.marks.items() if k != pair}
+        self._shift_pairs(lambda k: None if k == pair else (k - 1 if k > pair else k))
 
     def is_ascending(self) -> bool:
         return all(
