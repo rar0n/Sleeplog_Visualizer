@@ -18,6 +18,7 @@ Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliate
   - Optionally multi-charted for multiple days on the same row (double-charted etc. to see pattern easier)
 - Show predictions in chart past last logged time
   - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
+    - (It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings)
 - Custom chart day length
   - 24 hour days (for the Earthlings)
   - Mars (becuase Mars)
