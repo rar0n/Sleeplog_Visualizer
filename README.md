@@ -131,6 +131,7 @@ python main.py
 
 
 ## Sleep / wake handling (how the statistics are counted)
+(Claude wrote most of this section)
 
 Settings → **Sleep / wake handling** decides what counts as a sleep, a wake and a day.
 It changes the Chart tab's **Statistics** panel, the Plots, the day length (τ), the trend line and
@@ -149,13 +150,13 @@ All of these are shared by all themes.
   so sleep + wake = the whole cycle. E.g. 4 h sleep + 1 h nap = a 5 h sleep. Falling asleep and
   waking up times stay as logged.
 
-### Short wakes
+### Short wakes (the opposite of naps)
 - **Short wake: shorter than** (default 30 min): any wake shorter than this, between two sleeps,
   is a short wake (wake after sleep onset).
 - **Ignore short wakes (merge them into the sleep)** (default on):
   - On: sleeps with only a short wake between them are one sleep, from the first onset to the
     final wake-up, and the short wake counts as sleep (the mirror of ignored naps).
-    Sleep: time asleep and Sleep per 24 h still leave the short wakes out.
+    *Sleep: time asleep* and *Sleep per 24 h* still leave the short wakes out.
   - Off: each one is an ordinary wake, with its own wake-up and sleep onset.
 - **Add short wakes to the wake after** (only with Ignore short wakes on, default off): a sleep's
   merged short wakes leave its length and are added to the wake right after it.
