@@ -915,19 +915,6 @@ class SettingsTab(QWidget):
             hist_layout, "hover_tint_pct", "Hover tint", 0, 100, "%",
             "How far the bar under the pointer blends toward the Hover color. 0% turns "
             "the highlight off. Per theme.", self._on_plot_look)
-        self._color_row(hist_layout, "Hover info",
-                        [("Text", "plot.hover_info_text"), ("Background", "plot.hover_info_bg")],
-                        "The hovered bar's info box (top center of histograms); background "
-                        "translucency: Bar info opacity.")
-        self._color_row(hist_layout, "Selection info",
-                        [("Text", "plot.sel_info_text"), ("Background", "plot.sel_info_bg")],
-                        "The selected bars' info box (top right of histograms); background "
-                        "translucency: Bar info opacity.")
-        self._look_spin(
-            hist_layout, "bar_info_opacity_pct", "Bar info opacity", 0, 100, "%",
-            "How opaque the background of the bar info boxes is (hovered bar, top center; "
-            "selected bars, top right). Colors: Hover info and Selection info above. Per "
-            "theme.", self._on_plot_look)
 
         points_group = QGroupBox("")
         points_layout = QVBoxLayout(points_group)
@@ -956,9 +943,15 @@ class SettingsTab(QWidget):
         self.legends_check.setChecked(bool(s.plot_legends))
         self.legends_check.toggled.connect(self._on_legends)
         legend_layout.addWidget(self.legends_check)
+        self._color_row(legend_layout, "Hover info",
+                        [("Text", "plot.hover_info_text"), ("Background", "plot.hover_info_bg")],
+                        "The histograms' bar info boxes (hovered bar, top center; selected "
+                        "bars, top right): the heading's text color and the background. Each "
+                        "kind's line is in its bar color.")
         self._look_spin(
             legend_layout, "legend_opacity_pct", "Background opacity", 0, 100, "%",
-            "How opaque the legends' background is (0% = see-through, 100% = hides what is "
+            "How opaque the background of the plots' legends, the histograms' bar info "
+            "boxes and the crosshair values is (0% = see-through, 100% = hides what is "
             "behind it), on the Plots tab and in PDF exports. Per theme.", self._on_plot_look)
 
         xh_group = QGroupBox("")
@@ -1158,7 +1151,7 @@ class SettingsTab(QWidget):
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
                            grid.block("Text", text_group, "half"),
-                           grid.block("Plot legends", legend_group, "half"),
+                           grid.block("Plot legends and hover info", legend_group, "half"),
                            grid.block("Crosshair", xh_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
@@ -1428,8 +1421,7 @@ class SettingsTab(QWidget):
     def _on_plot_look(self, *_):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
-        for key in ("hist_bin_minutes", "hist_front_opacity_pct", "bar_info_opacity_pct",
-                    "legend_opacity_pct",
+        for key in ("hist_bin_minutes", "hist_front_opacity_pct", "legend_opacity_pct",
                     "hover_tint_pct", "plot_font_pt", "scatter_size",
                     "scatter_opacity_pct", "moon_wave_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))

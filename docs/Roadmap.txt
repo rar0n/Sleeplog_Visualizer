@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.3  One Background opacity (Settings → Plots → Plot legends and hover info) for legends,
+                bar info boxes and crosshair values; Bar info opacity and Selection info colors removed
 - 2026.12.11.2  Histogram info boxes: each kind's line in its bar color; with Crosshair on, the bin
                 under the crosshair line shows its info at any height
 - 2026.12.11.1  Plots tab Crosshair (values of trend / average lines; Settings → Plots → Crosshair);

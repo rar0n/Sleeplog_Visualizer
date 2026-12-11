@@ -2124,14 +2124,15 @@ class PlotCell(QWidget):
 
     def _info_box(self, title: str, lines: list[tuple[str, str]], x: float, ha: str,
                   kind: str) -> "InfoBox":
-        """An info box at the top of the axes: the title line in the box's
-        text color (kind "hover" or "sel" picks the colors), then one line
+        """An info box at the top of the axes: the title line in the Hover
+        info text color (for the hovered bar and the selection alike, `kind`
+        is only a label), then one line
         per (text, color), each in its own (bar) color."""
         o = self._options
         c = o.colors
         size = o.font_sizes()[2]
-        return InfoBox(self.ax, [(title, c[f"{kind}_info_text"])] + lines, x, ha, size,
-                       c[f"{kind}_info_bg"], o.get("bar_info_opacity_pct", 80) / 100.0)
+        return InfoBox(self.ax, [(title, c["hover_info_text"])] + lines, x, ha, size,
+                       c["hover_info_bg"], o.get("legend_opacity_pct", 85) / 100.0)
 
     def _hover(self, event):
         """Show what the histogram bar under the pointer holds (top center)."""
