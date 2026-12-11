@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.17 Phase shift trend lines join up at midnight (fitted like Length vs. time)
 - 2026.12.11.16 Statistics totals in their type colors (Totals color only for Total sleep + awake);
                 Statistics tooltips also get the theme tooltip background
 - 2026.12.11.15 Statistics panel tooltips in the theme's tooltip text color (not the row colors)

@@ -590,3 +590,4 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Moving average days range 1-180 (was 2-90).
 - v.15: the Statistics labels' style sheets also set QToolTip { color: ui.tooltip_text } (tooltips inherit the widget style sheet, so row colors leaked into them).
 - v.16: totals rows use their type colors (naps_total stats_nap, brief_total stats_brief, total_sleep stats_sleep, total_awake stats_wake); only total_span uses stats_total. QToolTip rule also sets background-color ui.tooltip_base + border (a QToolTip style sheet drops the palette background). table_rows returns (label, values, color key, is_total).
+- v.17: Phase shift trend (not hourly) = clock_trend_fit of the length d against x (harmonic or arc line) instead of a straight line over 0-24 h, whose ends didn't meet at midnight (Ragnar saw a gap on Wake). Info note: shortest/longest length and when.

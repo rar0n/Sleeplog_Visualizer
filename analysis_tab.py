@@ -1073,25 +1073,36 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
         return _hourly_phase_line(ax, x, y, style, kind, flipped)
     if not phase:
         return _clock_trend(ax, x, y, style)
-    slope, icpt = np.polyfit(x, y, 1)
-    if phase:  # (always, here)
-        xs = np.linspace(0.0, 24.0, 481)
-        ys = (xs + icpt + slope * xs) % 24.0
-        jumps = np.where(np.abs(np.diff(ys)) > 12.0)[0]
-        xs = np.insert(xs, jumps + 1, np.nan)
-        ys = np.insert(ys, jumps + 1, np.nan)
-        ax.plot(xs, ys, **style)
-        mid = icpt + slope * 12.0
-        if flipped:  # a wake's end vs its start: fitted 24 h - its length
-            mid, slope = 24.0 - mid, -slope
-        start = "falling asleep" if kind in ("sleep", "nap", "n24") or flipped else "waking up"
-        if kind == "n24":
-            shift = ((mid + 12.0) % 24.0 - 12.0) * 60
-            return (f" (trend: next onset {shift:+.0f} min later when falling asleep at 12:00, "
-                    f"{slope * 60:+.1f} min per hour later)")
-        return (f" (trend: {A.fmt_hm(mid)} long when {start} at 12:00, "
-                f"{slope * 60:+.1f} min per hour later)")
-    return ""
+    # Phase shift: the length d (x to y) against the start x, fitted like
+    # Length vs. time (clock_trend_fit: a harmonic that meets itself at
+    # midnight, or a line along the hours with data). A straight line over
+    # 0-24 h ended at a different length than it began, so the drawn trend
+    # didn't join up at midnight (Ragnar saw it on Wake).
+    f, start, span = clock_trend_fit(x, y)
+    if f is None:
+        return ""
+    ts = start + np.linspace(0.0, span, max(int(span * 20), 2))
+    xs = ts % 24.0
+    lengths = f(xs)
+    ys = (xs + lengths) % 24.0
+    jumps = np.where((np.abs(np.diff(ys)) > 12.0) | (np.diff(xs) < 0))[0]
+    ax.plot(np.insert(xs, jumps + 1, np.nan), np.insert(ys, jumps + 1, np.nan), **style)
+
+    def clock(h):
+        m = int(round(h * 60)) % 1440
+        return f"{m // 60:02d}:{m % 60:02d}"
+
+    if flipped:  # a wake's end vs its start: fitted 24 h - its length
+        lengths = 24.0 - lengths
+    lo, hi = int(np.argmin(lengths)), int(np.argmax(lengths))
+    start_word = "falling asleep" if kind in ("sleep", "nap", "n24") or flipped else "waking up"
+    if kind == "n24":
+        def fmt(v):
+            return f"{((v + 12.0) % 24.0 - 12.0) * 60:+.0f} min"
+        return (f" (trend: next onset {fmt(lengths[lo])} when falling asleep at "
+                f"{clock(xs[lo])} to {fmt(lengths[hi])} at {clock(xs[hi])})")
+    return (f" (trend: {A.fmt_hm(lengths[lo])} long when {start_word} at {clock(xs[lo])} to "
+            f"{A.fmt_hm(lengths[hi])} at {clock(xs[hi])})")
 
 
 def clock_trend_fit(x, y):
