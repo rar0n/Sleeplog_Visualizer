@@ -128,3 +128,61 @@ Windows (PowerShell):
 .\venv\Scripts\Activate.ps1
 python main.py
 ```
+
+
+## Sleep / wake handling (how the statistics are counted)
+
+Settings → **Sleep / wake handling** decides what counts as a sleep, a wake and a day.
+It changes the Chart tab's **Statistics** panel, the Plots, the day length (τ), the trend line and
+the projections. The chart itself always shows the blocks exactly as logged.
+All of these are shared by all themes.
+
+### Naps
+- **Naps: shorter than** (default 120 min): any sleep shorter than this is a nap.
+- **Ignore naps (merge them into the wake)** (default on):
+  - On: naps are left out of the sleep rows (Sleeps, Sleep: mean / median), and the time napping
+    counts as awake. A wake then runs from one *main* sleep to the next, and Cycle: mean and τ
+    use main sleeps only.
+  - Off: every sleep counts as a sleep, naps included, and wakes are between all sleeps.
+- **Add naps to the sleep before** (only with Ignore naps on, default off): a main sleep's length
+  gets the naps after it (up to the next main sleep), and that time leaves the wake's length,
+  so sleep + wake = the whole cycle. E.g. 4 h sleep + 1 h nap = a 5 h sleep. Falling asleep and
+  waking up times stay as logged.
+
+### Short wakes
+- **Short wake: shorter than** (default 30 min): any wake shorter than this, between two sleeps,
+  is a short wake (wake after sleep onset).
+- **Ignore short wakes (merge them into the sleep)** (default on):
+  - On: sleeps with only a short wake between them are one sleep, from the first onset to the
+    final wake-up, and the short wake counts as sleep (the mirror of ignored naps).
+    Sleep: time asleep and Sleep per 24 h still leave the short wakes out.
+  - Off: each one is an ordinary wake, with its own wake-up and sleep onset.
+- **Add short wakes to the wake after** (only with Ignore short wakes on, default off): a sleep's
+  merged short wakes leave its length and are added to the wake right after it.
+- Merging happens *before* the nap check. So a nap-sized piece joined to a sleep by a short wake
+  is part of that sleep, not a nap, and two naps joined by a short wake can add up to a main sleep.
+
+### Marked sleeps
+Sleeps marked in the Sleep table's Mark column (Alarm / Delayed, saved in .json logs only).
+- **Leave marked sleeps out of fits** (default on): τ, the trend line and the projections skip
+  a Delayed sleep's onset and an Alarm sleep's length and wake-up. Their days still count.
+- **Leave marked sleeps out of the plots** (default off). The Statistics panel always keeps them.
+
+### Non-24 days
+- **Use day limits** (default on) with **Shortest day** (default 12 h) and **Longest day**
+  (default 72 h). A "day" is counted from the first main sleep onset of the day to the next.
+  A shorter span is a split night (part of the same day); a longer span is a gap in the log and
+  is left out. Used by Cycle: mean, Day length (τ), the trend line and the Non-24 plots.
+- Off: every span from one main sleep to the next is a day, however short or long. Split nights
+  then count as extra days, so τ comes out shorter.
+
+### What stays the same
+- **Totals** (Total sleep, Total awake, Total sleep + awake) are real logged time. They don't
+  change with these settings: naps are always part of Total sleep, short wakes of Total awake.
+- **Naps** and **Short wakes** rows (count, mean, total time) always show, whatever the Ignore
+  settings, and always use the limits above.
+- The "Add ... to the sleep before / wake after" options only change lengths (Sleep and Wake
+  mean / median, cycle-based stats, the length plots). Times of day, the totals, τ, Phase shift,
+  the periodogram and the projections are not affected.
+- Hover a row name in the Statistics panel to see how that row is counted with the current
+  settings.
