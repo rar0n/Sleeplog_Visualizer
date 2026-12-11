@@ -233,29 +233,19 @@ def _clock_vs_duration(result: A.LogAnalysis, kind: str, at_onset: bool, start, 
                        n24_limits: tuple[float, float] = (12.0, 72.0)) -> Layer:
     """Clock hour of falling asleep (at_onset) or waking up of each main
     sleep (or nap) in range, against its length, or for Wake the time
-    awake right before falling asleep / right after waking up. Non-24: the
-    two added up (wake before + sleep: last wake-up to this one; sleep +
-    wake after: this onset to the next), so its points and trend are the
-    Sleep and Wake ones summed; days outside the Non-24 limits are left out."""
+    awake right before falling asleep / right after waking up. Non-24: each
+    day (n24_periods: a day's first onset to the next day's; a split night
+    is one day) against the clock time of its first sleep's onset / wake-up.
+    Without split nights that is the sleep + the wake after it."""
     if kind == "n24":
         layer = Layer("n24")
-        mains, wakes = result.main_sleeps, result.wakes
-        lo, hi = n24_limits
-        for j, s in enumerate(mains):
-            if not A.in_range(s.start, start, end):
+        for day in n24_periods(result, start, end, n24_limits):
+            first = next((p for p in result.main_sleeps if p.start_utc == day.start_utc), None)
+            if first is None:
                 continue
-            k = j - 1 if at_onset else j  # wakes[k] runs from mains[k] to mains[k+1]
-            if not (0 <= k < len(wakes)):
-                continue
-            wake = wakes[k]
-            hours = s.hours + wake.hours
-            if not lo <= hours <= hi:
-                continue
-            first, last = (wake, s) if at_onset else (s, wake)
-            layer.xs.append(A.clock_hours(s.start if at_onset else s.end))
-            layer.ys.append(hours)
-            layer.periods.append(A.Period("n24", first.start_utc, last.end_utc, first.start,
-                                          last.end, s.pair_index, s.cycle_index))
+            layer.xs.append(A.clock_hours(first.start if at_onset else first.end))
+            layer.ys.append(day.hours)
+            layer.periods.append(day)
         return layer
     sleep = kind == "sleep"
     if kind in ("nap", "brief"):
@@ -1528,10 +1518,9 @@ class PlotCell(QWidget):
                      "ordinary wakes and this is greyed out). Count per cycle counts them.",
             "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
                    "Settings -> Sleep / wake handling -> Non-24 days are left out as gaps). On Length over dates its "
-                   "moving average line is the day length over time. On Length vs. time "
-                   "falling asleep it is the wake before + the sleep, on Length vs. time waking "
-                   "up the sleep + the wake after, so its trend is the Sleep and Wake trends "
-                   "added up.",
+                   "moving average line is the day length over time. On the Length vs. time "
+                   "plots each day is placed at its first sleep's onset / wake-up (without "
+                   "split nights it is that sleep + the wake after it).",
             "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
                   "sleeps are shown.",
             "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "

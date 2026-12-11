@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.11 Length vs. time Non-24 uses whole days too
 - 2026.12.11.10 Day numbering fix: a split night (main sleeps closer than Shortest day) is one day,
                 measured from the day's first onset (tau, Cycle: mean, Non-24 days, projections)
 - 2026.12.11.9  Non-24 days group moved to Sleep / wake handling; Statistics Cycle: mean and Day
