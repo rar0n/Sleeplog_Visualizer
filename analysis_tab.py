@@ -51,7 +51,8 @@ Mouse, in a plot:
     at the pointer; where it crosses a trend, average or fit line (gid
     TRACK_GID), a dashed line to the y axis and that line's value at the
     top right (left of the legend if that is up there), in its color.
-    Blitted over the picture saved on each draw (draw_event).
+    Blitted over the picture saved on each draw (draw_event). On
+    histograms the bin under the line shows its info box at any height.
   - Auto range on: y follows what's visible. Off: y stays put, and Set
     range fits it once. Reset view shows everything again.
   - Link x axes: zooming, panning and x selections in one plot do the
@@ -84,6 +85,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.offsetbox import AnchoredOffsetbox, TextArea, VPacker
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from PySide6.QtCore import Qt
@@ -990,6 +992,39 @@ def crosshair_value(plot: str, y: float) -> str:
     if plot == NAP_COMP:
         return f"{y:.0f} min"
     return A.fmt_hm(y)
+
+
+class InfoBox:
+    """A rounded box at the top of the axes with lines of text in colors of
+    their own (a histogram bar's info: each kind's line in its bar color):
+    a column of TextAreas in an AnchoredOffsetbox, anchored at axes
+    (x, 0.97) by its top left / center / right (ha)."""
+    LOCS = {"left": "upper left", "center": "upper center", "right": "upper right"}
+
+    def __init__(self, ax, lines: list[tuple[str, str]], x: float, ha: str, size: float,
+                 bg: str, alpha: float):
+        self.ax = ax
+        pack = VPacker(children=[TextArea(text, textprops=dict(color=color, fontsize=size))
+                                 for text, color in lines], align="left", pad=0, sep=1)
+        self.box = AnchoredOffsetbox(self.LOCS[ha], child=pack, pad=0.3, borderpad=0,
+                                     frameon=True, bbox_to_anchor=(x, 0.97),
+                                     bbox_transform=ax.transAxes)
+        self.box.patch.set_boxstyle("round,pad=0.2")
+        self.box.patch.set_facecolor(bg)
+        self.box.patch.set_edgecolor("none")
+        self.box.patch.set_alpha(alpha)
+        self.box.set_zorder(6)
+        ax.add_artist(self.box)
+
+    def place(self, x: float, ha: str):
+        self.box.loc = AnchoredOffsetbox.codes[self.LOCS[ha]]
+        self.box.set_bbox_to_anchor((x, 0.97), self.ax.transAxes)
+
+    def get_window_extent(self, renderer):
+        return self.box.get_window_extent(renderer)
+
+    def remove(self):
+        self.box.remove()
 
 
 def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
@@ -2071,29 +2106,32 @@ class PlotCell(QWidget):
             return f"{A.fmt_hm(10 ** x0 / 60.0)} \u2013 {A.fmt_hm(10 ** x1 / 60.0)} h"
         return f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
 
-    def _bar_lines(self, mask, only: int | None = None) -> list[str]:
-        """One line per layer: how many of its values fall in the bins of
-        `mask`, and their share of the layer's total."""
+    def _bar_lines(self, mask, only: int | None = None) -> list[tuple[str, str]]:
+        """One (text, color) line per layer: how many of its values fall in
+        the bins of `mask`, and their share of the layer's total; in the
+        layer's bar color."""
         counts = self._hist[1]
+        colors = self._options.colors
         lines = []
         for j, (layer, c) in enumerate(zip(self.layers, counts)):
             if only is not None and j != only:
                 continue
             n, total = int(c[mask].sum()), int(c.sum())
             pct = f" ({100.0 * n / total:.0f}%)" if total else ""
-            lines.append(f"{n} {_layer_name(layer, self.plot)}{pct}")
+            lines.append((f"{n} {_layer_name(layer, self.plot)}{pct}",
+                          colors.get(layer.kind, colors["text"])))
         return lines
 
-    def _info_box(self, text: str, x: float, ha: str, kind: str):
-        """An info box at the top of the axes; kind "hover" or "sel" picks its colors."""
+    def _info_box(self, title: str, lines: list[tuple[str, str]], x: float, ha: str,
+                  kind: str) -> "InfoBox":
+        """An info box at the top of the axes: the title line in the box's
+        text color (kind "hover" or "sel" picks the colors), then one line
+        per (text, color), each in its own (bar) color."""
         o = self._options
         c = o.colors
         size = o.font_sizes()[2]
-        return self.ax.text(
-            x, 0.97, text, transform=self.ax.transAxes, ha=ha, va="top", fontsize=size,
-            color=c[f"{kind}_info_text"], zorder=6,
-            bbox=dict(boxstyle="round,pad=0.3", facecolor=c[f"{kind}_info_bg"], edgecolor="none",
-                      alpha=o.get("bar_info_opacity_pct", 80) / 100.0))
+        return InfoBox(self.ax, [(title, c[f"{kind}_info_text"])] + lines, x, ha, size,
+                       c[f"{kind}_info_bg"], o.get("bar_info_opacity_pct", 80) / 100.0)
 
     def _hover(self, event):
         """Show what the histogram bar under the pointer holds (top center)."""
@@ -2101,7 +2139,14 @@ class PlotCell(QWidget):
             return
         key = None
         if event.x is not None and self._region(event) == "plot":
-            key = self._bar_at(*self._data_xy(event))
+            x, y = self._data_xy(event)
+            if self._xh_bg is not None:
+                # Crosshair on: the bin under its line, whatever the height
+                # (every kind in it, also when the bars stand side by side).
+                key = self._bar_at(x, 0.0)
+                key = (key[0], None) if key is not None else None
+            else:
+                key = self._bar_at(x, y)
         self._set_hover(key)
 
     def _bar_patches(self, key) -> list:
@@ -2142,9 +2187,8 @@ class PlotCell(QWidget):
             i, j = key
             mask = np.zeros(len(edges) - 1, dtype=bool)
             mask[i] = True
-            text = "\n".join([self._bin_range_text(edges[i], edges[i + 1])]
-                             + self._bar_lines(mask, j))
-            self._hover_text = self._info_box(text, 0.5, "center", "hover")
+            self._hover_text = self._info_box(self._bin_range_text(edges[i], edges[i + 1]),
+                                              self._bar_lines(mask, j), 0.5, "center", "hover")
             self._place_hover()
         self.canvas.draw_idle()
 
@@ -2152,16 +2196,14 @@ class PlotCell(QWidget):
         """Top center, unless that covers the selection's box: then top left."""
         if self._hover_text is None:
             return
-        self._hover_text.set_position((0.5, 0.97))
-        self._hover_text.set_horizontalalignment("center")
+        self._hover_text.place(0.5, "center")
         if self._sel_text is None:
             return
         renderer = self.canvas.get_renderer()
         hover = self._hover_text.get_window_extent(renderer)
         sel = self._sel_text.get_window_extent(renderer)
         if hover.x1 > sel.x0 - 4:
-            self._hover_text.set_position((0.02, 0.97))
-            self._hover_text.set_horizontalalignment("left")
+            self._hover_text.place(0.02, "left")
 
     def _show_sel_text(self):
         """The selected bars' info box: top right, left of the legend."""
@@ -2175,13 +2217,13 @@ class PlotCell(QWidget):
         x0, x1 = self.span
         eps = 1e-9
         mask = (edges[:-1] >= x0 - eps) & (edges[1:] <= x1 + eps)
-        text = "\n".join(["Selected " + self._bin_range_text(x0, x1)] + self._bar_lines(mask))
         right = 0.98
         legend = self.ax.get_legend()
         if legend is not None:
             box = legend.get_window_extent(self.canvas.get_renderer())
             right = float(self.ax.transAxes.inverted().transform((box.x0, box.y1))[0]) - 0.01
-        self._sel_text = self._info_box(text, right, "right", "sel")
+        self._sel_text = self._info_box("Selected " + self._bin_range_text(x0, x1),
+                                        self._bar_lines(mask), right, "right", "sel")
         self._place_hover()
 
     # ---------- range selection ----------

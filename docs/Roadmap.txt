@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.2  Histogram info boxes: each kind's line in its bar color; with Crosshair on, the bin
+                under the crosshair line shows its info at any height
 - 2026.12.11.1  Plots tab Crosshair (values of trend / average lines; Settings → Plots → Crosshair);
                 chart selection grows over merged short wakes / ignored naps; Statistics: nap and
                 short wake rows always shown, totals below a divider (+ Naps / Short wakes total
