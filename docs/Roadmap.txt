@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.7  Non-24 day length on Length vs. time plots (wake before + sleep / sleep + wake after);
+                Chart side panel never narrower than its contents
 - 2026.12.11.6  Settings spin boxes without arrows (narrower), sliders 210 px with handle visible at
                 the ends; no second legend with the crosshair; Length vs. time trend lines wrap at midnight
 - 2026.12.11.5  Sleep / wake handling above Chart; limits always editable; side panel right margin;

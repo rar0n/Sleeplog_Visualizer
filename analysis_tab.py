@@ -181,7 +181,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return merge_wakes
     return True
 # Plots the Non-24 day length (main sleep onset to the next) fits on.
-N24_PLOTS = {SCATTER_DATES, HIST_DURATION, HIST_LOGLEN, SCATTER_MOON, HIST_MOON, SCATTER_PHASE}
+N24_PLOTS = {SCATTER_DATES, HIST_DURATION, HIST_LOGLEN, SCATTER_MOON, HIST_MOON, SCATTER_PHASE,
+             SCATTER_ASLEEP, SCATTER_WAKING}
 RANGE_ALL, RANGE_SELECTION, RANGE_LAST = "All", "Selection", "Last N days"
 GRID_MAX = 8
 PROGRESS_DELAY_S = 0.25  # a redraw slower than this shows the progress bar
@@ -228,10 +229,34 @@ class Layer:
         return list(self.xs)
 
 
-def _clock_vs_duration(result: A.LogAnalysis, kind: str, at_onset: bool, start, end) -> Layer:
+def _clock_vs_duration(result: A.LogAnalysis, kind: str, at_onset: bool, start, end,
+                       n24_limits: tuple[float, float] = (12.0, 72.0)) -> Layer:
     """Clock hour of falling asleep (at_onset) or waking up of each main
     sleep (or nap) in range, against its length, or for Wake the time
-    awake right before falling asleep / right after waking up."""
+    awake right before falling asleep / right after waking up. Non-24: the
+    two added up (wake before + sleep: last wake-up to this one; sleep +
+    wake after: this onset to the next), so its points and trend are the
+    Sleep and Wake ones summed; days outside the Non-24 limits are left out."""
+    if kind == "n24":
+        layer = Layer("n24")
+        mains, wakes = result.main_sleeps, result.wakes
+        lo, hi = n24_limits
+        for j, s in enumerate(mains):
+            if not A.in_range(s.start, start, end):
+                continue
+            k = j - 1 if at_onset else j  # wakes[k] runs from mains[k] to mains[k+1]
+            if not (0 <= k < len(wakes)):
+                continue
+            wake = wakes[k]
+            hours = s.hours + wake.hours
+            if not lo <= hours <= hi:
+                continue
+            first, last = (wake, s) if at_onset else (s, wake)
+            layer.xs.append(A.clock_hours(s.start if at_onset else s.end))
+            layer.ys.append(hours)
+            layer.periods.append(A.Period("n24", first.start_utc, last.end_utc, first.start,
+                                          last.end, s.pair_index, s.cycle_index))
+        return layer
     sleep = kind == "sleep"
     if kind in ("nap", "brief"):
         layer = Layer(kind)
@@ -518,7 +543,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             layers.append(Layer(kind, [A.clock_hours(p.start if onset else p.end) for p in mains],
                                 periods=mains))
         elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
-            layers.append(_clock_vs_duration(result, kind, plot == SCATTER_ASLEEP, start, end))
+            layers.append(_clock_vs_duration(result, kind, plot == SCATTER_ASLEEP, start, end,
+                                             n24_limits))
         elif plot == CIRCADIAN:
             layers.append(_since_waking(result, kind, start, end, n24_limits[1]))
         elif plot == NAP_COMP:
@@ -1506,8 +1532,10 @@ class PlotCell(QWidget):
                      "ordinary wakes and this is greyed out). Count per cycle counts them.",
             "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
                    "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "
-                   "moving average line is the day length over time. Only on Length over "
-                   "dates and the Duration histogram.",
+                   "moving average line is the day length over time. On Length vs. time "
+                   "falling asleep it is the wake before + the sleep, on Length vs. time waking "
+                   "up the sleep + the wake after, so its trend is the Sleep and Wake trends "
+                   "added up.",
             "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
                   "sleeps are shown.",
             "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "

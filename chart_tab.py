@@ -20,7 +20,7 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFrame, QGroupBox, QHBoxLayout, QSizePolicy, QLabel, QLineEdit, QMenu, QPushButton, QScrollArea, QSpinBox, QSplitter, QVBoxLayout,
-    QApplication, QWidget,
+    QApplication, QStyle, QWidget,
 )
 
 import analysis as A
@@ -64,7 +64,7 @@ from stats_panel import StatsPanel
 if TYPE_CHECKING:
     from main_window import MainWindow
 
-SIDE_PANEL_WIDTH = 300
+SIDE_PANEL_WIDTH = 320
 SIDE_PANEL_MIN_WIDTH = 220
 
 
@@ -555,13 +555,24 @@ class ChartTab(QWidget):
             self._moon_key = key
         return self._moon_cache
 
+    def _panel_need(self) -> int:
+        """The side panel's least width: its contents' (it has no
+        horizontal scrollbar, so anything narrower cuts the groups' right
+        edges off) plus room for the vertical scrollbar."""
+        page = self.side_panel.widget()
+        bar = self.side_panel.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        return max(SIDE_PANEL_MIN_WIDTH, page.minimumSizeHint().width() + bar + 2)
+
     def showEvent(self, event):
         super().showEvent(event)
+        need = self._panel_need()
+        self.side_panel.setMinimumWidth(need)
         if not self._panel_sized and self.width() > 0:
-            # First show: give the panel its width (less in a narrow window);
-            # after that the splitter keeps what the user drags it to.
+            # First show: give the panel its width (less in a narrow window,
+            # never less than its contents); after that the splitter keeps
+            # what the user drags it to.
             self._panel_sized = True
-            panel = max(SIDE_PANEL_MIN_WIDTH, min(SIDE_PANEL_WIDTH, int(self.width() * 0.28)))
+            panel = max(need, min(SIDE_PANEL_WIDTH, int(self.width() * 0.28)))
             self.splitter.setSizes([max(self.width() - panel, 1), panel])
         self._fit_trend_label()
 
