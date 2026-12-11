@@ -305,8 +305,8 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
                  color=c["text"], va="top", ha="left", linespacing=1.3)
     y[0] -= 30.0
     divided = False
-    for label, values, color_key in rows:
-        if color_key == "stats_total" and not divided:  # the divider above the totals
+    for label, values, color_key, total in rows:
+        if total and not divided:  # the divider above the totals
             divided = True
             y[0] -= 2.0
             fig.add_artist(Line2D([col_x[0] / (w_in * PT), (col_x[-1] + 90.0) / (w_in * PT)],

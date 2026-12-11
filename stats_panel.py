@@ -84,7 +84,7 @@ TOTAL_ROWS = [
 TOTAL_KEYS = tuple(key for key, _text, _tip in TOTAL_ROWS)
 
 # Text color group (chart.stats_<group>) per row; rows not listed use
-# chart.stats_text (General / other), the totals chart.stats_total.
+# chart.stats_text (General / other).
 ROW_COLORS = {
     **dict.fromkeys(("sleep_n", "sleep_mean", "sleep_median", "per_cycle", "asleep_mean",
                      "per_day"), "stats_sleep"),
@@ -92,7 +92,10 @@ ROW_COLORS = {
     **dict.fromkeys(("wake_mean", "wake_median"), "stats_wake"),
     **dict.fromkeys(("brief_n", "brief_mean"), "stats_brief"),
     **dict.fromkeys(("cycle_mean", "tau", "pg"), "stats_cycle"),
-    **dict.fromkeys(TOTAL_KEYS, "stats_total"),
+    # Totals: each in its type's color, the last (Total sleep + awake) in
+    # the Totals color (Ragnar's ask).
+    "naps_total": "stats_nap", "brief_total": "stats_brief", "total_sleep": "stats_sleep",
+    "total_awake": "stats_wake", "total_span": "stats_total",
 }
 
 
@@ -196,13 +199,13 @@ def row_visible(key: str, ignore_naps: bool, merge_wakes: bool, has_cycles: bool
 
 
 def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
-               merge_wakes: bool) -> list[tuple[str, list[str], str]]:
-    """(label, one text per summary, color key in the theme's "chart" group)
-    for the rows that apply (PDF export)."""
+               merge_wakes: bool) -> list[tuple[str, list[str], str, bool]]:
+    """(label, one text per summary, color key in the theme's "chart" group,
+    whether it is a totals row) for the rows that apply (PDF export)."""
     cols = [_values(sm) for sm in summaries]
     has_cycles = bool(summaries) and summaries[0] is not None and summaries[0].per_cycle is not None
     return [(text, [c.get(key, (DASH, ""))[0] for c in cols],
-             ROW_COLORS.get(key, "stats_text"))
+             ROW_COLORS.get(key, "stats_text"), key in TOTAL_KEYS)
             for key, text, _tip in ROWS + TOTAL_ROWS
             if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
 
@@ -247,14 +250,18 @@ class StatsPanel(QGroupBox):
         self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
         outer.addWidget(self.note)
 
-    def set_colors(self, chart: dict[str, str], tooltip_text: str = "#000000"):
+    def set_colors(self, chart: dict[str, str], tooltip_text: str = "#000000",
+                   tooltip_base: str = "#ffffdc"):
         """Theme colors (the theme's "chart" group): General / other text,
         and a color per row group (ROW_COLORS)."""
         text = chart["stats_text"]
         # Tooltips take the widget's style sheet: keep their text in the
         # theme's tooltip text color (Ragnar: colored text was hard to read
         # on the Light theme's yellow tooltips).
-        tip = f"QToolTip {{ color: {tooltip_text}; }}"
+        # Once a style sheet styles QToolTip, the palette background is
+        # dropped (Ragnar saw the system yellow), so set both and a border.
+        tip = (f"QToolTip {{ color: {tooltip_text}; background-color: {tooltip_base}; "
+               f"border: 1px solid {tooltip_text}; padding: 2px; }}")
         self.setStyleSheet(f"QLabel {{ color: {text}; }} {tip}")
         self.divider.setStyleSheet(f"color: {text};")
         for key, labels in self._labels.items():

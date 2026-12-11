@@ -311,7 +311,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Statistics text", "chart.stats_text", None,
                  "Text in the Chart tab's Statistics panel."),
         ColorRow("Statistics totals", "chart.stats_total", None,
-                 "The totals rows at the bottom of the Statistics panel."),
+                 "The last totals row of the Statistics panel, Total sleep + awake."),
         ColorRow("Statistics sleep", "chart.stats_sleep", None,
                  "Sleep rows of the Statistics panel."),
         ColorRow("Statistics naps", "chart.stats_nap", None,

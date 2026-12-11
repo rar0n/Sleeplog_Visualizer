@@ -589,3 +589,4 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - table_rows returns (label, values, color key); the PDF stats page colors rows the same way and draws the divider above the totals.
 - Moving average days range 1-180 (was 2-90).
 - v.15: the Statistics labels' style sheets also set QToolTip { color: ui.tooltip_text } (tooltips inherit the widget style sheet, so row colors leaked into them).
+- v.16: totals rows use their type colors (naps_total stats_nap, brief_total stats_brief, total_sleep stats_sleep, total_awake stats_wake); only total_span uses stats_total. QToolTip rule also sets background-color ui.tooltip_base + border (a QToolTip style sheet drops the palette background). table_rows returns (label, values, color key, is_total).

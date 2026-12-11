@@ -684,13 +684,15 @@ class SettingsTab(QWidget):
                 ("General / other", "stats_text",
                  "Days, Moon \u2194 sleep length, the headings and the divider."),
                 ("Sleep related", "stats_sleep",
-                 "Sleeps, Sleep: mean / median / per cycle / time asleep, Sleep per 24 h."),
-                ("Nap related", "stats_nap", "Naps, Nap: mean."),
-                ("Wake related", "stats_wake", "Wake: mean, Wake: median."),
-                ("Short wake related", "stats_brief", "Short wakes, Short wake: mean."),
+                 "Sleeps, Sleep: mean / median / per cycle / time asleep, Sleep per 24 h, "
+                 "Total sleep."),
+                ("Nap related", "stats_nap", "Naps, Nap: mean, Naps total time."),
+                ("Wake related", "stats_wake", "Wake: mean, Wake: median, Total awake."),
+                ("Short wake related", "stats_brief",
+                 "Short wakes, Short wake: mean, Short wakes total time."),
                 ("Cycle color", "stats_cycle",
                  "Cycle: mean, Day length (\u03c4), Periodogram peak."),
-                ("Totals", "stats_total", "The totals rows below the divider.")):
+                ("Totals", "stats_total", "Total sleep + awake (the last row).")):
             self._color_row(stats_layout, title, [(None, f"chart.{key}")],
                             "Chart tab Statistics panel text: " + tip)
 
