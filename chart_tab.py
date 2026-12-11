@@ -786,8 +786,9 @@ class ChartTab(QWidget):
             return
         result = w.analysis()
         pg = self.pg_args()
-        selection = A.summarize_blocks(result, w.selection, pg) if w.selection else None
-        self.stats_panel.show_summaries(A.summarize(result, pg=pg), selection, w.settings.ignore_naps,
+        limits = (float(w.settings.n24_min_hours), float(w.settings.n24_max_hours))
+        selection = A.summarize_blocks(result, w.selection, pg, limits) if w.selection else None
+        self.stats_panel.show_summaries(A.summarize(result, pg=pg, limits=limits), selection, w.settings.ignore_naps,
                                         w.settings.merge_wakes, bool(w.settings.naps_to_sleep),
                                         bool(w.settings.brief_to_wake))
 

@@ -439,7 +439,7 @@ def n24_periods(result: A.LogAnalysis, start, end,
                 limits: tuple[float, float] = (12.0, 72.0)) -> list[A.Period]:
     """Non-24 days: from each main sleep's onset to the next one's (in
     range by its start), leaving out spans outside `limits` (hours: Settings
-    -> Plots -> Non-24 days), which are taken as gaps in the log."""
+    -> Sleep / wake handling -> Non-24 days), which are taken as gaps in the log."""
     mains = result.main_sleeps
     lo, hi = limits
     out = []
@@ -1531,7 +1531,7 @@ class PlotCell(QWidget):
                      "short wakes is on (Settings -> Sleep / wake handling -> Short wakes; otherwise they are "
                      "ordinary wakes and this is greyed out). Count per cycle counts them.",
             "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
-                   "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "
+                   "Settings -> Sleep / wake handling -> Non-24 days are left out as gaps). On Length over dates its "
                    "moving average line is the day length over time. On Length vs. time "
                    "falling asleep it is the wake before + the sleep, on Length vs. time waking "
                    "up the sleep + the wake after, so its trend is the Sleep and Wake trends "

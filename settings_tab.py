@@ -1049,7 +1049,8 @@ class SettingsTab(QWidget):
             spin.valueChanged.connect(self._on_n24_limits)
             self.n24_spins[key] = spin
         n24_layout.addWidget(italic_note(
-            "Spans outside these count as gaps in the log, not days."))
+            "Spans outside these count as gaps in the log, not days: in the Non-24 plots, "
+            "Statistics' Cycle: mean and Day length, and the trend line."))
 
         phase_group = QGroupBox("")
         phase_layout = QVBoxLayout(phase_group)
@@ -1173,13 +1174,13 @@ class SettingsTab(QWidget):
 
         handling_frame, _ = frame_with_flow(grid.block("Naps", naps_group, "half"),
                                             grid.block("Short wakes", merge_group, "half"),
-                                            grid.block("Marked sleeps", marked_group, "half"))
+                                            grid.block("Marked sleeps", marked_group, "half"),
+                                            grid.block("Non-24 days", n24_group, "half"))
         # Above the Chart section (built after it, as it shares this code).
         layout.insertWidget(layout.indexOf(chart_section),
                             section("Sleep / wake handling", handling_frame))
 
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
-                           grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
                            grid.block("Circadian plot", circ_group, "half"),
@@ -1546,6 +1547,7 @@ class SettingsTab(QWidget):
         s.n24_max_hours = int(self.n24_spins["n24_max_hours"].value())
         self.window.analysis_tab.refresh()
         self.window.chart_tab.refresh()  # the trend line uses the same day limits
+        self.window.chart_tab.refresh_stats()  # so do Cycle: mean and Day length
         self._changed()
 
     def _sync_projection_enabled(self):

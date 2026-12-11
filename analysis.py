@@ -394,7 +394,8 @@ def in_range(p_start: datetime, start, end: datetime | None) -> bool:
 
 
 def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | None = None,
-              pg: tuple[str, float, float, float] | None = None) -> Summary:
+              pg: tuple[str, float, float, float] | None = None,
+              limits: tuple[float, float] = (12.0, 72.0)) -> Summary:
     """Stats of the periods starting in [start, end) (or a TimeRanges).
     pg = (method, lo hours, hi hours, gap hours): also the main sleeps'
     periodogram peak (as Use periodogram peak / a Periodogram plot of Sleep)."""
@@ -418,8 +419,10 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
         cycles = Spread.of([c.sleep_hours for c in a.cycles if in_range(c.start, start, end)])
     # Onset to next onset, only within one span of a multi-range selection.
     span = start.index_of if isinstance(start, TimeRanges) else (lambda _t: 0)
-    lengths = [(b.start_utc - x.start_utc).total_seconds() / 3600.0
-               for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)]
+    # Spans outside `limits` (the Non-24 day limits) are gaps, as everywhere.
+    lengths = [h for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)
+               for h in [(b.start_utc - x.start_utc).total_seconds() / 3600.0]
+               if limits[0] <= h <= limits[1]]
 
     total_sleep, total_span = _totals(a, spans)
     naps_total = brief_total = None
@@ -436,7 +439,7 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     per_day = sum(s.asleep_hours for s in sleeps) * 24.0 / span_h if span_h >= 24.0 else None
     return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
-                   Spread.of(lengths), per_day, estimate_day_length(main),
+                   Spread.of(lengths), per_day, estimate_day_length(main, limits=limits),
                    Spread.of([b.hours for b in a.short_wakes if in_range(b.start, start, end)]),
                    Spread.of([s.asleep_hours for s in main]), _moon_corr(main),
                    periodogram_peak(main, pg) if pg else None, total_sleep, total_awake,
@@ -541,10 +544,11 @@ def block_range(a: LogAnalysis, first: int, last: int) -> tuple[datetime, dateti
 
 
 def summarize_blocks(a: LogAnalysis, sel: Selection | None,
-                     pg: tuple[str, float, float, float] | None = None) -> Summary | None:
+                     pg: tuple[str, float, float, float] | None = None,
+                     limits: tuple[float, float] = (12.0, 72.0)) -> Summary | None:
     """Stats for a selection: the periods that start inside its ranges."""
     times = selection_times(a, sel)
-    return summarize(a, times, pg=pg) if times else None
+    return summarize(a, times, pg=pg, limits=limits) if times else None
 
 
 def clock_hours(dt: datetime) -> float:

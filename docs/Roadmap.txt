@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.9  Non-24 days group moved to Sleep / wake handling; Statistics Cycle: mean and Day
+                length (and PDF stats) use the Non-24 day limits
 - 2026.12.11.7  Non-24 day length on Length vs. time plots (wake before + sleep / sleep + wake after);
                 Chart side panel never narrower than its contents
 - 2026.12.11.6  Settings spin boxes without arrows (narrower), sliders 210 px with handle visible at

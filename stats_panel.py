@@ -58,7 +58,8 @@ ROWS = [
      "phase and Moon phase histogram."),
     ("tau", "Day length (τ)",
      "Estimated day length: a straight line fitted through the times you fell asleep "
-     "(main sleeps), over real time. Over 24 h means a drift later each day."),
+     "(main sleeps), over real time, each onset-to-onset span within the Non-24 days "
+     "limits counted as one day. Over 24 h means a drift later each day."),
     ("pg", "Periodogram peak",
      "The strongest period of the main sleeps' asleep/awake rhythm, by the method and period "
      "range in Settings → Plots → Periodogram (the Chart's Use periodogram peak, and a "
@@ -105,7 +106,9 @@ def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool,
         "wake_mean": f"Average time awake between {between}.{brief}",
         "wake_median": f"Middle value of the times awake between {between}.{brief}",
         "cycle_mean": "Average time from falling asleep to falling asleep the next time ("
-                      + ("main sleeps" if ignore_naps else "every sleep, naps included") + ").",
+                      + ("main sleeps" if ignore_naps else "every sleep, naps included")
+                      + "). Spans outside Settings → Sleep / wake handling → Non-24 days are "
+                        "gaps, left out.",
         "naps_total": "All the time asleep in naps (sleeps under the nap limit), whatever the "
                       "Ignore naps setting; part of Total sleep either way. For the selection, "
                       "the part inside it.",

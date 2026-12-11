@@ -274,10 +274,11 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     pg = tab.pg_args()
     # All data, and the selection if there is one (Ragnar: a column for the
     # exported pages only repeated All, or mixed in the prediction).
-    summaries = [A.summarize(result, pg=pg)]
+    limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+    summaries = [A.summarize(result, pg=pg, limits=limits)]
     heads = ["All"]
     if window.selection:
-        summaries.append(A.summarize_blocks(result, window.selection, pg))
+        summaries.append(A.summarize_blocks(result, window.selection, pg, limits))
         times = A.selection_times(result, window.selection)
         heads.append("Selection" + (f"\n{times.first:%Y.%m.%d} \u2013 {times.last:%Y.%m.%d}"
                                     if times else ""))
