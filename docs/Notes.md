@@ -588,3 +588,4 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Totals row "Total sleep + awake" (key total_span = Summary.total_span, the logged time).
 - table_rows returns (label, values, color key); the PDF stats page colors rows the same way and draws the divider above the totals.
 - Moving average days range 1-180 (was 2-90).
+- v.15: the Statistics labels' style sheets also set QToolTip { color: ui.tooltip_text } (tooltips inherit the widget style sheet, so row colors leaked into them).

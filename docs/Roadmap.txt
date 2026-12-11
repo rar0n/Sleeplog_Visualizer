@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.15 Statistics panel tooltips in the theme's tooltip text color (not the row colors)
 - 2026.12.11.14 Statistics panel colors back under Settings → Chart; Naps/Short wakes totals first,
                 Total sleep + awake last; Naps shorter than steps by 1 min
 - 2026.12.11.13 Statistics panel text colors per row group (Settings → GUI → Statistics panel), Total

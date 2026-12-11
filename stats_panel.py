@@ -247,16 +247,20 @@ class StatsPanel(QGroupBox):
         self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
         outer.addWidget(self.note)
 
-    def set_colors(self, chart: dict[str, str]):
+    def set_colors(self, chart: dict[str, str], tooltip_text: str = "#000000"):
         """Theme colors (the theme's "chart" group): General / other text,
         and a color per row group (ROW_COLORS)."""
         text = chart["stats_text"]
-        self.setStyleSheet(f"QLabel {{ color: {text}; }}")
+        # Tooltips take the widget's style sheet: keep their text in the
+        # theme's tooltip text color (Ragnar: colored text was hard to read
+        # on the Light theme's yellow tooltips).
+        tip = f"QToolTip {{ color: {tooltip_text}; }}"
+        self.setStyleSheet(f"QLabel {{ color: {text}; }} {tip}")
         self.divider.setStyleSheet(f"color: {text};")
         for key, labels in self._labels.items():
             color = chart.get(ROW_COLORS.get(key, "stats_text"), text)
             for w in labels:
-                w.setStyleSheet(f"color: {color};")
+                w.setStyleSheet(f"QLabel {{ color: {color}; }} {tip}")
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
                        ignore_naps: bool, merge_wakes: bool = False,
