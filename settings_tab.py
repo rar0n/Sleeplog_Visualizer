@@ -695,7 +695,8 @@ class SettingsTab(QWidget):
             grid.block("Moon phases", moon_group, "half"),
             grid.block("Statistics", stats_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
-        layout.addWidget(section("Chart", chart_frame))
+        chart_section = section("Chart", chart_frame)
+        layout.addWidget(chart_section)
 
         # ---- Analysis: naps (shared) and the plot colors (per theme) ----
         naps_group = QGroupBox("")
@@ -1173,7 +1174,9 @@ class SettingsTab(QWidget):
         handling_frame, _ = frame_with_flow(grid.block("Naps", naps_group, "half"),
                                             grid.block("Short wakes", merge_group, "half"),
                                             grid.block("Marked sleeps", marked_group, "half"))
-        layout.addWidget(section("Sleep / wake handling", handling_frame))
+        # Above the Chart section (built after it, as it shares this code).
+        layout.insertWidget(layout.indexOf(chart_section),
+                            section("Sleep / wake handling", handling_frame))
 
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
@@ -1601,16 +1604,14 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _sync_nap_enabled(self):
-        on = self.ignore_naps_check.isChecked()
-        self.nap_spin.setEnabled(on)  # its slider follows
-        self.nap_title.setEnabled(on)
-        self.naps_to_sleep_check.setEnabled(on)
+        # The limit stays usable with Ignore naps off: the nap rows of the
+        # Statistics and the Plots' nap kinds use it either way.
+        self.naps_to_sleep_check.setEnabled(self.ignore_naps_check.isChecked())
 
     def _sync_merge_enabled(self):
-        on = self.merge_check.isChecked()
-        self.merge_spin.setEnabled(on)
-        self.merge_title.setEnabled(on)
-        self.brief_to_wake_check.setEnabled(on)
+        # The limit stays usable with Ignore short wakes off (Statistics'
+        # short wake rows use it either way).
+        self.brief_to_wake_check.setEnabled(self.merge_check.isChecked())
 
     def _on_merge(self, *_):
         s = self.window.settings

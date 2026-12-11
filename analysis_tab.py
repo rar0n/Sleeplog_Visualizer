@@ -1016,9 +1016,9 @@ class InfoBox:
         self.box.set_zorder(6)
         ax.add_artist(self.box)
 
-    def place(self, x: float, ha: str):
+    def place(self, x: float, ha: str, y: float = 0.97):
         self.box.loc = AnchoredOffsetbox.codes[self.LOCS[ha]]
-        self.box.set_bbox_to_anchor((x, 0.97), self.ax.transAxes)
+        self.box.set_bbox_to_anchor((x, y), self.ax.transAxes)
 
     def get_window_extent(self, renderer):
         return self.box.get_window_extent(renderer)
@@ -1932,20 +1932,56 @@ class PlotCell(QWidget):
             self._xh = dict(vline=vline, parts=parts, size=size)
         return self._xh
 
-    def _crosshair_corner(self, rows: int, step_pt: float) -> float:
-        """The values' right edge (axes fraction): the top right corner, or
-        left of the legend when it reaches up where `rows` values go."""
+    def _boxes(self) -> list:
+        """Window extents of what the crosshair values must not cover: the
+        legend and the histograms' info boxes."""
+        renderer = self.canvas.get_renderer()
+        out = []
         legend = self.ax.get_legend()
-        if legend is None:
-            return 0.98
-        box = legend.get_window_extent(self.canvas.get_renderer())
+        if legend is not None and legend.get_visible():
+            out.append(legend.get_window_extent(renderer))
+        for box in (self._hover_text, self._sel_text):
+            if box is not None:
+                out.append(box.get_window_extent(renderer))
+        return out
+
+    def _place_values(self, texts: list, step_pt: float):
+        """Put the crosshair values (a column of annotations) at the top
+        right; if that covers the legend or an info box, left of the legend,
+        then top left, then under the legend: the first place that is free."""
+        if not texts:
+            return
+        renderer = self.canvas.get_renderer()
+        avoid = self._boxes()
         inv = self.ax.transAxes.inverted()
-        x0 = float(inv.transform((box.x0, box.y0))[0])
-        x1, y1 = (float(v) for v in inv.transform((box.x1, box.y1)))
-        needed = rows * step_pt * self.fig.dpi / 72.0 / max(self.ax.bbox.height, 1.0) + 0.03
-        return float(x0) - 0.01 if x1 > 0.6 and y1 > 1.0 - needed else 0.98
+        places = [(0.98, 0.97, "right")]
+        legend = self.ax.get_legend()
+        if legend is not None and avoid:
+            lb = avoid[0]
+            lx0, ly0 = (float(v) for v in inv.transform((lb.x0, lb.y0)))
+            lx1 = float(inv.transform((lb.x1, lb.y1))[0])
+            places += [(float(lx0) - 0.01, 0.97, "right"), (0.02, 0.97, "left"),
+                       (float(lx1), float(ly0) - 0.02, "right")]
+        else:
+            places.append((0.02, 0.97, "left"))
+
+        def put(x, y, ha):
+            for row, text in enumerate(texts):
+                text.set_horizontalalignment(ha)
+                text.xy = (x, y)
+                text.xyann = (0.0, -row * step_pt)
+
+        for x, y, ha in places:
+            put(x, y, ha)
+            ext = [t.get_window_extent(renderer) for t in texts]
+            if not any(e.overlaps(b) for e in ext for b in avoid):
+                return
+        put(*places[0])
 
     def _paint_crosshair(self):
+        """Draw the crosshair over the saved picture: its lines, then the
+        legend and info boxes again (so the lines go behind them), then the
+        values."""
         ax = self.ax
         x = self._xh_x
         art = self._crosshair_artists()
@@ -1955,17 +1991,25 @@ class PlotCell(QWidget):
         step = art["size"] * 1.7
         hits = [(part, y) for part in art["parts"] if part[0].get_visible()
                 for y in [line_y_at(part[0], x)] if y is not None]
-        right = self._crosshair_corner(len(hits), step)
-        for row, ((ln, hline, dot, text), y) in enumerate(hits):
+        texts = []
+        for (ln, hline, dot, text), y in hits:
             hline.set_data([left, x], [y, y])
             dot.set_data([x], [y])
+            ax.draw_artist(hline)
+            ax.draw_artist(dot)
             name = ln.get_label()
             name = "" if name.startswith("_") else f"{name} = "
             text.set_text(name + crosshair_value(self.plot, y))
-            text.xy = (right, 0.97)
-            text.xyann = (0.0, -row * step)
-            for artist in (hline, dot, text):
-                ax.draw_artist(artist)
+            texts.append(text)
+        legend = ax.get_legend()
+        if legend is not None and legend.get_visible():
+            ax.draw_artist(legend)
+        for box in (self._hover_text, self._sel_text):
+            if box is not None:
+                ax.draw_artist(box.box)
+        self._place_values(texts, step)
+        for text in texts:
+            ax.draw_artist(text)
 
     def _on_motion(self, event):
         self._crosshair_move(event, blit=self._drag is None and self._pan is None)
@@ -2194,17 +2238,29 @@ class PlotCell(QWidget):
         self.canvas.draw_idle()
 
     def _place_hover(self):
-        """Top center, unless that covers the selection's box: then top left."""
+        """Top center, unless that covers the selection's box or the legend:
+        then top left, then under the legend."""
         if self._hover_text is None:
             return
-        self._hover_text.place(0.5, "center")
-        if self._sel_text is None:
-            return
         renderer = self.canvas.get_renderer()
-        hover = self._hover_text.get_window_extent(renderer)
-        sel = self._sel_text.get_window_extent(renderer)
-        if hover.x1 > sel.x0 - 4:
-            self._hover_text.place(0.02, "left")
+        avoid = []
+        if self._sel_text is not None:
+            avoid.append(self._sel_text.get_window_extent(renderer))
+        legend = self.ax.get_legend()
+        places = [(0.5, 0.97, "center"), (0.02, 0.97, "left")]
+        if legend is not None and legend.get_visible():
+            lb = legend.get_window_extent(renderer)
+            avoid.append(lb)
+            inv = self.ax.transAxes.inverted()
+            ly0 = float(inv.transform((lb.x0, lb.y0))[1])
+            lx1 = float(inv.transform((lb.x1, lb.y1))[0])
+            places.append((float(lx1), float(ly0) - 0.02, "right"))
+        for x, y, ha in places:
+            self._hover_text.place(x, ha, y)
+            ext = self._hover_text.get_window_extent(renderer)
+            if not any(ext.overlaps(b) for b in avoid):
+                return
+        self._hover_text.place(0.5, "center")
 
     def _show_sel_text(self):
         """The selected bars' info box: top right, left of the legend."""

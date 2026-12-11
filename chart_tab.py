@@ -174,7 +174,7 @@ class ChartTab(QWidget):
         # ---- side panel ----
         panel_page = QWidget()
         panel_layout = QVBoxLayout(panel_page)
-        panel_layout.setContentsMargins(6, 0, 6, 6)
+        panel_layout.setContentsMargins(6, 0, 12, 6)  # room right of the groups' frames
         self.stats_panel = StatsPanel()
         panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
         # Quick options: copies of Settings -> Plots -> Ignore naps / short wakes.

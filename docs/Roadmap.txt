@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.5  Sleep / wake handling above Chart; limits always editable; side panel right margin;
+                crosshair behind legends / info boxes; values and hover box avoid the legend
 - 2026.12.11.4  Settings section Sleep / wake handling (Naps, Short wakes, Marked sleeps moved from
                 Plots); Add naps to the sleep before / Add short wakes to the wake after (lengths only)
 - 2026.12.11.3  One Background opacity (Settings → Plots → Plot legends and hover info) for legends,
