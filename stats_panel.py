@@ -69,6 +69,8 @@ ROWS = [
 # The totals, below a divider at the bottom of the panel (and last in the
 # PDF table), in the Statistics totals color.
 TOTAL_ROWS = [
+    ("naps_total", "Naps total time", ""),
+    ("brief_total", "Short wakes total time", ""),
     ("total_sleep", "Total sleep",
      "All the time asleep (naps included, merged short wakes left out); for the selection, "
      "the part inside it. h:mm; hover for days and the share of the logged time."),
@@ -78,8 +80,6 @@ TOTAL_ROWS = [
     ("total_span", "Total sleep + awake",
      "All the logged time, Total sleep plus Total awake: from the first sleep to the last "
      "wake-up (for the selection, its own span). h:mm; hover for days."),
-    ("naps_total", "Naps total time", ""),
-    ("brief_total", "Short wakes total time", ""),
 ]
 TOTAL_KEYS = tuple(key for key, _text, _tip in TOTAL_ROWS)
 
