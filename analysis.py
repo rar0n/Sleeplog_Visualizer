@@ -69,6 +69,7 @@ class Period:
     # (-5..+5). None = not rated / no dreams.
     sleep_quality: float | None = None
     dream_quality: float | None = None
+    last_pair: int = -1  # a sleep's last pair (merged over short wakes); -1 = pair_index
 
     @property
     def skip_onset(self) -> bool:
@@ -113,6 +114,11 @@ class LogAnalysis:
     nap_max_minutes: int = 0
     brief: list[Period] = field(default_factory=list)  # merged short wakes ("brief")
     merge_wakes: bool = False
+    merge_max_minutes: int = 0
+    # Every wake shorter than the short wake limit between two logged
+    # sleeps, merged or not (= brief when Ignore short wakes is on); for the
+    # Statistics panel, which shows them whatever the ignore settings.
+    short_wakes: list[Period] = field(default_factory=list)
 
 
 def episode_mark(marks: dict, first: int, last: int) -> str:
@@ -179,11 +185,18 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
 
     nap_limit_h = nap_max_minutes / 60.0
     result = LogAnalysis(times=disp, ignore_naps=ignore_naps, nap_max_minutes=nap_max_minutes,
-                         merge_wakes=merge_wakes)
+                         merge_wakes=merge_wakes, merge_max_minutes=merge_max_minutes)
     # Sleep episodes: pairs split by a wake under the merge limit join up.
     merge_h = merge_max_minutes / 60.0 if merge_wakes else 0.0
+    short_h = merge_max_minutes / 60.0
     episodes: list[list] = []  # [first pair, last pair, brief wakes]
     for p in range(len(ts) // 2):
+        if p > 0:
+            w0, w1 = 2 * p - 1, 2 * p
+            gap = (utc[w1] - utc[w0]).total_seconds() / 3600.0
+            if 0.0 <= gap < short_h:
+                result.short_wakes.append(Period("brief", utc[w0], utc[w1], disp[w0], disp[w1],
+                                                 p - 1, pair_cycle[p]))
         if episodes:
             gap = (utc[2 * p] - utc[2 * episodes[-1][1] + 1]).total_seconds() / 3600.0
             if 0.0 <= gap < merge_h:
@@ -203,11 +216,11 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
         sq, dq = episode_ratings(qualities, dreams, first, last)
         period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
                         False, tuple(brief), brief_as_sleep, mark, mark if skip_marked else "",
-                        sq, dq)
+                        sq, dq, last)
         if ignore_naps and period.hours < nap_limit_h:
             period = Period("sleep", utc[a], utc[b], disp[a], disp[b], first, pair_cycle[first],
                             True, tuple(brief), brief_as_sleep, mark,
-                            mark if skip_marked else "", sq, dq)
+                            mark if skip_marked else "", sq, dq, last)
         nap = period.is_nap
         result.sleeps.append(period)
         (result.naps if nap else result.main_sleeps).append(period)
@@ -249,19 +262,21 @@ class Summary:
     last: datetime | None
     span_days: float
     sleeps: Spread           # per sleep: main sleeps (all sleeps if naps aren't ignored)
-    naps: Spread             # only when ignoring naps
+    naps: Spread             # nap-sized sleeps (under the nap limit), ignored or not
     per_cycle: Spread | None  # sleep per blank-line group, naps included
     wakes: Spread
     cycle_length: Spread     # main sleep onset to the next onset
     sleep_per_day: float | None  # hours of sleep (naps included) per 24 h
     day_length: float | None     # tau estimate, hours
-    brief_wakes: Spread | None = None  # merged short wakes (hours), each one
+    brief_wakes: Spread | None = None  # short wakes (under the limit, merged or not), each one
     asleep: Spread | None = None       # main sleeps' time asleep (short wakes out)
     moon_corr: tuple[float, float, int] | None = None  # sleep length vs moon phase: r, p, n
     pg_peak: tuple[float, str] | None = None  # periodogram peak (hours, method), main sleeps
     total_sleep: float | None = None   # hours asleep in the range (naps in, short wakes out)
     total_awake: float | None = None   # the range's logged time not asleep, hours
     total_span: float | None = None    # the range's logged time, hours
+    naps_total: float | None = None    # hours asleep in nap-sized sleeps, in the range
+    brief_total: float | None = None   # hours of short wakes in the range
 
 
 # ---------- selections: one or more block ranges ----------
@@ -347,7 +362,8 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
 
     sleeps = [s for s in a.sleeps if hit(s)]
     main = [s for s in a.main_sleeps if hit(s)]
-    naps = [s for s in a.naps if hit(s)]
+    nap_sized = nap_sized_sleeps(a)
+    naps = [s for s in nap_sized if hit(s)]
     wakes = [w for w in a.wakes if hit(w)]
     cycles = None
     if a.cycles is not None:
@@ -358,6 +374,12 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
                for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)]
 
     total_sleep, total_span = _totals(a, spans)
+    naps_total = brief_total = None
+    if a.sleeps:
+        naps_total = max(sum(_overlap_hours(p, spans) for p in nap_sized)
+                         - sum(_overlap_hours(b, spans) for p in nap_sized for b in a.brief
+                               if p.start_utc <= b.start_utc and b.end_utc <= p.end_utc), 0.0)
+        brief_total = sum(_overlap_hours(b, spans) for b in a.short_wakes)
     total_awake = (max(total_span - total_sleep, 0.0) if total_span is not None
                    and total_sleep is not None else None)
     first = sleeps[0].start if sleeps else None
@@ -367,10 +389,42 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
     return Summary(first, last, span_h / 24.0, Spread.of([s.hours for s in main]),
                    Spread.of([s.hours for s in naps]), cycles, Spread.of([w.hours for w in wakes]),
                    Spread.of(lengths), per_day, estimate_day_length(main),
-                   Spread.of([b.hours for b in a.brief if in_range(b.start, start, end)]),
+                   Spread.of([b.hours for b in a.short_wakes if in_range(b.start, start, end)]),
                    Spread.of([s.asleep_hours for s in main]), _moon_corr(main),
                    periodogram_peak(main, pg) if pg else None, total_sleep, total_awake,
-                   total_span)
+                   total_span, naps_total, brief_total)
+
+
+def nap_sized_sleeps(a: LogAnalysis) -> list[Period]:
+    """The sleeps under the nap limit: the ignored naps, or with Ignore naps
+    off the sleeps that would be (counted as ordinary sleeps)."""
+    if a.ignore_naps:
+        return a.naps
+    limit = a.nap_max_minutes / 60.0
+    return [s for s in a.sleeps if s.hours < limit]
+
+
+def block_units(a: LogAnalysis) -> list[tuple[int, int]] | None:
+    """The chart's blocks (block k = entry k to k+1) grouped as the ignore
+    settings see them, in order and covering every block: each main sleep
+    with the short wakes merged into it (Ignore short wakes), and each time
+    awake between main sleeps with the naps in it (Ignore naps). A chart
+    selection grows to whole units. None when neither setting is on."""
+    if not (a.merge_wakes or a.ignore_naps) or len(a.times) < 2:
+        return None
+    n_blocks = len(a.times) - 1
+    units: list[tuple[int, int]] = []
+    pos = 0
+    for p in a.main_sleeps:
+        first = 2 * p.pair_index
+        last = 2 * (p.last_pair if p.last_pair >= 0 else p.pair_index)
+        if first > pos:
+            units.append((pos, first - 1))
+        units.append((first, last))
+        pos = last + 1
+    if pos < n_blocks:
+        units.append((pos, n_blocks - 1))
+    return units
 
 
 def _range_spans(start, end) -> list[tuple[datetime, datetime]] | None:

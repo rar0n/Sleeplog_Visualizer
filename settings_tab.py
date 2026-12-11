@@ -961,6 +961,21 @@ class SettingsTab(QWidget):
             "How opaque the legends' background is (0% = see-through, 100% = hides what is "
             "behind it), on the Plots tab and in PDF exports. Per theme.", self._on_plot_look)
 
+        xh_group = QGroupBox("")
+        xh_layout = QVBoxLayout(xh_group)
+        self.plot_crosshair_check = QCheckBox("Show crosshair")
+        self.plot_crosshair_check.setToolTip(
+            "A thin vertical line at the pointer in the plots; where it crosses a trend or "
+            "average line, a line to the y axis and that line's value at the top right, in "
+            "the line's color. Same as the Plots tab's Crosshair checkbox. Shared by all "
+            "themes.")
+        self.plot_crosshair_check.setChecked(bool(s.plot_crosshair))
+        self.plot_crosshair_check.toggled.connect(self._on_plot_crosshair)
+        xh_layout.addWidget(self.plot_crosshair_check)
+        self._color_row(xh_layout, "Crosshair color", [("!Text", "plot.crosshair")],
+                        "The crosshair's vertical line and its lines to the y axis (the values "
+                        "take their trend or average line's color).")
+
         mouse_group = QGroupBox("")
         mouse_layout = QVBoxLayout(mouse_group)
         self.drag_tol_spin = SliderSpinBox()
@@ -1144,6 +1159,7 @@ class SettingsTab(QWidget):
                            grid.block("Scatter points", points_group, "half"),
                            grid.block("Text", text_group, "half"),
                            grid.block("Plot legends", legend_group, "half"),
+                           grid.block("Crosshair", xh_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
@@ -1583,6 +1599,17 @@ class SettingsTab(QWidget):
         if check.isChecked() != bool(on):
             check.setChecked(bool(on))  # its handler saves, refreshes and syncs back
 
+    def _on_plot_crosshair(self, on: bool):
+        """Same as the Plots tab's Crosshair checkbox (kept in step)."""
+        check = self.window.analysis_tab.crosshair_check
+        if check.isChecked() != bool(on):
+            check.setChecked(bool(on))  # its handler saves and syncs back
+
+    def sync_plot_crosshair(self):
+        self.plot_crosshair_check.blockSignals(True)
+        self.plot_crosshair_check.setChecked(bool(self.window.settings.plot_crosshair))
+        self.plot_crosshair_check.blockSignals(False)
+
     def sync_legends(self):
         self.legends_check.blockSignals(True)
         self.legends_check.setChecked(bool(self.window.settings.plot_legends))
@@ -1736,6 +1763,7 @@ class SettingsTab(QWidget):
             widget.blockSignals(False)
         self._sync_merge_enabled()
         self.sync_legends()
+        self.sync_plot_crosshair()
         if hasattr(self.window, "save_load_tab"):
             self.window.save_load_tab.sync_export_options()
             self.window.chart_tab.sync_analysis_options()

@@ -137,7 +137,7 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime"
               "sm_include_ratings", "sm_skip_default_quality",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
-              "chart_moon", "plot_legends", "verify_long_sleep_hours", "verify_long_wake_hours",
+              "chart_moon", "plot_legends", "plot_crosshair", "verify_long_sleep_hours", "verify_long_wake_hours",
               "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
               "pdf_chart_range", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_chart_mark_selection", "pdf_plots_landscape",
               "pdf_plots_rows", "pdf_plots_cols")
@@ -283,6 +283,8 @@ class AppSettings:
     chart_moon: bool = False
     # Working state: the Plots tab's "Plot legends" checkbox.
     plot_legends: bool = True
+    # Working state: the Plots tab's "Crosshair" checkbox.
+    plot_crosshair: bool = False
     # Chart moon markers (global): "new_full", "quarters" or "eight" phases
     # (analysis.MOON_MARKER_SETS).
     moon_markers: str = "quarters"

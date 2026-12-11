@@ -127,6 +127,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "hover_info_bg": "#000000",
             "sel_info_text": "#c9d6f5",
             "sel_info_bg": "#000000",
+            "crosshair": "#ffcc55",
         },
     },
     "Light": {
@@ -212,6 +213,7 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "hover_info_bg": "#ffffff",
             "sel_info_text": "#1a3f9f",
             "sel_info_bg": "#ffffff",
+            "crosshair": "#d07000",
         },
     },
 }
@@ -362,6 +364,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "The hovered bar's info box (top center of histograms): text (Fg) and "
                  "background (Bg). The background's translucency is the Bar info opacity "
                  "setting."),
+        ColorRow("Crosshair", "plot.crosshair", None,
+                 "The Plots tab's crosshair (Crosshair checkbox): the line at the pointer and "
+                 "the lines from it to the y axis where it crosses trend and average lines."),
         ColorRow("Selection info", "plot.sel_info_text", "plot.sel_info_bg",
                  "The selected bars' info box (top right of histograms): text (Fg) and "
                  "background (Bg). The background's translucency is the Bar info opacity "
@@ -381,7 +386,7 @@ INLINE_COLORS = {
     "chart.stats_text", "chart.stats_total",
     "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",
     "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.periodogram", "plot.breakeven", "plot.pressure", "plot.threshold", "plot.hover", "plot.hover_info_text",
-    "plot.hover_info_bg", "plot.sel_info_text", "plot.sel_info_bg",
+    "plot.hover_info_bg", "plot.sel_info_text", "plot.sel_info_bg", "plot.crosshair",
 }
 
 

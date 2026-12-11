@@ -138,6 +138,7 @@
   "chart_prediction": false,
   "chart_moon": false,
   "plot_legends": true,
+  "plot_crosshair": false,
   "moon_markers": "quarters",
   "moon_view": "north",
   "trend_fit_days": 14,

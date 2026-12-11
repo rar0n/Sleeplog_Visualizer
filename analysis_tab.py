@@ -47,6 +47,11 @@ Mouse, in a plot:
     day behind the selected bars or points, as one or more block ranges;
     replaces the selection there and scrolls to the first; stays on this
     tab); Zoom to selection; Reset view; Clear plot selection.
+  - Crosshair (the tab's checkbox, plot_crosshair): a thin vertical line
+    at the pointer; where it crosses a trend, average or fit line (gid
+    TRACK_GID), a dashed line to the y axis and that line's value at the
+    top right (left of the legend if that is up there), in its color.
+    Blitted over the picture saved on each draw (draw_event).
   - Auto range on: y follows what's visible. Off: y stays put, and Set
     range fits it once. Reset view shows everything again.
   - Link x axes: zooming, panning and x selections in one plot do the
@@ -78,6 +83,7 @@ from matplotlib.collections import PathCollection
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 from PySide6.QtCore import Qt
@@ -895,7 +901,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                     ax.plot(layer.xs, moving_average(layer.xs, layer.ys, o.ma_days),
                             color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
                             linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"),
-                            zorder=4, label=f"{label(layer)}: {o.ma_days}-day average")
+                            zorder=4, label=f"{label(layer)}: {o.ma_days}-day average",
+                            gid=TRACK_GID)
             sp = A.Spread.of(layer.ys)
             infos.append(f"{sp.n} {_layer_name(layer, plot)}, mean {A.fmt_hm(sp.mean)}")
         if any(layer.xs for layer in layers):
@@ -950,6 +957,41 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
     return info, hist
 
 
+# The gid of trend, moving average and fit lines: the crosshair reads their
+# values where it crosses them (PlotCell._paint_crosshair).
+TRACK_GID = "sl_track"
+
+
+def line_y_at(line, x: float) -> float | None:
+    """The y of a drawn line at data x (linear between its points; the
+    first crossing when it passes x more than once), or None."""
+    xy = np.asarray(line.get_xydata(), dtype=float)
+    if len(xy) < 2:
+        return None
+    a, b = xy[:-1, 0], xy[1:, 0]
+    ya, yb = xy[:-1, 1], xy[1:, 1]
+    ok = (np.isfinite(a) & np.isfinite(b) & np.isfinite(ya) & np.isfinite(yb)
+          & (np.minimum(a, b) <= x) & (x <= np.maximum(a, b)))
+    idx = np.flatnonzero(ok)
+    if not idx.size:
+        return None
+    i = int(idx[0])
+    t = 0.0 if b[i] == a[i] else (x - a[i]) / (b[i] - a[i])
+    return float(ya[i] + t * (yb[i] - ya[i]))
+
+
+def crosshair_value(plot: str, y: float) -> str:
+    """A tracked line's y as text, in the plot's y units."""
+    if plot == SCATTER_PHASE:
+        m = int(round((y % 24.0) * 60)) % 1440
+        return f"{m // 60:02d}:{m % 60:02d}"
+    if plot in QUALITY_PLOTS:
+        return f"{y:.1f}"
+    if plot == NAP_COMP:
+        return f"{y:.0f} min"
+    return A.fmt_hm(y)
+
+
 def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
                 flipped: bool = False) -> str:
     """Least-squares line through the layer's points, in its moving average
@@ -978,7 +1020,7 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
     hourly = phase and o.phase_line == "hourly"
     style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
                  linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4,
-                 label=f"{name}: {'average per hour' if hourly else 'trend'}")
+                 label=f"{name}: {'average per hour' if hourly else 'trend'}", gid=TRACK_GID)
     if hourly:
         return _hourly_phase_line(ax, x, y, style, kind, flipped)
     slope, icpt = np.polyfit(x, y, 1)
@@ -1016,7 +1058,8 @@ def _draw_quality(ax, plot, layers, c, o: PlotOptions, color, label, infos, what
     for layer in layers:
         kind = layer.kind
         line = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
-                    linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4)
+                    linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4,
+                    gid=TRACK_GID)
         if layer.xs:
             ax.scatter(layer.xs, layer.ys, s=o.get("scatter_size", 12) * 1.5, color=color(layer),
                        alpha=o.get("scatter_opacity_pct", 70) / 100.0, edgecolors="none",
@@ -1124,7 +1167,8 @@ def _draw_circadian(ax, layers, c, o, color, label, infos, tick_pt, label_pt) ->
         kind = layer.kind
         style = dict(color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5), zorder=4)
         name = label(layer)
-        ax.plot(centers, mean, linestyle="-", label=f"{name}: mean length", **style)
+        ax.plot(centers, mean, linestyle="-", label=f"{name}: mean length", gid=TRACK_GID,
+                **style)
         ax.plot(centers, share * scale, linestyle="--",
                 label=f"{name}: share of starts (right axis)", **style)
     sec = ax.secondary_yaxis("right", functions=(lambda v: v / scale, lambda v: v * scale))
@@ -1213,11 +1257,11 @@ def _draw_nap_comp(ax, layer: Layer, c: dict, o: "PlotOptions", infos: list[str]
         sizes = 10 + 60 * counts / counts.max()
         style = dict(color=c["ma_nap"], linewidth=o.get("ma_nap_width", 1.5), zorder=4)
         ax.plot(centers, means, linestyle=":", marker="o", markersize=5,
-                label="Mean per half hour (dot size = cycles)", **style)
+                label="Mean per half hour (dot size = cycles)", gid=TRACK_GID, **style)
         ax.scatter(centers, means, s=sizes, color=c["ma_nap"], zorder=5, edgecolors="none")
         if expo is not None and o.trend_enabled:
             xs = np.linspace(0.0, max(layer.xs), 200)
-            ax.plot(xs, expo[0] * np.exp(-expo[1] * xs), linestyle="-",
+            ax.plot(xs, expo[0] * np.exp(-expo[1] * xs), linestyle="-", gid=TRACK_GID,
                     label=f"Fit: {expo[0]:.0f} min \u00d7 e^({-expo[1]:+.2f} \u00d7 hours)", **style)
         if slope is not None:
             infos.append(f"4-8 h sleeps: per hour less main sleep, {slope:+.0f} min of naps")
@@ -1454,11 +1498,17 @@ class PlotCell(QWidget):
         self._hover_text = None  # its info box, top center
         self._sel_text = None    # the selected bars' info box, top right
         self._pan: dict | None = None
+        # Crosshair (the tab's Crosshair checkbox): blitted over the picture
+        # saved on each draw, so moving it redraws only a few small artists.
+        self._xh_bg = None            # the plot's picture without the crosshair
+        self._xh_x: float | None = None  # its data x, None = hidden
+        self._xh: dict | None = None  # its artists, made on first use after a draw
+        self.canvas.mpl_connect("draw_event", self._on_draw_event)
         self.canvas.mpl_connect("button_press_event", self._on_press)
         self.canvas.mpl_connect("motion_notify_event", self._on_motion)
         self.canvas.mpl_connect("button_release_event", self._on_release)
         self.canvas.mpl_connect("scroll_event", self._on_scroll)
-        self.canvas.mpl_connect("figure_leave_event", lambda _e: self._set_hover(None))
+        self.canvas.mpl_connect("figure_leave_event", self._on_leave)
         self._sync_buttons()
 
     def choice(self) -> list[str]:
@@ -1527,6 +1577,7 @@ class PlotCell(QWidget):
         self._span_patch = self._band_patch = None
         self._band = self._drag = None
         self._hover_key = self._hover_text = self._sel_text = None
+        self._xh = None  # ax.clear() in draw_plot dropped the crosshair's artists
         self._base_info, self._hist = draw_plot(self.fig, self.ax, self.plot, self.layers,
                                                 range_text, options, self._moons())
         self.info_label.setText(self._base_info)
@@ -1768,7 +1819,121 @@ class PlotCell(QWidget):
             else:
                 self._set_span((x, x), (y, y) if mode == "rect" else None, link=False)
 
+    def _on_leave(self, _event):
+        self._set_hover(None)
+        self._crosshair_move(None)
+
+    # ---------- crosshair ----------
+
+    def _crosshair_on(self) -> bool:
+        return (bool(self.tab.window.settings.plot_crosshair) and self.layers is not None
+                and self._options is not None)
+
+    def crosshair_changed(self):
+        """The Crosshair checkbox changed: redraw, which saves (or drops) the
+        picture it is drawn over."""
+        self._xh_x = None
+        self.canvas.draw_idle()
+
+    def _on_draw_event(self, _event):
+        """After every draw: keep the new picture for the crosshair, and put
+        the crosshair back on it where the pointer is."""
+        self._xh_bg = self.canvas.copy_from_bbox(self.fig.bbox) if self._crosshair_on() else None
+        if self._xh_bg is not None and self._xh_x is not None:
+            self._paint_crosshair()  # into this draw's picture, shown with it
+
+    def _crosshair_move(self, event, blit: bool = True):
+        """Move the crosshair to the pointer (event None or outside the plot
+        area: hide it). blit=False only notes the place, for a redraw that
+        is already coming (a drag)."""
+        x = None
+        if (self._xh_bg is not None and event is not None and event.x is not None
+                and self._pan is None and self._region(event) == "plot"):
+            x = self._data_xy(event)[0]
+        if self._xh_bg is None or (x is None and self._xh_x is None):
+            self._xh_x = None
+            return
+        self._xh_x = x
+        if not blit:
+            return
+        self.canvas.restore_region(self._xh_bg)
+        if x is not None:
+            self._paint_crosshair()
+        self.canvas.blit(self.fig.bbox)
+
+    def _crosshair_artists(self) -> dict:
+        """The crosshair's artists, made once per draw: the vertical line and,
+        per tracked line (TRACK_GID: trend, average, fit), a line to the y
+        axis, a dot where it crosses, and a value at the top right. Added
+        with add_artist, which leaves the axes' data limits alone."""
+        if self._xh is None:
+            ax = self.ax
+            c = self._options.colors
+            color = c.get("crosshair", c["text"])
+            size = self._options.font_sizes()[2]
+            opacity = self._options.get("legend_opacity_pct", 85) / 100.0
+
+            def line(transform=None, **kw):
+                artist = Line2D([], [], animated=True, **kw)
+                if transform is not None:
+                    artist.set_transform(transform)
+                ax.add_artist(artist)
+                return artist
+
+            tracked = [ln for ln in ax.get_lines() if ln.get_gid() == TRACK_GID]
+            vline = line(ax.get_xaxis_transform(), color=color, linewidth=0.8, zorder=7)
+            parts = []
+            for ln in tracked:
+                hline = line(color=color, linewidth=0.7, linestyle=(0, (4, 3)), zorder=7)
+                dot = line(color=ln.get_color(), marker="o", markersize=4, linestyle="none",
+                           zorder=8)
+                text = ax.annotate(
+                    "", xy=(0.98, 0.97), xycoords="axes fraction", xytext=(0, 0),
+                    textcoords="offset points", ha="right", va="top", fontsize=size,
+                    color=ln.get_color(), zorder=8, animated=True,
+                    bbox=dict(boxstyle="round,pad=0.2", facecolor=c["background"],
+                              edgecolor="none", alpha=opacity))
+                parts.append((ln, hline, dot, text))
+            self._xh = dict(vline=vline, parts=parts, size=size)
+        return self._xh
+
+    def _crosshair_corner(self, rows: int, step_pt: float) -> float:
+        """The values' right edge (axes fraction): the top right corner, or
+        left of the legend when it reaches up where `rows` values go."""
+        legend = self.ax.get_legend()
+        if legend is None:
+            return 0.98
+        box = legend.get_window_extent(self.canvas.get_renderer())
+        inv = self.ax.transAxes.inverted()
+        x0 = float(inv.transform((box.x0, box.y0))[0])
+        x1, y1 = (float(v) for v in inv.transform((box.x1, box.y1)))
+        needed = rows * step_pt * self.fig.dpi / 72.0 / max(self.ax.bbox.height, 1.0) + 0.03
+        return float(x0) - 0.01 if x1 > 0.6 and y1 > 1.0 - needed else 0.98
+
+    def _paint_crosshair(self):
+        ax = self.ax
+        x = self._xh_x
+        art = self._crosshair_artists()
+        art["vline"].set_data([x, x], [0.0, 1.0])
+        ax.draw_artist(art["vline"])
+        left = min(ax.get_xlim())
+        step = art["size"] * 1.7
+        hits = [(part, y) for part in art["parts"] if part[0].get_visible()
+                for y in [line_y_at(part[0], x)] if y is not None]
+        right = self._crosshair_corner(len(hits), step)
+        for row, ((ln, hline, dot, text), y) in enumerate(hits):
+            hline.set_data([left, x], [y, y])
+            dot.set_data([x], [y])
+            name = ln.get_label()
+            name = "" if name.startswith("_") else f"{name} = "
+            text.set_text(name + crosshair_value(self.plot, y))
+            text.xy = (right, 0.97)
+            text.xyann = (0.0, -row * step)
+            for artist in (hline, dot, text):
+                ax.draw_artist(artist)
+
     def _on_motion(self, event):
+        self._crosshair_move(event, blit=self._drag is None and self._pan is None)
         if self._pan is not None and event.x is not None:
             p = self._pan
             dx, dy = event.x - p["px"], event.y - p["py"]
@@ -2228,6 +2393,15 @@ class AnalysisTab(QWidget):
             "Show the legend (which color is which kind) on plots with more than one kind.")
         self.legend_check.toggled.connect(self._on_legends)
         controls.addWidget(self.legend_check)
+        self.crosshair_check = QCheckBox("Crosshair")
+        self.crosshair_check.setChecked(bool(window.settings.plot_crosshair))
+        self.crosshair_check.setToolTip(
+            "A thin vertical line at the pointer in the plots. Where it crosses a trend or "
+            "average line, a line runs from there to the y axis, and that line's value is "
+            "written at the top right in the line's color. Color: Settings \u2192 Plots "
+            "\u2192 Crosshair.")
+        self.crosshair_check.toggled.connect(self._on_crosshair)
+        controls.addWidget(self.crosshair_check)
         controls.addStretch(1)
         self.grid_note = QLabel("")
         controls.addWidget(self.grid_note)
@@ -2310,6 +2484,14 @@ class AnalysisTab(QWidget):
                 cell.set_x_view(source.xlim, propagate=False)
 
     # ---------- refreshing ----------
+
+    def _on_crosshair(self, on: bool):
+        s = self.window.settings
+        s.plot_crosshair = bool(on)
+        s.save_quiet()
+        self.window.settings_tab.sync_plot_crosshair()
+        for cell in self.cells:
+            cell.crosshair_changed()
 
     def _on_legends(self, on: bool):
         s = self.window.settings

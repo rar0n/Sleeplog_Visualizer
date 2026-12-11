@@ -1,6 +1,10 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.1  Plots tab Crosshair (values of trend / average lines; Settings → Plots → Crosshair);
+                chart selection grows over merged short wakes / ignored naps; Statistics: nap and
+                short wake rows always shown, totals below a divider (+ Naps / Short wakes total
+                time), Wake rows' tooltips follow Ignore naps
 - 2026.12.10.15 Chart side panel "Quick options" group
 - 2026.12.10.14 Chart side panel copies of Ignore naps / Ignore short wakes
 - 2026.12.10.13 Sleep table: delete several selected rows (button and right-click)
@@ -141,5 +145,8 @@ Planned
 - More chart types (Ragnar to describe); more plot types later. Ragnar has a saved web page of an
   old sleep program to read for plot ideas (after the projection algorithms).
 - PDF export; editing directly on the chart.
+- Idea under discussion (2026-12-11, no code yet): "collate" naps and short wakes into the
+  neighbouring sleep or wake instead of leaving them out (e.g. a nap's time added to the
+  previous main sleep's length, onset and wake-up unchanged).
 
 GUI and layout get tweaked as features land.

@@ -3,12 +3,15 @@ StatsPanel: the Statistics block in the Chart tab's side panel. A grid of
 rows (Sleep: mean, Wake: mean, Cycle length, Day length...) with one column
 for all data and one for the selection. Values come from
 analysis.summarize(); the median / SD / count of each row are in its
-tooltip, so the grid stays narrow.
+tooltip, so the grid stays narrow. The nap and short wake rows show
+whatever the ignore settings (their tooltips say how they are counted now);
+below a divider at the bottom, the totals (Total sleep / awake, Naps and
+Short wakes total time), then the note.
 """
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QVBoxLayout
+from PySide6.QtWidgets import QFrame, QGridLayout, QGroupBox, QLabel, QVBoxLayout
 
 import analysis as A
 from settings_page import italic_note
@@ -25,34 +28,27 @@ def _spread_tip(name: str, sp: A.Spread) -> str:
     return ", ".join(parts) + " (h:mm)."
 
 
-# (row key, label, row tooltip). The rows "naps*" only show when naps are
-# ignored; "per_cycle" only when the log has blank-line groups.
+# (row key, label, row tooltip). "per_cycle" only shows when the log has
+# blank-line groups, "asleep_mean" only with short wakes ignored. Rows whose
+# meaning depends on the ignore settings get their tooltip from row_tip().
 ROWS = [
     ("span", "Days", "Days from the first to the last logged entry."),
     ("sleep_n", "Sleeps", "Number of sleeps (main sleeps when naps are ignored)."),
-    ("total_sleep", "Total sleep",
-     "All the time asleep (naps included, merged short wakes left out); for the selection, "
-     "the part inside it. h:mm; hover for days and the share of the logged time."),
-    ("total_awake", "Total awake",
-     "All the logged time not asleep: from the first sleep to the last wake-up (for the "
-     "selection, its own span), less Total sleep. h:mm; hover for days and share."),
     ("sleep_mean", "Sleep: mean", "Average length of one sleep (main sleeps when naps are ignored)."),
     ("sleep_median", "Sleep: median", "Middle value of the sleep lengths: half are shorter, half longer."),
     ("per_cycle", "Sleep: per cycle",
      "Average sleep per cycle, a cycle being one blank-line group in the log, naps included."),
-    ("naps_n", "Naps", "Number of sleeps shorter than the nap limit (Settings → Plots)."),
-    ("naps_mean", "Nap: mean", "Average length of one nap."),
+    ("naps_n", "Naps", ""),
+    ("naps_mean", "Nap: mean", "Average length of one nap (a sleep under the nap limit)."),
     ("asleep_mean", "Sleep: time asleep",
      "Average time actually asleep per sleep: its length less the merged short wakes "
      "(shown when short wakes are ignored)."),
-    ("brief_n", "Short wakes",
-     "Short wakes merged into sleeps (Settings → Plots → Short wakes): \"wake after sleep "
-     "onset\", counted as sleep like ignored naps count as awake."),
-    ("brief_mean", "Short wake: mean", "Average length of one merged short wake."),
-    ("wake_mean", "Wake: mean", "Average time awake between main sleeps (naps count as awake)."),
-    ("wake_median", "Wake: median", "Middle value of the times awake between main sleeps."),
-    ("cycle_mean", "Cycle: mean",
-     "Average time from falling asleep to falling asleep the next time (main sleeps)."),
+    ("brief_n", "Short wakes", ""),
+    ("brief_mean", "Short wake: mean",
+     "Average length of one short wake (a wake under the short wake limit)."),
+    ("wake_mean", "Wake: mean", ""),
+    ("wake_median", "Wake: median", ""),
+    ("cycle_mean", "Cycle: mean", ""),
     ("per_day", "Sleep per 24 h",
      "Total time asleep (naps included, merged short wakes left out), divided by the logged days."),
     ("moon", "Moon ↔ sleep length",
@@ -68,6 +64,50 @@ ROWS = [
      "range in Settings → Plots → Periodogram (the Chart's Use periodogram peak, and a "
      "Periodogram plot of Sleep)."),
 ]
+
+# The totals, below a divider at the bottom of the panel (and last in the
+# PDF table), in the Statistics totals color.
+TOTAL_ROWS = [
+    ("total_sleep", "Total sleep",
+     "All the time asleep (naps included, merged short wakes left out); for the selection, "
+     "the part inside it. h:mm; hover for days and the share of the logged time."),
+    ("total_awake", "Total awake",
+     "All the logged time not asleep: from the first sleep to the last wake-up (for the "
+     "selection, its own span), less Total sleep. h:mm; hover for days and share."),
+    ("naps_total", "Naps total time", ""),
+    ("brief_total", "Short wakes total time", ""),
+]
+TOTAL_KEYS = tuple(key for key, _text, _tip in TOTAL_ROWS)
+
+
+def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool) -> str:
+    """A row's tooltip for the current Ignore naps / Ignore short wakes."""
+    between = ("main sleeps (ignored naps count as awake)" if ignore_naps
+               else "sleeps (naps count as sleeps)")
+    brief = (" Merged short wakes count as sleep, not as wakes." if merge_wakes
+             else " Short wakes count as wakes too.")
+    nap_state = ("ignored: counted as awake time, left out of the sleep rows above"
+                 if ignore_naps else "not ignored: also counted in the Sleep rows above")
+    brief_state = ("ignored: merged into the sleeps around them" if merge_wakes
+                   else "not ignored: also counted in the Wake rows")
+    tips = {
+        "naps_n": "Number of sleeps shorter than the nap limit (Settings → Plots → Naps). "
+                  f"Shown whatever the setting; naps are now {nap_state}.",
+        "brief_n": "Number of wakes shorter than the short wake limit between two sleeps "
+                   "(Settings → Plots → Short wakes, \"wake after sleep onset\"). Shown "
+                   f"whatever the setting; short wakes are now {brief_state}.",
+        "wake_mean": f"Average time awake between {between}.{brief}",
+        "wake_median": f"Middle value of the times awake between {between}.",
+        "cycle_mean": "Average time from falling asleep to falling asleep the next time ("
+                      + ("main sleeps" if ignore_naps else "every sleep, naps included") + ").",
+        "naps_total": "All the time asleep in naps (sleeps under the nap limit), whatever the "
+                      "Ignore naps setting; part of Total sleep either way. For the selection, "
+                      "the part inside it.",
+        "brief_total": "All the time in short wakes (wakes under the short wake limit), "
+                       "whatever the Ignore short wakes setting; part of Total awake either "
+                       "way. For the selection, the part inside it.",
+    }
+    return tips.get(key, tip)
 
 
 def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
@@ -87,7 +127,8 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
         "per_day": (A.fmt_hm(sm.sleep_per_day), ""),
         "tau": (A.fmt_hms(sm.day_length), A.fmt_hms(sm.day_length, 3)),
     }
-    for key, hours in (("total_sleep", sm.total_sleep), ("total_awake", sm.total_awake)):
+    for key, hours in (("total_sleep", sm.total_sleep), ("total_awake", sm.total_awake),
+                       ("naps_total", sm.naps_total), ("brief_total", sm.brief_total)):
         if hours is not None:
             share = (f", {100.0 * hours / sm.total_span:.0f}% of {A.fmt_hm(sm.total_span)} logged"
                      if sm.total_span else "")
@@ -111,11 +152,10 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
 
 
 def row_visible(key: str, ignore_naps: bool, merge_wakes: bool, has_cycles: bool) -> bool:
-    """Whether a ROWS row applies: naps rows only with naps ignored, short
-    wake rows only with short wakes ignored, per cycle only with groups."""
-    if key.startswith("naps"):
-        return ignore_naps
-    if key.startswith("brief") or key == "asleep_mean":
+    """Whether a row applies: time asleep only with short wakes ignored (it
+    is the sleep length less the merged ones), per cycle only with groups.
+    The nap and short wake rows show whatever the ignore settings."""
+    if key == "asleep_mean":
         return merge_wakes
     if key == "per_cycle":
         return has_cycles
@@ -128,10 +168,8 @@ def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
     cols = [_values(sm) for sm in summaries]
     has_cycles = bool(summaries) and summaries[0] is not None and summaries[0].per_cycle is not None
     return [(text, [c.get(key, (DASH, ""))[0] for c in cols])
-            for key, text, _tip in ROWS if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
-
-
-TOTAL_KEYS = ("total_sleep", "total_awake")
+            for key, text, _tip in ROWS + TOTAL_ROWS
+            if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
 
 
 class StatsPanel(QGroupBox):
@@ -146,9 +184,20 @@ class StatsPanel(QGroupBox):
             head.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             grid.addWidget(head, 0, col)
         self._labels: dict[str, tuple[QLabel, QLabel, QLabel]] = {}
-        for r, (key, text, tip) in enumerate(ROWS, start=1):
+        self._tips: dict[str, str] = {}
+        rows = [*ROWS, None, *TOTAL_ROWS]  # None: the divider above the totals
+        for r, row in enumerate(rows, start=1):
+            if row is None:
+                line = QFrame()
+                line.setFrameShape(QFrame.HLine)
+                line.setFrameShadow(QFrame.Plain)
+                self.divider = line
+                grid.addWidget(line, r, 0, 1, 3)
+                continue
+            key, text, tip = row
             name = QLabel(text)
-            name.setToolTip(tip)
+            name.setToolTip(row_tip(key, tip, False, False))
+            self._tips[key] = tip
             cells = []
             for col in (1, 2):
                 cell = QLabel(DASH)
@@ -166,6 +215,7 @@ class StatsPanel(QGroupBox):
     def set_colors(self, text: str, total: str):
         """Theme colors: normal text, and the Total sleep / Total awake rows."""
         self.setStyleSheet(f"QLabel {{ color: {text}; }}")
+        self.divider.setStyleSheet(f"color: {text};")
         for key in TOTAL_KEYS:
             for w in self._labels[key]:
                 w.setStyleSheet(f"color: {total};")
@@ -178,6 +228,7 @@ class StatsPanel(QGroupBox):
             visible = row_visible(key, ignore_naps, merge_wakes, has_cycles)
             for w in (name, *cells):
                 w.setVisible(visible)
+            name.setToolTip(row_tip(key, self._tips[key], ignore_naps, merge_wakes))
             for cell, values in zip(cells, cols):
                 text, tip = values.get(key, (DASH, ""))
                 cell.setText(text)

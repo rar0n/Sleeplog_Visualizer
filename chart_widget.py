@@ -39,7 +39,10 @@ Interaction:
     the marker, so double-plotted copies light up too. A click without
     dragging selects that one block; a click outside the logged data, or
     Esc, clears it. Ctrl+drag (or Ctrl+click) adds a range to the selection;
-    Ctrl+click on a selected block takes that block out. The selection is a
+    Ctrl+click on a selected block takes that block out. With Ignore short
+    wakes or Ignore naps on, every range grows to whole units
+    (analysis.block_units, from units_provider): a sleep with the short
+    wakes merged into it, or a time awake with the naps in it. The selection is a
     tuple of (first, last) ranges (analysis.Selection). Drawn as a blitted
     overlay, like the crosshair.
   - Hover: a full-height crosshair + date/time readout (above the plot
@@ -457,6 +460,9 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._shift_anchor: int | None = None
         self._shift_base = None
         self._selection_artist = None
+        # () -> (unit starts, units) from analysis.block_units, or None:
+        # selections grow to whole units (Ignore short wakes / Ignore naps).
+        self.units_provider = None
         self._ts: list[datetime] = []  # display-time timestamps of the last render
         self._display_tz: TimezoneSettings | None = None
         self._local_tz: TimezoneSettings | None = None
@@ -562,6 +568,18 @@ class ActogramCanvas(FigureCanvasQTAgg):
             self._shift_anchor = self._shift_base = None
         self._blit_overlays()
 
+    def _expand(self, first: int, last: int) -> tuple[int, int]:
+        """Blocks first..last grown to whole units (a sleep with its merged
+        short wakes, a time awake with its ignored naps), when the ignore
+        settings group blocks; else unchanged."""
+        found = self.units_provider() if self.units_provider is not None else None
+        if not found:
+            return first, last
+        starts, units = found
+        i = max(bisect_right(starts, first) - 1, 0)
+        j = max(bisect_right(starts, last) - 1, 0)
+        return min(first, units[i][0]), max(last, units[j][1])
+
     def _emit_selection(self):
         if self._selection_callback is not None:
             self._selection_callback(self.selection)
@@ -638,7 +656,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 # Past either end of the log: stop at its first/last block.
                 k = 0 if target < self._ts[0] else len(self._ts) - 2
             if k is not None:
-                dragged = (min(self._drag_anchor, k), max(self._drag_anchor, k))
+                dragged = self._expand(min(self._drag_anchor, k), max(self._drag_anchor, k))
                 sel = normalize_selection(list(self._drag_base or ()) + [dragged])
                 if sel != self.selection:
                     self.selection = sel
@@ -814,18 +832,21 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 # here (dragging on adjusts it); the other ranges stay.
                 self._drag_base = self._shift_base
                 self._drag_anchor = self._shift_anchor
-                dragged = (min(self._shift_anchor, k), max(self._shift_anchor, k))
+                dragged = self._expand(min(self._shift_anchor, k), max(self._shift_anchor, k))
                 self.selection = normalize_selection(list(self._shift_base or ()) + [dragged])
                 self._blit_overlays()
             elif ctrl and k is not None and self.selection:
-                # Ctrl: add a range. Ctrl+click on a selected block takes it out.
+                # Ctrl: add a range. Ctrl+click on a selected block takes it
+                # out (with its whole unit, see _expand).
                 inside = next((r for r in self.selection if r[0] <= k <= r[1]), None)
                 if inside is not None and self._drag_anchor is None:
-                    rest = [r for r in self.selection if r != inside]
-                    if inside[0] < k:
-                        rest.append((inside[0], k - 1))
-                    if k < inside[1]:
-                        rest.append((k + 1, inside[1]))
+                    u0, u1 = self._expand(k, k)
+                    rest = []
+                    for r in self.selection:
+                        if r[0] < u0:
+                            rest.append((r[0], min(r[1], u0 - 1)))
+                        if r[1] > u1:
+                            rest.append((max(r[0], u1 + 1), r[1]))
                     self.selection = normalize_selection(rest)
                     self._shift_anchor = self._shift_base = None
                     self._blit_overlays()
@@ -840,7 +861,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 if k is None:
                     self.selection = None
                 else:
-                    self.selection = normalize_selection(list(self._drag_base or ()) + [(k, k)])
+                    self.selection = normalize_selection(list(self._drag_base or ())
+                                                         + [self._expand(k, k)])
                 self._blit_overlays()
             if k is None:
                 self._emit_selection()  # cleared

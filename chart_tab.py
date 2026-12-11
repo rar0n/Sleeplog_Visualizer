@@ -147,6 +147,8 @@ class ChartTab(QWidget):
         chart_row = QHBoxLayout()
         self.canvas = ActogramCanvas()
         self.canvas.set_selection_callback(self._on_canvas_selection)
+        self.canvas.units_provider = self._block_units
+        self._units_cache: tuple = (None, None)
         self.canvas.setContextMenuPolicy(Qt.CustomContextMenu)
         self.canvas.customContextMenuRequested.connect(self._context_menu)
         self.canvas.set_wheel_callback(self.on_wheel)
@@ -582,6 +584,18 @@ class ChartTab(QWidget):
         else:
             rows_per_notch = 3
             self.vscroll.setValue(self.vscroll.value() - int(steps * rows_per_notch))
+
+    def _block_units(self):
+        """(unit starts, units) of analysis.block_units for the chart's
+        selection, or None; cached per analysis."""
+        w = self.window
+        if len(w.log.timestamps) < 2:
+            return None
+        a = w.analysis()
+        if self._units_cache[0] is not a:
+            units = A.block_units(a)
+            self._units_cache = (a, ([u[0] for u in units], units) if units else None)
+        return self._units_cache[1]
 
     def _on_canvas_selection(self, selection):
         self.show_selection(selection)  # label and Clear button
