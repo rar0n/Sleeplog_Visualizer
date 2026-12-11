@@ -143,8 +143,7 @@ class MainWindow(QMainWindow):
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,
             s.look_value("dst_tint_opacity_pct") / 100.0)
-        self.chart_tab.stats_panel.set_colors(self.theme["chart"]["stats_text"],
-                                              self.theme["chart"]["stats_total"])
+        self.chart_tab.stats_panel.set_colors(self.theme["chart"])
         if not self._starting:  # while starting, on_log_changed draws it once
             self.chart_tab.refresh()
         self.apply_scrollbars()  # theme colors and markers

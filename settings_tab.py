@@ -362,11 +362,29 @@ class SettingsTab(QWidget):
                         "The ticks in the scrollbars that mark the selected rows.")
         sb_layout.addWidget(italic_note("Chart and Sleep table: a tick per selected row."))
 
+        # Statistics panel (Chart tab side panel): text colors, per theme.
+        stats_group = QGroupBox("")
+        stats_layout = QVBoxLayout(stats_group)
+        for title, key, tip in (
+                ("General / other", "stats_text",
+                 "Days, Moon \u2194 sleep length, the headings and the divider."),
+                ("Sleep related", "stats_sleep",
+                 "Sleeps, Sleep: mean / median / per cycle / time asleep, Sleep per 24 h."),
+                ("Nap related", "stats_nap", "Naps, Nap: mean."),
+                ("Wake related", "stats_wake", "Wake: mean, Wake: median."),
+                ("Short wake related", "stats_brief", "Short wakes, Short wake: mean."),
+                ("Cycle color", "stats_cycle",
+                 "Cycle: mean, Day length (\u03c4), Periodogram peak."),
+                ("Totals", "stats_total", "The totals rows below the divider.")):
+            self._color_row(stats_layout, title, [(None, f"chart.{key}")],
+                            "Chart tab Statistics panel text: " + tip)
+
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
             grid.block("Button colors", self._color_block("Buttons"), "half"),
             grid.block("Disabled controls", disabled_group, "half"),
-            grid.block("Scrollbars", sb_group, "half"))
+            grid.block("Scrollbars", sb_group, "half"),
+            grid.block("Statistics panel", stats_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
 
         # ---- Chart ----
@@ -677,14 +695,6 @@ class SettingsTab(QWidget):
                                  if w is not self.moon_show_check]
         self._sync_moon_enabled()
 
-        # Statistics panel (Chart tab side panel): text colors, per theme.
-        stats_group = QGroupBox("")
-        stats_layout = QVBoxLayout(stats_group)
-        self._color_row(stats_layout, "Normal text", [(None, "chart.stats_text")],
-                        "Text in the Chart tab's Statistics panel.")
-        self._color_row(stats_layout, "Totals text", [(None, "chart.stats_total")],
-                        "The Total sleep and Total awake rows of the Statistics panel.")
-
         chart_frame, _ = frame_with_flow(
             grid.block("Rows", rows_group, "half"),
             grid.block("Selection", selection_group, "half"),
@@ -693,7 +703,6 @@ class SettingsTab(QWidget):
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Trend line and prediction", trend_group, "half"),
             grid.block("Moon phases", moon_group, "half"),
-            grid.block("Statistics", stats_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         chart_section = section("Chart", chart_frame)
         layout.addWidget(chart_section)
@@ -866,7 +875,7 @@ class SettingsTab(QWidget):
         self.ma_check.toggled.connect(lambda on: self.window.set_plot_lines(moving_average=on))
         lines_layout.addWidget(self.ma_check)
         self.ma_spin = SliderSpinBox()
-        self.ma_spin.setRange(2, 90)
+        self.ma_spin.setRange(1, 180)
         self.ma_spin.setSuffix(" days")
         self.ma_spin.setValue(int(s.moving_average_days))
         ma_tip = ("How many days the moving average spans, centered on each point. "

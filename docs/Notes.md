@@ -582,3 +582,9 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 
 ## v2026.12.10.15 - Quick options group (Ragnar's ask)
 - The Ignore naps / Ignore short wakes copies moved to their own side-panel group "Quick options", between Statistics and Overlays (more quick copies can go there later).
+
+## v2026.12.11.13 - Statistics colors, Total sleep + awake (Ragnar's ask)
+- New per-theme colors chart.stats_sleep / stats_nap / stats_wake / stats_brief / stats_cycle (INLINE_COLORS); stats_panel.ROW_COLORS maps row keys to them (rest = stats_text, totals = stats_total). StatsPanel.set_colors(theme["chart"]). The swatches moved from Settings → Chart → Statistics to a new block Settings → GUI → Statistics panel.
+- Totals row "Total sleep + awake" (key total_span = Summary.total_span, the logged time).
+- table_rows returns (label, values, color key); the PDF stats page colors rows the same way and draws the divider above the totals.
+- Moving average days range 1-180 (was 2-90).

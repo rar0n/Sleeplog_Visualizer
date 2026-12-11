@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import matplotlib
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QDialogButtonBox, QFileDialog,
@@ -303,11 +304,20 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
         fig.text(x / (w_in * PT), y[0] / (h_in * PT), head, fontsize=7.5, fontweight="bold",
                  color=c["text"], va="top", ha="left", linespacing=1.3)
     y[0] -= 30.0
-    for label, values in rows:
-        fig.text(col_x[0] / (w_in * PT), y[0] / (h_in * PT), label, fontsize=8, color=c["text"],
+    divided = False
+    for label, values, color_key in rows:
+        if color_key == "stats_total" and not divided:  # the divider above the totals
+            divided = True
+            y[0] -= 2.0
+            fig.add_artist(Line2D([col_x[0] / (w_in * PT), (col_x[-1] + 90.0) / (w_in * PT)],
+                                  [y[0] / (h_in * PT)] * 2, color=c.get("stats_text", c["text"]),
+                                  linewidth=0.5, transform=fig.transFigure))
+            y[0] -= 4.0
+        color = c.get(color_key, c["text"])
+        fig.text(col_x[0] / (w_in * PT), y[0] / (h_in * PT), label, fontsize=8, color=color,
                  va="top")
         for x, v in zip(col_x[1:], values):
-            fig.text(x / (w_in * PT), y[0] / (h_in * PT), v, fontsize=8, color=c["text"],
+            fig.text(x / (w_in * PT), y[0] / (h_in * PT), v, fontsize=8, color=color,
                      va="top")
         y[0] -= 12.5
     y[0] -= 4.0

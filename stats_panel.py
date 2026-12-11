@@ -75,10 +75,25 @@ TOTAL_ROWS = [
     ("total_awake", "Total awake",
      "All the logged time not asleep: from the first sleep to the last wake-up (for the "
      "selection, its own span), less Total sleep. h:mm; hover for days and share."),
+    ("total_span", "Total sleep + awake",
+     "All the logged time, Total sleep plus Total awake: from the first sleep to the last "
+     "wake-up (for the selection, its own span). h:mm; hover for days."),
     ("naps_total", "Naps total time", ""),
     ("brief_total", "Short wakes total time", ""),
 ]
 TOTAL_KEYS = tuple(key for key, _text, _tip in TOTAL_ROWS)
+
+# Text color group (chart.stats_<group>) per row; rows not listed use
+# chart.stats_text (General / other), the totals chart.stats_total.
+ROW_COLORS = {
+    **dict.fromkeys(("sleep_n", "sleep_mean", "sleep_median", "per_cycle", "asleep_mean",
+                     "per_day"), "stats_sleep"),
+    **dict.fromkeys(("naps_n", "naps_mean"), "stats_nap"),
+    **dict.fromkeys(("wake_mean", "wake_median"), "stats_wake"),
+    **dict.fromkeys(("brief_n", "brief_mean"), "stats_brief"),
+    **dict.fromkeys(("cycle_mean", "tau", "pg"), "stats_cycle"),
+    **dict.fromkeys(TOTAL_KEYS, "stats_total"),
+}
 
 
 def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool,
@@ -149,6 +164,8 @@ def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
             share = (f", {100.0 * hours / sm.total_span:.0f}% of {A.fmt_hm(sm.total_span)} logged"
                      if sm.total_span else "")
             v[key] = (A.fmt_hm(hours), f"{hours / 24.0:.1f} days{share}.")
+    if sm.total_span:
+        v["total_span"] = (A.fmt_hm(sm.total_span), f"{sm.total_span / 24.0:.1f} days.")
     if sm.brief_wakes is not None:
         v["brief_n"] = (str(sm.brief_wakes.n), "")
         v["brief_mean"] = (A.fmt_hm(sm.brief_wakes.mean), _spread_tip("Short wake", sm.brief_wakes))
@@ -179,11 +196,13 @@ def row_visible(key: str, ignore_naps: bool, merge_wakes: bool, has_cycles: bool
 
 
 def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
-               merge_wakes: bool) -> list[tuple[str, list[str]]]:
-    """(label, one text per summary) for the rows that apply (PDF export)."""
+               merge_wakes: bool) -> list[tuple[str, list[str], str]]:
+    """(label, one text per summary, color key in the theme's "chart" group)
+    for the rows that apply (PDF export)."""
     cols = [_values(sm) for sm in summaries]
     has_cycles = bool(summaries) and summaries[0] is not None and summaries[0].per_cycle is not None
-    return [(text, [c.get(key, (DASH, ""))[0] for c in cols])
+    return [(text, [c.get(key, (DASH, ""))[0] for c in cols],
+             ROW_COLORS.get(key, "stats_text"))
             for key, text, _tip in ROWS + TOTAL_ROWS
             if row_visible(key, ignore_naps, merge_wakes, has_cycles)]
 
@@ -228,13 +247,16 @@ class StatsPanel(QGroupBox):
         self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
         outer.addWidget(self.note)
 
-    def set_colors(self, text: str, total: str):
-        """Theme colors: normal text, and the Total sleep / Total awake rows."""
+    def set_colors(self, chart: dict[str, str]):
+        """Theme colors (the theme's "chart" group): General / other text,
+        and a color per row group (ROW_COLORS)."""
+        text = chart["stats_text"]
         self.setStyleSheet(f"QLabel {{ color: {text}; }}")
         self.divider.setStyleSheet(f"color: {text};")
-        for key in TOTAL_KEYS:
-            for w in self._labels[key]:
-                w.setStyleSheet(f"color: {total};")
+        for key, labels in self._labels.items():
+            color = chart.get(ROW_COLORS.get(key, "stats_text"), text)
+            for w in labels:
+                w.setStyleSheet(f"color: {color};")
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
                        ignore_naps: bool, merge_wakes: bool = False,

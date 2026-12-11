@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.13 Statistics panel text colors per row group (Settings → GUI → Statistics panel), Total
+                sleep + awake row, PDF stats in the same colors; Moving average days 1-180
 - 2026.12.11.12 Non-24 days: Use day limits on/off, Shortest day down to 1 h
 - 2026.12.11.11 Length vs. time Non-24 uses whole days too
 - 2026.12.11.10 Day numbering fix: a split night (main sleeps closer than Shortest day) is one day,
