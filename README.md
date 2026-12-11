@@ -1,5 +1,7 @@
 # Sleeplog Visualizer
 
+WIP (Work in progress / not quite finished yet)
+
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
 
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/4e0c2774-0e6b-4171-b5d8-fb173f489d0d" />
