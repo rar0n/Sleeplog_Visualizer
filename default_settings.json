@@ -79,6 +79,8 @@
   "sm_skip_default_quality": true,
   "crosshair_local_time": false,
   "ignore_naps": true,
+  "naps_to_sleep": false,
+  "brief_to_wake": false,
   "nap_max_minutes": 120,
   "merge_wakes": true,
   "merge_max_minutes": 30,

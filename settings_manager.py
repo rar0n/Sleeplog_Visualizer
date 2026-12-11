@@ -179,6 +179,12 @@ class AppSettings:
     # counting as awake). Applied before the nap check.
     merge_wakes: bool = True
     merge_max_minutes: int = 30
+    # Sleep / wake handling (global): with naps ignored, add their time
+    # asleep to the main sleep before them (and take it out of that wake);
+    # with short wakes ignored, move them from the sleep's length to the
+    # wake after it. Lengths only; start and end times stay.
+    naps_to_sleep: bool = False
+    brief_to_wake: bool = False
     # Crosshair label (global): show the local (Records zone) clock
     # time, DST included, instead of the chart axis time.
     crosshair_local_time: bool = False

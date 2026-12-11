@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.11.4  Settings section Sleep / wake handling (Naps, Short wakes, Marked sleeps moved from
+                Plots); Add naps to the sleep before / Add short wakes to the wake after (lengths only)
 - 2026.12.11.3  One Background opacity (Settings → Plots → Plot legends and hover info) for legends,
                 bar info boxes and crosshair values; Bar info opacity and Selection info colors removed
 - 2026.12.11.2  Histogram info boxes: each kind's line in its bar color; with Crosshair on, the bin
@@ -149,8 +151,7 @@ Planned
 - More chart types (Ragnar to describe); more plot types later. Ragnar has a saved web page of an
   old sleep program to read for plot ideas (after the projection algorithms).
 - PDF export; editing directly on the chart.
-- Idea under discussion (2026-12-11, no code yet): "collate" naps and short wakes into the
-  neighbouring sleep or wake instead of leaving them out (e.g. a nap's time added to the
-  previous main sleep's length, onset and wake-up unchanged).
+- (Collating naps / short wakes: done in 2026.12.11.4 as Add naps to the sleep before / Add
+  short wakes to the wake after.)
 
 GUI and layout get tweaked as features land.

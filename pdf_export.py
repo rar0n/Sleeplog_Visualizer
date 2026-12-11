@@ -354,9 +354,11 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
         line("Off (Chart tab side panel: Trend line / Prediction).", 8)
     y[0] -= 10.0
     line("Analysis settings", 10, True, gap=5)
-    notes = [("Naps: sleeps under " + f"{int(s.nap_max_minutes)} min" if s.ignore_naps
+    notes = [("Naps: sleeps under " + f"{int(s.nap_max_minutes)} min"
+              + (", added to the sleep before" if s.naps_to_sleep else "") if s.ignore_naps
               else "Naps: not split off"),
              ("Short wakes: under " + f"{int(s.merge_max_minutes)} min merged into the sleep"
+              + (", their time added to the wake after" if s.brief_to_wake else "")
               if s.merge_wakes else "Short wakes: not merged"),
              f"Non-24 days: {int(s.n24_min_hours)}-{int(s.n24_max_hours)} h",
              f"Days per line: {int(s.days_per_line)}"]

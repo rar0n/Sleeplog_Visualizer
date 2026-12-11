@@ -300,12 +300,15 @@ class MainWindow(QMainWindow):
         s = self.settings
         key = (id(self.log), self.log_revision, self.recording_tz, self.display_tz,
                bool(s.ignore_naps), int(s.nap_max_minutes),
-               bool(s.merge_wakes), int(s.merge_max_minutes), bool(s.fit_skip_marked))
+               bool(s.merge_wakes), int(s.merge_max_minutes), bool(s.fit_skip_marked),
+               bool(s.naps_to_sleep), bool(s.brief_to_wake))
         if self._analysis is None or self._analysis_key != key:
             self._analysis = A.analyze(self.log, self.recording_tz, self.display_tz,
                                        bool(s.ignore_naps), int(s.nap_max_minutes),
                                        bool(s.merge_wakes), int(s.merge_max_minutes),
-                                       skip_marked=bool(s.fit_skip_marked))
+                                       skip_marked=bool(s.fit_skip_marked),
+                                       naps_to_sleep=bool(s.naps_to_sleep),
+                                       brief_to_wake=bool(s.brief_to_wake))
             self._analysis_key = key
             self._plot_analysis = None
         return self._analysis

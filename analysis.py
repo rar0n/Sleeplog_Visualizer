@@ -40,7 +40,7 @@ from __future__ import annotations
 import math
 import statistics
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 
 from timezone_settings import TimezoneSettings
@@ -70,6 +70,10 @@ class Period:
     sleep_quality: float | None = None
     dream_quality: float | None = None
     last_pair: int = -1  # a sleep's last pair (merged over short wakes); -1 = pair_index
+    # Hours added to its length by Settings -> Sleep / wake handling: a main
+    # sleep's following naps (Add to the sleep before); a wake's preceding
+    # short wakes (Add to the wake after), less the naps taken out of it.
+    added: float = 0.0
 
     @property
     def skip_onset(self) -> bool:
@@ -84,7 +88,13 @@ class Period:
     @property
     def hours(self) -> float:
         """Its length: start to end, less the merged short wakes unless they
-        count as sleep (Settings -> Plots -> Short wakes)."""
+        count as sleep, plus `added` (naps / short wakes moved into it)."""
+        return self.episode_hours + self.added
+
+    @property
+    def episode_hours(self) -> float:
+        """Its own length (start to end, less merged short wakes unless they
+        count as sleep), without anything added from naps / short wakes."""
         span = (self.end_utc - self.start_utc).total_seconds() / 3600.0
         return span if self.count_brief else span - sum(self.brief_wakes)
 
@@ -115,6 +125,8 @@ class LogAnalysis:
     brief: list[Period] = field(default_factory=list)  # merged short wakes ("brief")
     merge_wakes: bool = False
     merge_max_minutes: int = 0
+    naps_to_sleep: bool = False  # Sleep / wake handling: naps added to the sleep before
+    brief_to_wake: bool = False  # short wakes added to the wake after
     # Every wake shorter than the short wake limit between two logged
     # sleeps, merged or not (= brief when Ignore short wakes is on); for the
     # Statistics panel, which shows them whatever the ignore settings.
@@ -161,13 +173,14 @@ def mean_sleep_hours(main_sleeps: list[Period], use_brief: bool = False) -> floa
     """Mean main-sleep length (time asleep with use_brief), leaving out
     sleeps marked alarm when fits skip them (all if that leaves none)."""
     pool = [p for p in main_sleeps if not p.skip_length] or main_sleeps
-    return sum((p.asleep_hours if use_brief else p.hours) for p in pool) / len(pool)
+    return sum((p.asleep_hours if use_brief else p.episode_hours) for p in pool) / len(pool)
 
 
 def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
             ignore_naps: bool = False, nap_max_minutes: int = 0,
             merge_wakes: bool = False, merge_max_minutes: int = 0,
-            brief_as_sleep: bool = True, skip_marked: bool = False) -> LogAnalysis:
+            brief_as_sleep: bool = True, skip_marked: bool = False,
+            naps_to_sleep: bool = False, brief_to_wake: bool = False) -> LogAnalysis:
     ts = log.timestamps
     utc = [recording_tz.to_utc(t) for t in ts]
     disp = [display_tz.from_utc(u) for u in utc]
@@ -225,17 +238,52 @@ def analyze(log, recording_tz: TimezoneSettings, display_tz: TimezoneSettings,
         result.sleeps.append(period)
         (result.naps if nap else result.main_sleeps).append(period)
 
+    _add_naps_and_short_wakes(result, ignore_naps and naps_to_sleep,
+                              merge_wakes and brief_to_wake)
     for prev, nxt in zip(result.main_sleeps, result.main_sleeps[1:]):
-        result.wakes.append(Period("wake", prev.end_utc, nxt.start_utc, prev.end, nxt.start,
-                                   prev.pair_index, prev.cycle_index))
+        wake = Period("wake", prev.end_utc, nxt.start_utc, prev.end, nxt.start,
+                      prev.pair_index, prev.cycle_index)
+        if result.naps_to_sleep or result.brief_to_wake:
+            naps = (sum(n.asleep_hours for n in result.naps
+                        if prev.end_utc <= n.start_utc < nxt.start_utc)
+                    if result.naps_to_sleep else 0.0)
+            brief = sum(prev.brief_wakes) if result.brief_to_wake else 0.0
+            wake = replace(wake, added=brief - naps)
+        result.wakes.append(wake)
 
     if has_groups:
         by_group: dict[int, list[Period]] = {}
         for s in result.sleeps:
             by_group.setdefault(s.cycle_index, []).append(s)
-        result.cycles = [Cycle(g, ss[0].start, sum(s.hours for s in ss), len(ss))
+        result.cycles = [Cycle(g, ss[0].start, sum(s.episode_hours for s in ss), len(ss))
                          for g, ss in sorted(by_group.items())]
     return result
+
+
+def _add_naps_and_short_wakes(result: LogAnalysis, naps_to_sleep: bool, brief_to_wake: bool):
+    """Settings -> Sleep / wake handling. Naps to sleep: each main sleep's
+    length gets the time asleep of the naps after it, up to the next main
+    sleep (one cycle: main sleep onset to the next). Short wakes to wake:
+    each main sleep's merged short wakes leave its length (they go to the
+    wake after it, see analyze). Start and end times stay as they are."""
+    result.naps_to_sleep, result.brief_to_wake = naps_to_sleep, brief_to_wake
+    if not (naps_to_sleep or brief_to_wake):
+        return
+    mains = result.main_sleeps
+    new: dict[int, Period] = {}
+    for i, p in enumerate(mains):
+        changes = {}
+        if naps_to_sleep:
+            end = mains[i + 1].start_utc if i + 1 < len(mains) else None
+            changes["added"] = sum(n.asleep_hours for n in result.naps
+                                   if p.end_utc <= n.start_utc and (end is None or n.start_utc < end))
+        if brief_to_wake and p.brief_wakes:
+            changes["count_brief"] = False
+        if changes:
+            new[id(p)] = replace(p, **changes)
+    if new:
+        result.main_sleeps = [new.get(id(p), p) for p in mains]
+        result.sleeps = [new.get(id(p), p) for p in result.sleeps]
 
 
 # ---------- stats ----------

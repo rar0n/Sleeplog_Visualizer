@@ -300,7 +300,7 @@ def _nap_compensation(result: A.LogAnalysis, start, end,
     layer = Layer("nap")
     if not result.ignore_naps:
         # Naps aren't split off for the rest of the app: split them off here
-        # by the same limit (Settings -> Plots -> Naps: shorter than).
+        # by the same limit (Settings -> Sleep / wake handling -> Naps: shorter than).
         limit = result.nap_max_minutes / 60.0
         result = replace(result, main_sleeps=[p for p in result.sleeps if p.hours >= limit],
                          naps=[p for p in result.sleeps if p.hours < limit])
@@ -312,7 +312,7 @@ def _nap_compensation(result: A.LogAnalysis, start, end,
         if main is None:
             continue
         i, j = bisect_left(starts, day.start), bisect_left(starts, day.end)
-        layer.xs.append(main.hours)
+        layer.xs.append(main.episode_hours)  # its own length: naps added would count twice
         layer.ys.append(sum(by_start[t].hours for t in starts[i:j]) * 60.0)
         layer.periods.append(day)
     return layer
@@ -1437,14 +1437,14 @@ class PlotCell(QWidget):
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
-                   "-> Plots -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
+                   "-> Sleep / wake handling -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
             "moon": "The Moon's phase as a wave along the top of the plot: crest = full "
                     "moon, bottom = new moon (height: Settings -> Plots -> Moon wave). "
                     "Only on Length over dates; "
                     "the Moon phase plots put any kind against the moon phase.",
             "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "
-                     "short wakes is on (Settings -> Plots -> Short wakes; otherwise they are "
+                     "short wakes is on (Settings -> Sleep / wake handling -> Short wakes; otherwise they are "
                      "ordinary wakes and this is greyed out). Count per cycle counts them.",
             "n24": "Non-24 day length: from one main sleep's onset to the next (spans outside "
                    "Settings -> Plots -> Non-24 days are left out as gaps). On Length over dates its "

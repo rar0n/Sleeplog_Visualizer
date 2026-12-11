@@ -233,7 +233,7 @@ class ChartTab(QWidget):
         self.trend_check = QCheckBox("Trend line")
         self.trend_check.setToolTip(
             "A straight line through the main sleeps' onsets (naps left out as set in "
-            "Settings → Plots → Naps), fitted to the selection or the last days "
+            "Settings → Sleep / wake handling → Naps), fitted to the selection or the last days "
             "(Settings → Chart → Trend line and prediction). It is drawn over the fitted "
             "sleeps and on through the prediction.")
         self.trend_check.setChecked(bool(s.chart_trend_line))
@@ -777,7 +777,8 @@ class ChartTab(QWidget):
         pg = self.pg_args()
         selection = A.summarize_blocks(result, w.selection, pg) if w.selection else None
         self.stats_panel.show_summaries(A.summarize(result, pg=pg), selection, w.settings.ignore_naps,
-                                        w.settings.merge_wakes)
+                                        w.settings.merge_wakes, bool(w.settings.naps_to_sleep),
+                                        bool(w.settings.brief_to_wake))
 
     def pg_args(self) -> tuple[str, float, float, float]:
         """The periodogram settings as analysis.summarize's pg argument."""

@@ -80,24 +80,30 @@ TOTAL_ROWS = [
 TOTAL_KEYS = tuple(key for key, _text, _tip in TOTAL_ROWS)
 
 
-def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool) -> str:
-    """A row's tooltip for the current Ignore naps / Ignore short wakes."""
-    between = ("main sleeps (ignored naps count as awake)" if ignore_naps
-               else "sleeps (naps count as sleeps)")
-    brief = (" Merged short wakes count as sleep, not as wakes." if merge_wakes
-             else " Short wakes count as wakes too.")
+def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool,
+            naps_to_sleep: bool = False, brief_to_wake: bool = False) -> str:
+    """A row's tooltip for the current Ignore naps / Ignore short wakes and
+    the Add to the sleep before / wake after settings."""
+    naps_added = naps_to_sleep and ignore_naps
+    brief_added = brief_to_wake and merge_wakes
+    between = ("main sleeps (naps count as sleeps)" if not ignore_naps
+               else "main sleeps, less the naps in it (added to the sleep before)" if naps_added
+               else "main sleeps (ignored naps count as awake)")
+    brief = (" Short wakes count as wakes too." if not merge_wakes
+             else " Plus the merged short wakes of the sleep before it." if brief_added
+             else " Merged short wakes count as sleep, not as wakes.")
     nap_state = ("ignored: counted as awake time, left out of the sleep rows above"
                  if ignore_naps else "not ignored: also counted in the Sleep rows above")
     brief_state = ("ignored: merged into the sleeps around them" if merge_wakes
                    else "not ignored: also counted in the Wake rows")
     tips = {
-        "naps_n": "Number of sleeps shorter than the nap limit (Settings → Plots → Naps). "
+        "naps_n": "Number of sleeps shorter than the nap limit (Settings → Sleep / wake handling → Naps). "
                   f"Shown whatever the setting; naps are now {nap_state}.",
         "brief_n": "Number of wakes shorter than the short wake limit between two sleeps "
-                   "(Settings → Plots → Short wakes, \"wake after sleep onset\"). Shown "
+                   "(Settings → Sleep / wake handling → Short wakes, \"wake after sleep onset\"). Shown "
                    f"whatever the setting; short wakes are now {brief_state}.",
         "wake_mean": f"Average time awake between {between}.{brief}",
-        "wake_median": f"Middle value of the times awake between {between}.",
+        "wake_median": f"Middle value of the times awake between {between}.{brief}",
         "cycle_mean": "Average time from falling asleep to falling asleep the next time ("
                       + ("main sleeps" if ignore_naps else "every sleep, naps included") + ").",
         "naps_total": "All the time asleep in naps (sleeps under the nap limit), whatever the "
@@ -107,7 +113,14 @@ def row_tip(key: str, tip: str, ignore_naps: bool, merge_wakes: bool) -> str:
                        "whatever the Ignore short wakes setting; part of Total awake either "
                        "way. For the selection, the part inside it.",
     }
-    return tips.get(key, tip)
+    text = tips.get(key, tip)
+    added = []
+    if key in ("sleep_mean", "sleep_median"):
+        if naps_added:
+            added.append("Each includes the naps after it, up to the next main sleep.")
+        if brief_added:
+            added.append("Its merged short wakes are left out (added to the wake after it).")
+    return " ".join([text] + added)
 
 
 def _values(sm: A.Summary | None) -> dict[str, tuple[str, str]]:
@@ -221,14 +234,16 @@ class StatsPanel(QGroupBox):
                 w.setStyleSheet(f"color: {total};")
 
     def show_summaries(self, all_data: A.Summary | None, selection: A.Summary | None,
-                       ignore_naps: bool, merge_wakes: bool = False):
+                       ignore_naps: bool, merge_wakes: bool = False,
+                       naps_to_sleep: bool = False, brief_to_wake: bool = False):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
             visible = row_visible(key, ignore_naps, merge_wakes, has_cycles)
             for w in (name, *cells):
                 w.setVisible(visible)
-            name.setToolTip(row_tip(key, self._tips[key], ignore_naps, merge_wakes))
+            name.setToolTip(row_tip(key, self._tips[key], ignore_naps, merge_wakes,
+                                    naps_to_sleep, brief_to_wake))
             for cell, values in zip(cells, cols):
                 text, tip = values.get(key, (DASH, ""))
                 cell.setText(text)

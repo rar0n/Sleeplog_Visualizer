@@ -9,8 +9,11 @@ Level 2 blocks use the width grid (settings_page.L2Grid).
   GUI:             Colors (GUI color table), Disabled controls.
   Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
                    (Non-24) chart, Colors (chart color table).
-  Plots:           Naps, Moving average, Plot grid, Mouse (shared); Moving average
-                   lines, Histograms, Scatter points, Text, Colors (per theme).
+  Sleep / wake handling: Naps, Short wakes (ignore, limit, add to the sleep
+                   before / wake after), Marked sleeps (shared).
+  Plots:           Moving average, Plot grid, Mouse, Crosshair (shared); Moving
+                   average lines, Histograms, Scatter points, Text, Plot legends and
+                   hover info, Colors (per theme).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
 
 Everything but the Theme choice, the time zones and the nap options is per theme (the
@@ -720,6 +723,21 @@ class SettingsTab(QWidget):
         nap_line.addStretch(1)
         naps_layout.addLayout(nap_line)
         self.nap_spin.valueChanged.connect(self._on_naps)
+        self.naps_to_sleep_check = QCheckBox("Add naps to the sleep before")
+        self.naps_to_sleep_check.setChecked(bool(s.naps_to_sleep))
+        self.naps_to_sleep_check.setToolTip(
+            "With Ignore naps on: each main sleep's length gets the time asleep of the naps "
+            "after it, up to the next main sleep (one cycle), and that time leaves the wake's "
+            "length, so sleep + wake = the cycle. Falling asleep and waking up stay as "
+            "logged. Changes Sleep and Wake mean / median, Cycle-based stats and the "
+            "length plots; Total sleep / awake, the chart, the day length, Phase shift, "
+            "the periodogram and the projections are not affected. Shared by all themes.")
+        self.naps_to_sleep_check.toggled.connect(self._on_naps)
+        naps_add_line = QHBoxLayout()
+        naps_add_line.addSpacing(20)
+        naps_add_line.addWidget(self.naps_to_sleep_check)
+        naps_add_line.addStretch(1)
+        naps_layout.addLayout(naps_add_line)
         naps_layout.addWidget(italic_note(
             "Stats per cycle (your blank-line groups) always include naps."))
         self._sync_nap_enabled()
@@ -753,6 +771,21 @@ class SettingsTab(QWidget):
         merge_line.addStretch(1)
         merge_layout.addLayout(merge_line)
         self.merge_spin.valueChanged.connect(self._on_merge)
+        self.brief_to_wake_check = QCheckBox("Add short wakes to the wake after")
+        self.brief_to_wake_check.setChecked(bool(s.brief_to_wake))
+        self.brief_to_wake_check.setToolTip(
+            "With Ignore short wakes on: a sleep's merged short wakes leave its length and "
+            "are added to the wake right after it, so sleep + wake = the cycle. Falling "
+            "asleep and waking up stay as logged (one sleep from the first onset to the "
+            "final wake-up). Changes Sleep and Wake mean / median and the length plots; "
+            "Total sleep / awake, the chart, the day length, Phase shift, the periodogram "
+            "and the projections are not affected. Shared by all themes.")
+        self.brief_to_wake_check.toggled.connect(self._on_merge)
+        brief_add_line = QHBoxLayout()
+        brief_add_line.addSpacing(20)
+        brief_add_line.addWidget(self.brief_to_wake_check)
+        brief_add_line.addStretch(1)
+        merge_layout.addLayout(brief_add_line)
         merge_layout.addWidget(italic_note(
             "Used by the stats, plots, day length and trend line."))
         self._sync_merge_enabled()
@@ -1137,10 +1170,12 @@ class SettingsTab(QWidget):
             "SleepChart). Line colors and styles: Average and trend lines."))
 
 
+        handling_frame, _ = frame_with_flow(grid.block("Naps", naps_group, "half"),
+                                            grid.block("Short wakes", merge_group, "half"),
+                                            grid.block("Marked sleeps", marked_group, "half"))
+        layout.addWidget(section("Sleep / wake handling", handling_frame))
+
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
-                           grid.block("Naps", naps_group, "half"),
-                           grid.block("Short wakes", merge_group, "half"),
-                           grid.block("Marked sleeps", marked_group, "half"),
                            grid.block("Non-24 days", n24_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
@@ -1569,16 +1604,19 @@ class SettingsTab(QWidget):
         on = self.ignore_naps_check.isChecked()
         self.nap_spin.setEnabled(on)  # its slider follows
         self.nap_title.setEnabled(on)
+        self.naps_to_sleep_check.setEnabled(on)
 
     def _sync_merge_enabled(self):
         on = self.merge_check.isChecked()
         self.merge_spin.setEnabled(on)
         self.merge_title.setEnabled(on)
+        self.brief_to_wake_check.setEnabled(on)
 
     def _on_merge(self, *_):
         s = self.window.settings
         s.merge_wakes = self.merge_check.isChecked()
         s.merge_max_minutes = int(self.merge_spin.value())
+        s.brief_to_wake = self.brief_to_wake_check.isChecked()
         self._sync_merge_enabled()
         self.window.apply_analysis_options()
         self.window.save_load_tab.sync_export_options()
@@ -1618,6 +1656,7 @@ class SettingsTab(QWidget):
         s = self.window.settings
         s.ignore_naps = self.ignore_naps_check.isChecked()
         s.nap_max_minutes = int(self.nap_spin.value())
+        s.naps_to_sleep = self.naps_to_sleep_check.isChecked()
         self._sync_nap_enabled()
         self.window.apply_analysis_options()
         self.window.save_load_tab.sync_export_options()
@@ -1748,7 +1787,9 @@ class SettingsTab(QWidget):
         self.nap_spin.setValue(int(s.nap_max_minutes))  # the slider follows
         self.nap_spin.blockSignals(False)
         self._sync_nap_enabled()
-        for widget, setter, value in ((self.merge_check, "setChecked", bool(s.merge_wakes)),
+        for widget, setter, value in ((self.naps_to_sleep_check, "setChecked", bool(s.naps_to_sleep)),
+                                      (self.brief_to_wake_check, "setChecked", bool(s.brief_to_wake)),
+                                      (self.merge_check, "setChecked", bool(s.merge_wakes)),
                                       (self.merge_spin, "setValue", int(s.merge_max_minutes))):
             widget.blockSignals(True)
             getattr(widget, setter)(value)

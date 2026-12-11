@@ -9,7 +9,7 @@ Clicking a date cell opens a calendar date-picker (DateDelegate). Duration
 is read-only and computed DST-aware (via recording_tz). Notes is a
 multi-line free-text field (NotesDelegate). Mark (MarkDelegate, a combo:
 none / Alarm / Delayed / Alarm + delayed) is SleepLog.marks; marked sleeps
-can be left out of fits and plots (Settings -> Plots -> Marked sleeps).
+can be left out of fits and plots (Settings -> Sleep / wake handling -> Marked sleeps).
 Sleep quality (0-10, SleepLog.sleep_quality) and Dream quality (-5..+5:
 the mood of SleepLog.dreams, the mean when a sleep has several dreams; its
 tooltip lists them) come from Sleepmeter FE or are set here (RatingDelegate,
