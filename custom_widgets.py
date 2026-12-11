@@ -43,7 +43,7 @@ from themes import disabled_fade
 # lines up. A huge range (800-5000, 2-500) therefore has fewer pixels
 # than values and leans on its arrow buttons, the spin box itself and,
 # where it makes sense, a coarser slider_step.
-_SPIN_SLIDER_WIDTH = 200
+_SPIN_SLIDER_WIDTH = 210
 # Left indent (px) of a slider that sits under its spin box's title: none,
 # it lines up with the title's left edge.
 SPIN_SLIDER_INDENT = 0
@@ -364,9 +364,27 @@ def align_spin_sliders(root: QWidget):
             c.spin_title.setFixedWidth(title_w - c.spin_indent)
     cells = [c for c in rows if getattr(c, "spin_box", None) is not None]
     if cells:
-        spin_w = max(c.spin_box.sizeHint().width() for c in cells)
+        # A spin box with a slider next to it drops its own up/down arrows
+        # (the slider's end buttons step it; wheel and keys still work), and
+        # all get the width of the widest text (prefix, value, suffix) any
+        # of them can show, so the sliders have room to show their handle
+        # at both ends.
+        for c in cells:
+            if getattr(c.spin_box, "_sliders", None):
+                c.spin_box.setButtonSymbols(QAbstractSpinBox.NoButtons)
+        spin_w = max(_spin_text_width(c.spin_box) for c in cells)
         for c in cells:
             c.spin_box.setFixedWidth(spin_w)
+
+
+def _spin_text_width(spin) -> int:
+    """The width a spin box needs for its longest text, plus its frame and
+    (when it shows them) its arrow buttons."""
+    fm = spin.fontMetrics()
+    texts = [spin.textFromValue(v) for v in (spin.minimum(), spin.maximum(), spin.value())]
+    text = max(fm.horizontalAdvance(spin.prefix() + t + spin.suffix()) for t in texts)
+    buttons = 0 if spin.buttonSymbols() == QAbstractSpinBox.NoButtons else 20
+    return text + 14 + buttons
 
 
 def titled_row(title, *items, spacing: int = 6, indent: int = 0) -> QWidget:

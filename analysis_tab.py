@@ -85,6 +85,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.text import Annotation
 from matplotlib.offsetbox import AnchoredOffsetbox, TextArea, VPacker
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FuncFormatter, MaxNLocator
@@ -1058,8 +1059,10 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
                  label=f"{name}: {'average per hour' if hourly else 'trend'}", gid=TRACK_GID)
     if hourly:
         return _hourly_phase_line(ax, x, y, style, kind, flipped)
+    if not phase:
+        return _clock_trend(ax, x, y, style)
     slope, icpt = np.polyfit(x, y, 1)
-    if phase:
+    if phase:  # (always, here)
         xs = np.linspace(0.0, 24.0, 481)
         ys = (xs + icpt + slope * xs) % 24.0
         jumps = np.where(np.abs(np.diff(ys)) > 12.0)[0]
@@ -1076,9 +1079,64 @@ def _trend_line(ax, layer: Layer, c: dict, o: PlotOptions, phase: bool = False,
                     f"{slope * 60:+.1f} min per hour later)")
         return (f" (trend: {A.fmt_hm(mid)} long when {start} at 12:00, "
                 f"{slope * 60:+.1f} min per hour later)")
-    xs = np.array([x.min(), x.max()])
-    ax.plot(xs, icpt + slope * xs, **style)
-    return f" (trend {slope * 60:+.1f} min per hour)"
+    return ""
+
+
+def clock_trend_fit(x, y):
+    """Length against the time of day, fitted so the line doesn't jump at
+    midnight. Finds the hours with data: the whole day, or (when the points
+    leave a gap of 6 h or more) the arc from that gap's end round to its
+    start. Over 12 h or more of the clock: y = a + b cos(wt) + c sin(wt) (w
+    = one turn per 24 h), which meets itself at midnight (a straight line
+    can't: its 00:00 and 24:00 ends differ). Over less: a straight line
+    along the arc, counted on from its start across midnight (a curve
+    through a few clustered hours would swing wildly outside them).
+    Returns (f(t) for clock hours t, start, span)."""
+    x = np.asarray(x, dtype=float) % 24.0
+    y = np.asarray(y, dtype=float)
+    pts = np.sort(x)
+    gaps = np.diff(np.append(pts, pts[0] + 24.0))
+    k = int(np.argmax(gaps))
+    if gaps[k] >= 6.0:
+        start, span = float(pts[(k + 1) % len(pts)]), float(24.0 - gaps[k])
+    else:
+        start, span = 0.0, 24.0
+    if span >= 12.0:
+        w = 2.0 * np.pi / 24.0
+        design = np.column_stack([np.ones_like(x), np.cos(w * x), np.sin(w * x)])
+        (a, b, c), *_ = np.linalg.lstsq(design, y, rcond=None)
+        return (lambda t: a + b * np.cos(w * t) + c * np.sin(w * t)), start, span
+    u = (x - start) % 24.0
+    if np.ptp(u) <= 0:
+        return None, start, span
+    slope, icpt = np.polyfit(u, y, 1)
+    return (lambda t: icpt + slope * ((np.asarray(t) - start) % 24.0)), start, span
+
+
+def _clock_trend(ax, x, y, style) -> str:
+    """The trend line of Length vs. time falling asleep / waking up (see
+    clock_trend_fit), drawn over the hours with data, wrapped at midnight.
+    Returns the info note: the line's shortest and longest length and when."""
+    if len(x) < 3:
+        return ""
+    f, start, span = clock_trend_fit(x, y)
+    if f is None:
+        return ""
+    t = start + np.linspace(0.0, span, max(int(span * 20), 2))
+    ys = f(t % 24.0)
+    xs = t % 24.0
+    jumps = np.where(np.diff(xs) < 0)[0]
+    xs_d = np.insert(xs, jumps + 1, np.nan)
+    ys_d = np.insert(ys, jumps + 1, np.nan)
+    ax.plot(xs_d, ys_d, **style)
+
+    def clock(h):
+        m = int(round(h * 60)) % 1440
+        return f"{m // 60:02d}:{m % 60:02d}"
+
+    lo, hi = int(np.argmin(ys)), int(np.argmax(ys))
+    return (f" (trend: {A.fmt_hm(ys[lo])} at {clock(xs[lo])} to "
+            f"{A.fmt_hm(ys[hi])} at {clock(xs[hi])})")
 
 
 def _draw_quality(ax, plot, layers, c, o: PlotOptions, color, label, infos, what,
@@ -1899,8 +1957,10 @@ class PlotCell(QWidget):
     def _crosshair_artists(self) -> dict:
         """The crosshair's artists, made once per draw: the vertical line and,
         per tracked line (TRACK_GID: trend, average, fit), a line to the y
-        axis, a dot where it crosses, and a value at the top right. Added
-        with add_artist, which leaves the axes' data limits alone."""
+        axis, a dot where it crosses, and a value at the top right. They are
+        NOT added to the axes (only pointed at them): as children they would
+        count in the legend's "best" place, which then moved on every redraw
+        of it (a second legend), and in the data limits."""
         if self._xh is None:
             ax = self.ax
             c = self._options.colors
@@ -1908,12 +1968,15 @@ class PlotCell(QWidget):
             size = self._options.font_sizes()[2]
             opacity = self._options.get("legend_opacity_pct", 85) / 100.0
 
-            def line(transform=None, **kw):
-                artist = Line2D([], [], animated=True, **kw)
-                if transform is not None:
-                    artist.set_transform(transform)
-                ax.add_artist(artist)
+            def attach(artist, transform):
+                artist.set_figure(self.fig)
+                artist.axes = ax
+                artist.set_transform(transform)
+                artist.set_clip_path(ax.patch)
                 return artist
+
+            def line(transform=None, **kw):
+                return attach(Line2D([], [], animated=True, **kw), transform or ax.transData)
 
             tracked = [ln for ln in ax.get_lines() if ln.get_gid() == TRACK_GID]
             vline = line(ax.get_xaxis_transform(), color=color, linewidth=0.8, zorder=7)
@@ -1922,12 +1985,14 @@ class PlotCell(QWidget):
                 hline = line(color=color, linewidth=0.7, linestyle=(0, (4, 3)), zorder=7)
                 dot = line(color=ln.get_color(), marker="o", markersize=4, linestyle="none",
                            zorder=8)
-                text = ax.annotate(
+                text = Annotation(
                     "", xy=(0.98, 0.97), xycoords="axes fraction", xytext=(0, 0),
                     textcoords="offset points", ha="right", va="top", fontsize=size,
-                    color=ln.get_color(), zorder=8, animated=True,
+                    color=ln.get_color(), zorder=8, animated=True, annotation_clip=False,
                     bbox=dict(boxstyle="round,pad=0.2", facecolor=c["background"],
                               edgecolor="none", alpha=opacity))
+                text.set_figure(self.fig)
+                text.axes = ax
                 parts.append((ln, hline, dot, text))
             self._xh = dict(vline=vline, parts=parts, size=size)
         return self._xh
@@ -2482,8 +2547,10 @@ class AnalysisTab(QWidget):
         self.trend_check.setChecked(bool(window.settings.plot_trend_lines))
         self.trend_check.setToolTip(
             "Least-squares trend lines on the X-Y scatter plots (Length vs. time falling "
-            "asleep / waking up, Phase shift). Same setting as in Settings \u2192 Plots "
-            "\u2192 Average and trend lines.")
+            "asleep / waking up, Phase shift). On the Length vs. time plots the line goes "
+            "round the clock and meets itself at midnight (a curve when the points cover "
+            "12 h or more of the day, else a straight line over the hours they cover). "
+            "Same setting as in Settings \u2192 Plots \u2192 Average and trend lines.")
         self.trend_check.toggled.connect(lambda on: window.set_plot_lines(trend=on))
         controls.addWidget(self.trend_check)
         self.legend_check = QCheckBox("Plot legends")
