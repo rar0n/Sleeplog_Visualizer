@@ -1,6 +1,6 @@
 # Sleeplog Visualizer
 
-WIP (Work in progress / not quite finished yet)
+WIP (Work in progress / not quite finished yet, but mostly works)
 
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
 
@@ -35,7 +35,7 @@ Visualize sleep logs and statistics
 
 ### Road map / planned wish list / Maybe
 
-- Not sure yet, layout, QOL features?
+- Not sure yet, layout tweaks, plots/graphs, imports, QOL features?
 - Complete this Readme?
 
 ### Vibe coded
