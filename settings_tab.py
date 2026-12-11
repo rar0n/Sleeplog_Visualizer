@@ -701,7 +701,7 @@ class SettingsTab(QWidget):
         # ---- Analysis: naps (shared) and the plot colors (per theme) ----
         naps_group = QGroupBox("")
         naps_layout = QVBoxLayout(naps_group)
-        self.ignore_naps_check = QCheckBox("Ignore naps")
+        self.ignore_naps_check = QCheckBox("Ignore naps (merge them into the wake)")
         self.ignore_naps_check.setChecked(bool(s.ignore_naps))
         self.ignore_naps_check.setToolTip(
             "Leave short sleeps (naps) out of the main-sleep stats, the wake times and the "
