@@ -419,10 +419,9 @@ def summarize(a: LogAnalysis, start: datetime | None = None, end: datetime | Non
         cycles = Spread.of([c.sleep_hours for c in a.cycles if in_range(c.start, start, end)])
     # Onset to next onset, only within one span of a multi-range selection.
     span = start.index_of if isinstance(start, TimeRanges) else (lambda _t: 0)
-    # Spans outside `limits` (the Non-24 day limits) are gaps, as everywhere.
-    lengths = [h for x, b in zip(main, main[1:]) if span(x.start) == span(b.start)
-               for h in [(b.start_utc - x.start_utc).total_seconds() / 3600.0]
-               if limits[0] <= h <= limits[1]]
+    # Whole days (day_spans: a split night is one day, gaps left out).
+    lengths = [(b.start_utc - x.start_utc).total_seconds() / 3600.0
+               for x, b in day_spans(main, limits) if span(x.start) == span(b.start)]
 
     total_sleep, total_span = _totals(a, spans)
     naps_total = brief_total = None
@@ -583,30 +582,62 @@ def estimate_day_length(main_sleeps: list[Period], min_points: int = 4,
     return trend.tau_hours if trend is not None else None
 
 
-def numbered_onsets(main_sleeps: list[Period],
-                    limits: tuple[float, float] = (12.0, 72.0)) -> list[tuple[int, float]]:
-    """(day number, hours since the first onset) per main sleep. Each
-    onset-to-onset span within `limits` (the Non-24 day limits) is one day,
-    however long: 40 h awake is a long day, not two. A longer span is a gap
-    in the log, counted as that many typical days (the median day); a
-    shorter one (split sleep) adds no day."""
+def day_starts(main_sleeps: list[Period],
+               limits: tuple[float, float] = (12.0, 72.0)) -> list[tuple[int, float, bool]]:
+    """(day number, hours since the first onset, starts a day) per main
+    sleep. A main sleep starts a new day when at least the shortest day
+    (limits[0]) has passed since the onset that started the current day,
+    not since the onset just before it: a split night (two main sleeps a
+    few hours apart) is one day, and the sleep after it is the next day as
+    usual. (Measured from the previous onset, a split night made two spans
+    both under the limit, and a whole day went missing: days came out
+    too long.) Up to the longest day (limits[1]) it is one day, however long:
+    40 h awake is a long day, not two; a longer span is a gap in the log,
+    counted as that many typical days (the median day)."""
     if not main_sleeps:
         return []
     lo, hi = limits
     t0 = main_sleeps[0].start
-    spans = [(b.start - a.start).total_seconds() / 3600.0
-             for a, b in zip(main_sleeps, main_sleeps[1:])]
-    days = [d for d in spans if lo <= d <= hi]
+    hours = [(p.start - t0).total_seconds() / 3600.0 for p in main_sleeps]
+    # Typical day: the median of the spans between day starts that are
+    # whole days (found with no gap handling first).
+    spans, anchor = [], 0.0
+    for h in hours[1:]:
+        if h - anchor >= lo:
+            spans.append(h - anchor)
+            anchor = h
+    days = [d for d in spans if d <= hi]
     typical = statistics.median(days) if days else 24.0
-    out = [(0, 0.0)]
-    k = 0
-    for s, dt in zip(main_sleeps[1:], spans):
+    out = [(0, 0.0, True)]
+    k, anchor = 0, 0.0
+    for h in hours[1:]:
+        dt = h - anchor
         if dt > hi:
             k += max(1, round(dt / typical))
         elif dt >= lo:
             k += 1
-        out.append((k, (s.start - t0).total_seconds() / 3600.0))
+        else:
+            out.append((k, h, False))  # later in the same day (split night)
+            continue
+        anchor = h
+        out.append((k, h, True))
     return out
+
+
+def numbered_onsets(main_sleeps: list[Period],
+                    limits: tuple[float, float] = (12.0, 72.0)) -> list[tuple[int, float]]:
+    """(day number, hours since the first onset) per main sleep, see
+    day_starts (a main sleep later in the same day shares its number)."""
+    return [(k, h) for k, h, _day in day_starts(main_sleeps, limits)]
+
+
+def day_spans(main_sleeps: list[Period], limits: tuple[float, float] = (12.0, 72.0)
+              ) -> list[tuple[Period, Period]]:
+    """(day start, next day start) main sleeps for each whole day (one
+    numbered day apart, see day_starts): the Non-24 days. Gaps are left out."""
+    marks = day_starts(main_sleeps, limits)
+    starts = [(k, p) for (k, _h, day), p in zip(marks, main_sleeps) if day]
+    return [(a, b) for (ka, a), (kb, b) in zip(starts, starts[1:]) if kb == ka + 1]
 
 
 def _slope(xs: list[float], ys: list[float]) -> float | None:
@@ -767,10 +798,13 @@ def project(main_sleeps: list[Period], method: str = "linear",
                                    fourier_terms, fourier_keep_day)
     if method == "two_process":
         return _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief)
-    points = numbered_onsets(main_sleeps, limits)
-    last_k = points[-1][0]
-    # Onsets marked delayed keep their day numbers but are no fit points.
-    points = [pt for pt, p in zip(points, main_sleeps) if not p.skip_onset]
+    marks = day_starts(main_sleeps, limits)
+    last_k = marks[-1][0]
+    # Only the onsets that start a day are fit points (not the second part
+    # of a split night); onsets marked delayed keep their day numbers but
+    # are no fit points either.
+    points = [(k, h) for (k, h, day), p in zip(marks, main_sleeps)
+              if day and not p.skip_onset]
     if len(points) < max(2, min_points):
         return None
     ks = [float(k) for k, _ in points]

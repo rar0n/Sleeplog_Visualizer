@@ -437,19 +437,15 @@ def breakeven_point(centers, mean, day: float) -> tuple[float, float] | None:
 
 def n24_periods(result: A.LogAnalysis, start, end,
                 limits: tuple[float, float] = (12.0, 72.0)) -> list[A.Period]:
-    """Non-24 days: from each main sleep's onset to the next one's (in
-    range by its start), leaving out spans outside `limits` (hours: Settings
+    """Non-24 days: from each day's first main sleep onset to the next
+    day's (A.day_spans: a split night is one day; in range by its start),
+    leaving out gaps longer than `limits` allows (hours: Settings
     -> Sleep / wake handling -> Non-24 days), which are taken as gaps in the log."""
-    mains = result.main_sleeps
-    lo, hi = limits
     out = []
-    for a, b in zip(mains, mains[1:]):
-        if not A.in_range(a.start, start, end):
-            continue
-        day = A.Period("n24", a.start_utc, b.start_utc, a.start, b.start, a.pair_index,
-                       a.cycle_index)
-        if lo <= day.hours <= hi:
-            out.append(day)
+    for a, b in A.day_spans(result.main_sleeps, limits):
+        if A.in_range(a.start, start, end):
+            out.append(A.Period("n24", a.start_utc, b.start_utc, a.start, b.start, a.pair_index,
+                                a.cycle_index))
     return out
 
 
