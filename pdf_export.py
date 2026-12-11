@@ -274,7 +274,7 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     pg = tab.pg_args()
     # All data, and the selection if there is one (Ragnar: a column for the
     # exported pages only repeated All, or mixed in the prediction).
-    limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+    limits = s.n24_limits()
     summaries = [A.summarize(result, pg=pg, limits=limits)]
     heads = ["All"]
     if window.selection:
@@ -361,7 +361,8 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
              ("Short wakes: under " + f"{int(s.merge_max_minutes)} min merged into the sleep"
               + (", their time added to the wake after" if s.brief_to_wake else "")
               if s.merge_wakes else "Short wakes: not merged"),
-             f"Non-24 days: {int(s.n24_min_hours)}-{int(s.n24_max_hours)} h",
+             (f"Non-24 days: {int(s.n24_min_hours)}-{int(s.n24_max_hours)} h"
+              if s.n24_limits_enabled else "Non-24 days: no limits"),
              f"Days per line: {int(s.days_per_line)}"]
     if s.tau_mode and tab.day_length() != 24.0:
         notes.append(f"Chart normalized to a {A.fmt_hms(tab.day_length(), 3)} day")

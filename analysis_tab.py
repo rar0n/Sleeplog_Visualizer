@@ -2725,7 +2725,7 @@ class AnalysisTab(QWidget):
         plot colors) and a grid of `crowd` rows or columns (font steps)."""
         w = self.window
         s = w.settings
-        limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+        limits = s.n24_limits()
         day_length = None
         if result is not None and any(c.plot == CIRCADIAN for c in self.cells):
             mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
@@ -2744,7 +2744,7 @@ class AnalysisTab(QWidget):
             phase_guides=(_guide_lengths(int(s.phase_guide_center_hours),
                                          int(s.phase_guide_spread_hours))
                           if s.phase_guides else ()),
-            n24_limits=(float(s.n24_min_hours), float(s.n24_max_hours)),
+            n24_limits=s.n24_limits(),
             pg_method=str(s.periodogram_method),
             pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
             to_utc=w.display_tz.to_utc,

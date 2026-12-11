@@ -937,7 +937,7 @@ def _fourier_projection(main_sleeps, limits, naps, brief, use_naps, use_brief,
     # Day length: the biggest epicycle with a period within the day limits,
     # else the median onset to onset of the curve.
     amps = [(math.hypot(coef[1 + 2 * i], coef[2 + 2 * i]), p) for i, p in enumerate(periods)
-            if limits[0] <= p <= limits[1]]
+            if model_limits(limits)[0] <= p <= model_limits(limits)[1]]
     if amps:
         tau = max(amps)[1]
     else:
@@ -1246,9 +1246,9 @@ def _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brie
     for (a, s_on, b, s_off), nxt in zip(sp, sp[1:]):
         if round(nxt[0], 3) not in mains_h:
             continue  # the next sleep is a nap: the line follows main sleeps
-        if nxt[0] - b > limits[1]:
+        if nxt[0] - b > model_limits(limits)[1]:
             continue
-        hit = model.run(b, s_off, False, b + limits[1], stop_after_onset=True)
+        hit = model.run(b, s_off, False, b + model_limits(limits)[1], stop_after_onset=True)
         if hit:
             past.append(hit[0][0])
     # Run on from the end of the log.
@@ -1673,6 +1673,13 @@ def fmt_hms(hours: float | None, decimals: int = 0) -> str:
 PLANET_DAYS = {"Earth": 86400.0, "Mars": 88775.244}
 
 DAY_LENGTH_RANGE = (12.0, 48.0)  # hours a normalized chart day may have
+
+
+def model_limits(limits: tuple[float, float]) -> tuple[float, float]:
+    """`limits` (the Non-24 day limits, (0, inf) when switched off) kept within
+    what the Settings spin boxes allow (6-168 h), for the projections that
+    use them as a period range or a how-far-to-simulate horizon."""
+    return max(limits[0], 6.0), min(limits[1], 168.0)
 
 
 def parse_day_length(text: str) -> float | None:

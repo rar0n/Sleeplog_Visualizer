@@ -192,6 +192,9 @@ class AppSettings:
     # log, not Non-24 days (global). A forgotten sleep makes one long "day".
     n24_min_hours: int = 12
     n24_max_hours: int = 72
+    # False: the Non-24 day limits are not used at all (no shortest, no
+    # longest day): every onset-to-onset span is a day.
+    n24_limits_enabled: bool = True
     # Plots -> Periodogram (global): method ("lomb_scargle" or "chi_square",
     # analysis.PERIODOGRAM_METHODS) and its range of trial periods, hours.
     # Chart rows' day length when not normalized: a planet (analysis.PLANET_DAYS).
@@ -386,6 +389,13 @@ class AppSettings:
             colors[dotted] = value.lower()
 
     # ---------- time zones ----------
+
+    def n24_limits(self) -> tuple[float, float]:
+        """The Non-24 day limits (shortest, longest day, hours) for
+        analysis; (0, inf) = none when they are switched off."""
+        if not self.n24_limits_enabled:
+            return 0.0, float("inf")
+        return float(self.n24_min_hours), float(self.n24_max_hours)
 
     def recording_tz(self) -> TimezoneSettings:
         return TimezoneSettings(

@@ -318,7 +318,7 @@ class ChartTab(QWidget):
         key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, bool(s.ignore_naps),
                int(s.nap_max_minutes), bool(s.merge_wakes), int(s.merge_max_minutes),
                int(s.trend_fit_days),
-               int(s.n24_min_hours), int(s.n24_max_hours),
+               s.n24_limits(),
                str(s.projection_method), int(s.projection_half_life_days), int(s.fourier_terms),
                bool(s.fourier_keep_day),
                bool(s.projection_use_naps), bool(s.projection_use_brief),
@@ -339,7 +339,7 @@ class ChartTab(QWidget):
             source = f"the last {int(s.trend_fit_days)} days"
         else:
             source = "the whole log"
-        limits = (float(s.n24_min_hours), float(s.n24_max_hours))
+        limits = s.n24_limits()
         opts = dict(half_life_days=float(s.projection_half_life_days),
                     naps=a.naps if a.ignore_naps else None,
                     brief=a.brief if a.merge_wakes else None,
@@ -786,7 +786,7 @@ class ChartTab(QWidget):
             return
         result = w.analysis()
         pg = self.pg_args()
-        limits = (float(w.settings.n24_min_hours), float(w.settings.n24_max_hours))
+        limits = w.settings.n24_limits()
         selection = A.summarize_blocks(result, w.selection, pg, limits) if w.selection else None
         self.stats_panel.show_summaries(A.summarize(result, pg=pg, limits=limits), selection, w.settings.ignore_naps,
                                         w.settings.merge_wakes, bool(w.settings.naps_to_sleep),
@@ -796,7 +796,7 @@ class ChartTab(QWidget):
         """The periodogram settings as analysis.summarize's pg argument."""
         s = self.window.settings
         return (s.periodogram_method, float(s.periodogram_min_hours),
-                float(s.periodogram_max_hours), float(s.n24_max_hours))
+                float(s.periodogram_max_hours), s.n24_limits()[1])
 
     def planet(self) -> str:
         name = self.window.settings.chart_planet
@@ -868,7 +868,7 @@ class ChartTab(QWidget):
         a = w.analysis()
         rng = w.selected_range  # several ranges: from the first to the last
         mains = [p for p in a.main_sleeps if rng is None or A.in_range(p.start, *rng)]
-        limits = (float(w.settings.n24_min_hours), float(w.settings.n24_max_hours))
+        limits = w.settings.n24_limits()
         tau = A.estimate_day_length(mains, limits=limits)
         if tau is None and rng is not None:
             tau = A.estimate_day_length(a.main_sleeps, limits=limits)
@@ -892,7 +892,7 @@ class ChartTab(QWidget):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
             pg = A.periodogram(mains, [], None, method, float(s.periodogram_min_hours),
-                               float(s.periodogram_max_hours), float(s.n24_max_hours))
+                               float(s.periodogram_max_hours), s.n24_limits()[1])
         finally:
             QApplication.restoreOverrideCursor()
         lo, hi = A.DAY_LENGTH_RANGE

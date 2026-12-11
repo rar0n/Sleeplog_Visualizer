@@ -1025,9 +1025,18 @@ class SettingsTab(QWidget):
             "Right-drag pans."))
         n24_group = QGroupBox("")
         n24_layout = QVBoxLayout(n24_group)
+        self.n24_enable_check = QCheckBox("Use day limits")
+        self.n24_enable_check.setChecked(bool(s.n24_limits_enabled))
+        self.n24_enable_check.setToolTip(
+            "On: onset-to-onset spans outside the shortest and longest day below are not "
+            "days (a shorter one is the second half of a split night, a longer one a gap in "
+            "the log). Off: no limits at all, every span from one main sleep to the next is "
+            "a day, however short or long. Shared by all themes.")
+        self.n24_enable_check.toggled.connect(self._on_n24_limits)
+        n24_layout.addWidget(self.n24_enable_check)
         self.n24_spins: dict[str, SliderSpinBox] = {}
         for key, title, lo, hi, tip in (
-                ("n24_min_hours", "Shortest day", 6, 24,
+                ("n24_min_hours", "Shortest day", 1, 24,
                  "Spans from one main sleep's onset to the next that are shorter than this "
                  "are left out of the Non-24 day length (taken as a gap in the log)."),
                 ("n24_max_hours", "Longest day", 24, 168,
@@ -1051,6 +1060,7 @@ class SettingsTab(QWidget):
         n24_layout.addWidget(italic_note(
             "Spans outside these count as gaps in the log, not days: in the Non-24 plots, "
             "Statistics' Cycle: mean and Day length, and the trend line."))
+        self._sync_n24_enabled()
 
         phase_group = QGroupBox("")
         phase_layout = QVBoxLayout(phase_group)
@@ -1541,8 +1551,14 @@ class SettingsTab(QWidget):
             setattr(s, key, float(value) if isinstance(value, float) else int(value))
         self._changed()
 
+    def _sync_n24_enabled(self):
+        for spin in self.n24_spins.values():
+            spin.setEnabled(self.n24_enable_check.isChecked())  # the slider follows
+
     def _on_n24_limits(self, *_):
         s = self.window.settings
+        s.n24_limits_enabled = self.n24_enable_check.isChecked()
+        self._sync_n24_enabled()
         s.n24_min_hours = int(self.n24_spins["n24_min_hours"].value())
         s.n24_max_hours = int(self.n24_spins["n24_max_hours"].value())
         self.window.analysis_tab.refresh()
@@ -1756,6 +1772,10 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
+        self.n24_enable_check.blockSignals(True)
+        self.n24_enable_check.setChecked(bool(s.n24_limits_enabled))
+        self.n24_enable_check.blockSignals(False)
+        self._sync_n24_enabled()
         for key, spin in self.pdf_spins.items():
             spin.blockSignals(True)
             spin.setValue(getattr(s, key))
