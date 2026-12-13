@@ -238,19 +238,32 @@ class SaveLoadTab(QWidget):
         PDF), and the status bar, for work started from another tab (the
         chart's menu, the Sleep log's). The work runs on this thread, so
         both are repainted at once rather than through the event loop."""
-        self.progress_label.setText(text)
-        self.progress_bar.setRange(0, max(total, 1))
-        self.progress_bar.setValue(done)
-        if not self.progress_widget.isVisible():
-            self.progress_widget.show()
-            self.layout().activate()
-        self.progress_widget.repaint()
+        data = getattr(self.window, "data_tab", None)
+        if data is not None and data.isVisible():
+            # Working from the Sleep log tab (Open / Save): its own status line.
+            data.status_label.setText(text)
+            data.progress_bar.setRange(0, max(total, 1))
+            data.progress_bar.setValue(done)
+            data.progress_bar.show()
+            data.status_label.repaint()
+            data.progress_bar.repaint()
+        else:
+            self.progress_label.setText(text)
+            self.progress_bar.setRange(0, max(total, 1))
+            self.progress_bar.setValue(done)
+            if not self.progress_widget.isVisible():
+                self.progress_widget.show()
+                self.layout().activate()
+            self.progress_widget.repaint()
         bar = self.window.statusBar()
         bar.showMessage(text)
         bar.repaint()
 
     def progress_done(self):
         self.progress_widget.hide()
+        data = getattr(self.window, "data_tab", None)
+        if data is not None:
+            data.progress_bar.hide()
         self.window.statusBar().clearMessage()
 
     pdf_progress_done = progress_done
@@ -272,6 +285,9 @@ class SaveLoadTab(QWidget):
     def log_message(self, text: str):
         stamp = datetime.now().strftime("%H:%M:%S")
         self.messages.appendPlainText(f"[{stamp}] {text}")
+        data = getattr(self.window, "data_tab", None)
+        if data is not None:  # the latest also on the Sleep log tab's status line
+            data.status_label.setText(f"[{stamp}] {text}")
 
     def update_current_file(self):
         log = self.window.log
@@ -581,26 +597,34 @@ class SaveLoadTab(QWidget):
         self.smx_nap_spin.setRange(5, 600)
         self.smx_nap_spin.setSingleStep(5)
         self.smx_nap_spin.setSuffix(" min")
+        # Holes: wakes under the Short wakes limit always go out as holes (as
+        # Sleepmeter stores them), whether or not they are ignored in the
+        # stats; so only the limit is shown, not the Ignore short wakes box.
         self.smx_merge_check = QCheckBox("Ignore short wakes")
+        self.smx_merge_check.hide()
         self.smx_merge_check.setToolTip(
-            "On: sleeps with a wake shorter than the limit between them are one Sleepmeter "
-            "record, the wakes stored as its holes. Off: every sleep is its own record, no "
-            "holes. The same setting as Settings → Plots → Ignore short wakes.")
+            "Sleeps with a wake shorter than this between them are one Sleepmeter record, "
+            "the wakes stored as its holes (minutes after falling asleep, start-end); longer "
+            "wakes end the record. The same limit as Settings → Sleep / wake handling → Short "
+            "wakes, used here whether or not short wakes are ignored.")
         self.smx_merge_spin = SliderSpinBox()
         self.smx_merge_spin.setRange(1, 120)
         self.smx_merge_spin.setSuffix(" min")
         self.smx_nap_title = QLabel("Naps: shorter than")
-        self.smx_merge_title = QLabel("Short wake: shorter than")
+        self.smx_merge_title = QLabel("Holes: wakes shorter than")
         for check, spin, title in ((self.smx_naps_check, self.smx_nap_spin, self.smx_nap_title),
                                    (self.smx_merge_check, self.smx_merge_spin,
                                     self.smx_merge_title)):
-            g.addWidget(check)
+            holes = check is self.smx_merge_check
+            if not holes:
+                g.addWidget(check)
             spin.setToolTip(check.toolTip())
             title.setToolTip(check.toolTip())
             line = QHBoxLayout()
-            line.addSpacing(20)  # dependent option, indented under its checkbox
+            if not holes:
+                line.addSpacing(20)  # dependent option, indented under its checkbox
             line.addWidget(spin_slider_inline(title, spin, SpinSlider(spin, live=False),
-                                              indent=20))
+                                              indent=0 if holes else 20))
             line.addStretch(1)
             g.addLayout(line)
         align_spin_sliders(group)
@@ -612,8 +636,8 @@ class SaveLoadTab(QWidget):
         row = QHBoxLayout()
         btn = QPushButton("Export Sleepmeter FE (.csv)...")
         btn.setToolTip(
-            "Write the whole log as a Sleepmeter FE .csv: one record per sleep (with the "
-            "short wakes as holes when they are ignored), times with their UTC offset in the "
+            "Write the whole log as a Sleepmeter FE .csv: one record per sleep (wakes under "
+            "the Holes limit as its holes; naps as sleeps unless Ignore naps is on), times with their UTC offset in the "
             "Records zone, bedtime = sleep time, notes and ratings kept. Newest first, as Sleepmeter "
             "writes it.")
         btn.clicked.connect(lambda: self.export_copy(".csv"))
@@ -633,11 +657,8 @@ class SaveLoadTab(QWidget):
             widget.blockSignals(True)
             getattr(widget, setter)(value)
             widget.blockSignals(False)
-        for check, spin, title in ((self.smx_naps_check, self.smx_nap_spin, self.smx_nap_title),
-                                   (self.smx_merge_check, self.smx_merge_spin,
-                                    self.smx_merge_title)):
-            spin.setEnabled(check.isChecked())
-            title.setEnabled(check.isChecked())
+        self.smx_nap_spin.setEnabled(self.smx_naps_check.isChecked())
+        self.smx_nap_title.setEnabled(self.smx_naps_check.isChecked())
 
     def _on_export_options(self, *_):
         """Drives the Settings tab's own controls, whose handlers apply the
@@ -658,7 +679,7 @@ class SaveLoadTab(QWidget):
         out = []
         if not self._write(lambda: out.append(export_sleepmeter(
                 log, path, self.window.recording_tz, bool(s.sm_include_notes),
-                hole_max_minutes=int(s.merge_max_minutes) if s.merge_wakes else 0,
+                hole_max_minutes=int(s.merge_max_minutes),  # holes also when not ignored
                 nap_max_minutes=int(s.nap_max_minutes) if s.ignore_naps else 0)),
                 path, "Export error"):
             return

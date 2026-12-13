@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.26 Sleepmeter FE export: wakes under the Short wakes limit are always holes (Ignore
+  short wakes on or off); naps as sleeps unless ignored. Sleep log tab: status line + progress bar
+  at the bottom (Open / Save from there show there, not on Import / Export)
 - 2026.12.13.25 Tabs renamed: Sleep table -> Sleep log, Save / Load -> Import / Export; Open / Save /
   Save as + file name moved to the Sleep log tab (top row, right); Import: Sleepmeter FE first,
   then Sleeplog (.txt) in its own sub-group

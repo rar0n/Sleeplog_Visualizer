@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QTableView,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox, QProgressBar,
+    QPushButton, QTableView,
     QVBoxLayout, QWidget,
 )
 
@@ -112,6 +113,22 @@ class DataTab(QWidget):
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.table)
+
+        # Status line at the bottom: the last message (open, save, import...)
+        # and, while working, a progress bar (SaveLoadTab.show_progress puts
+        # it here when this tab is the one showing).
+        status_row = QHBoxLayout()
+        status_row.setContentsMargins(0, 2, 0, 0)
+        self.status_label = QLabel("")
+        self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.status_label.setToolTip("The last thing done to the log file (all of them: "
+                                     "Import / Export \u2192 Messages).")
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setTextVisible(True)
+        self.progress_bar.hide()
+        status_row.addWidget(self.status_label, 1)
+        status_row.addWidget(self.progress_bar, 1)
+        layout.addLayout(status_row)
 
     def fit_columns(self):
         """Dates, times, Duration and the ratings: as wide as their widest
