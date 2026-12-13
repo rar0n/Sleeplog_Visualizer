@@ -172,9 +172,13 @@ class SaveLoadTab(QWidget):
         for b in (rows_btn, txt_btn):
             export_row.addWidget(b)
         export_row.addStretch()
-        eg.addLayout(export_row)
+        # Sleepmeter FE first, as under Import; then the Sleeplog files.
         eg.addWidget(subgroup_block("Sleepmeter FE (Android)", self._sm_export_group(),
-                                    space_above=True))
+                                    space_above=False))
+        sl_group = QGroupBox("")
+        sl_layout = QVBoxLayout(sl_group)
+        sl_layout.addLayout(export_row)
+        eg.addWidget(subgroup_block("Sleeplog (.txt / .json)", sl_group))
         eg.addWidget(italic_note("Exports write new files; the open log and its file stay as "
                                  "they are."))
 
