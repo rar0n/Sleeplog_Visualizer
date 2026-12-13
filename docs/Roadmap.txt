@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.6  Date-crossing chart "follow the drift": each sleep's middle moves on by the running
+                average day length's drift (setting: days), so rows step right over 24 h, left
+                under 24 h, stay at 24 h; legend in the empty corner
 - 2026.12.13.5  Date-crossing chart: bars at least 1 px thick and long when zoomed out
 - 2026.12.13.4  Date-crossing chart: never back left of the previous sleep's start column (the
                 column-before option only after a sleep that crossed midnight); midnight lines

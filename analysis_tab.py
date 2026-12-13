@@ -563,16 +563,23 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
 
 
 def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
-                     oldest_top: bool = True) -> list[Layer]:
+                     oldest_top: bool = True, avg_days: int = 7,
+                     limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
     """Date-crossing chart: one row per main sleep. x = hours from the left
-    edge, a column = one 24 h day, a sleep at its clock time in its column
-    and running on into the next one when it crosses midnight. Ragnar's
-    rule: the next row starts in the column the sleep before was mostly in
-    (a sleep within its date: its own column), or, after a sleep that
-    crossed midnight, the column that sleep started in if this puts it
-    nearer to where that sleep ended (an evening start). So sleeps that stay within their date stack up in one column,
-    drifting right as they get later, and the staircase steps over as they
-    move past midnight.
+    edge, a column = one 24 h day, a sleep drawn from its start to its end
+    at its clock times, running on into the next column past midnight.
+    Where a sleep goes ("follow the drift", Ragnar's choice 2026-12-13):
+    each sleep's anchor is its middle (main sleeps are already joined over
+    ignored short wakes). The time from the anchor before is about k days
+    of the running average day length (main sleep onset to onset, the
+    Non-24 day limits leaving gaps out, over `avg_days` days centered on
+    this sleep; 24 h without any), k = elapsed / day length rounded; the
+    anchor moves on by the elapsed time less k * 24 h, i.e. by the drift
+    (day length - 24 h) per day. So a day over 24 h drifts right and steps one column right
+    past midnight, under 24 h drifts left and steps left, and 24 h stays in
+    its column (or pair of columns); one odd sleep is placed by the trend
+    and doesn't drag the rows after it along. Columns are renumbered so the
+    leftmost is the first.
     Naps go on the first row whose dates (its sleep's start to end date)
     include the nap's date, at that date's column; short wakes on the row
     of the sleep they are in. y = row; oldest_top puts the first sleep on
@@ -581,30 +588,46 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     crossed midnight}; widths are the bar lengths in hours."""
     mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
     n = len(mains)
+    lo, hi = limits
+    # Valid onset-to-onset day lengths (hours), by the onset they start at.
+    span_at: list[datetime] = []
+    span_h: list[float] = []
+    for a, b in zip(mains, mains[1:]):
+        h = (b.start_utc - a.start_utc).total_seconds() / 3600.0
+        if lo <= h <= hi:
+            span_at.append(a.start)
+            span_h.append(h)
+    sums = np.concatenate(([0.0], np.cumsum(span_h))) if span_h else np.zeros(1)
+    half = timedelta(days=max(int(avg_days), 1) / 2.0)
+
+    def day_length(t: datetime) -> float:
+        i0, i1 = bisect_left(span_at, t - half), bisect_right(span_at, t + half)
+        return float((sums[i1] - sums[i0]) / (i1 - i0)) if i1 > i0 else 24.0
+
+    x_starts = []
+    anchor = prev_mid = None
+    for p in mains:
+        mid = p.start + (p.end - p.start) / 2
+        if anchor is None:
+            anchor = A.clock_hours(mid)
+        else:
+            # The time since the anchor before (display clock, so x stays
+            # on the clock) is about k days of the running average length;
+            # each of those days moves the anchor by its drift, so take off
+            # k * 24 h. A split night (k = 0) lands right of the sleep
+            # before; a gap of k days keeps drifting at the same pace.
+            elapsed = (mid - prev_mid).total_seconds() / 3600.0
+            k = max(round(elapsed / day_length(p.start)), 0)
+            anchor += elapsed - 24.0 * k
+        prev_mid = mid
+        x_starts.append(anchor - (mid - p.start).total_seconds() / 3600.0)
+    shift = 24.0 * math.floor(min(x_starts) / 24.0) if x_starts else 0.0
     rows = []  # (column, start date, end date) per sleep
     crossed = last_col = 0
-    prev = None  # (start column, end x) of the sleep before
-    for p in mains:
+    for p, x in zip(mains, x_starts):
+        col = int(round((x - shift - A.clock_hours(p.start)) / 24.0))
         days = max((p.end.date() - p.start.date()).days, 0)
-        clock = A.clock_hours(p.start)
-        if prev is None:
-            col = 0
-        else:
-            # Ragnar's rule: this sleep starts in the column the sleep before
-            # was mostly in (the earlier one on a tie), whatever its date. A
-            # sleep before that crossed midnight also offers the column it
-            # started in, taken when this start is nearer there to where
-            # that sleep ended (an evening start; else each evening start
-            # would jump a whole day to the right). Never left of where the
-            # sleep before started: a sleep within its date keeps its column.
-            x0, x1 = prev
-            first = int(x0 // 24.0)
-            mostly = max(range(first, int(x1 // 24.0) + 1),
-                         key=lambda c: (min(x1, (c + 1) * 24.0) - max(x0, c * 24.0), -c))
-            col = min({mostly, first},
-                      key=lambda c: (abs(c * 24.0 + clock - x1), -c))
         rows.append((col, p.start.date(), p.end.date()))
-        prev = (col * 24.0 + clock, (col + days) * 24.0 + A.clock_hours(p.end))
         last_col = max(last_col, col + days)
         crossed += days > 0
 
@@ -694,8 +717,10 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         return [two_process_layer(kinds, result, start, end,
                                   options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
     if plot == STAIRCASE:
-        return staircase_layers(kinds, result, start, end,
-                                options.stair_oldest_top if options is not None else True)
+        if options is None:
+            return staircase_layers(kinds, result, start, end, True, 7, n24_limits)
+        return staircase_layers(kinds, result, start, end, options.stair_oldest_top,
+                                options.stair_avg_days, options.n24_limits)
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
@@ -817,7 +842,8 @@ class PlotOptions:
     stair_long_hours: float = 9.0
     stair_middle_mode: str = "fixed"                # STAIR_MIDDLE_MODES
     stair_middle_margin_hours: float = 1.0
-    stair_line_min_px: int = 6                      # midnight lines hidden when closer
+    stair_line_min_px: int = 6                      # midnight lines thinned when closer
+    stair_avg_days: int = 7                         # Date-crossing: running average day length
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -1435,9 +1461,14 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
                 handles.append(Patch(color=c["sleep"], label="Sleep"))
         handles += [Patch(color=c[layer.kind], label=KIND_NAMES[layer.kind])
                     for layer in layers if layer.kind != "sleep"]
+        # In the corner the staircase leaves empty: it runs from the oldest
+        # row (top or bottom) toward the right (day over 24 h) or the left.
+        xs = layers[0].xs
+        right = len(xs) < 2 or xs[-1] >= xs[0]
+        loc = ("lower " if o.stair_oldest_top else "upper ") + ("left" if right else "right")
         if len(handles) > 1:
             ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
-                      loc="lower left" if o.stair_oldest_top else "upper left",
+                      loc=loc,
                       framealpha=o.get("legend_opacity_pct", 85) / 100.0,
                       edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(6)
     info = "; ".join(infos)
@@ -3320,7 +3351,8 @@ class AnalysisTab(QWidget):
             stair_long_hours=float(s.stair_long_hours),
             stair_middle_mode=str(s.stair_middle_mode),
             stair_middle_margin_hours=float(s.stair_middle_margin_hours),
-            stair_line_min_px=int(s.stair_line_min_px))
+            stair_line_min_px=int(s.stair_line_min_px),
+            stair_avg_days=int(s.stair_avg_days))
 
     def _draw(self):
         w = self.window

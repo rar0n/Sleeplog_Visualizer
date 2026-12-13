@@ -110,6 +110,7 @@
   "stair_middle_mode": "fixed",
   "stair_middle_margin_hours": 1.0,
   "stair_line_min_px": 6,
+  "stair_avg_days": 7,
   "verify_long_sleep_hours": 22,
   "verify_long_wake_hours": 48,
   "verify_short_sleep_minutes": 0,
