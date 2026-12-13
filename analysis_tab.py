@@ -1327,13 +1327,15 @@ class StairLocator(Locator):
 
 
 class StairRowLocator(Locator):
-    """Date-crossing chart y ticks: a label (and its divider) on every row
-    when the labels fit one under the other at their font size; where a
-    label would overlap the one before it, that row's label, tick and
-    divider are left out (so every k-th row, k as small as fits)."""
+    """Date-crossing chart y ticks: a label on every row when the labels fit
+    one under the other at their font size; where a label would overlap the
+    one before it, that row's label, tick and divider are left out (so every
+    k-th row, k as small as fits). With offset -0.5: the dividers, on the
+    row boundaries."""
 
-    def __init__(self, font_pt: float):
+    def __init__(self, font_pt: float, offset: float = 0.0):
         self.font_pt = font_pt
+        self.offset = offset  # -0.5: the row boundaries below the labels (dividers)
 
     def __call__(self):
         v0, v1 = self.axis.get_view_interval()
@@ -1346,7 +1348,10 @@ class StairRowLocator(Locator):
         label_px = self.font_pt * ax.figure.dpi / 72.0 * 1.15
         step = max(1, math.ceil(label_px / max(rows_px, 1e-9) - 1e-9))
         first = math.ceil(vmin / step - 1e-9) * step
-        return np.arange(max(first, 0), vmax + 1e-9, step)
+        ticks = np.arange(max(first, 0), vmax + 1e-9, step) + self.offset
+        if self.offset and ticks.size:  # the top boundary of the last cell too
+            ticks = np.append(ticks, ticks[-1] + step)
+        return ticks
 
 
 def _stair_x_text(ax, v: float) -> str:
@@ -1456,8 +1461,12 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
     ax.xaxis.set_major_locator(StairLocator())
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _pos: _stair_x_text(ax, v)))
     ax.yaxis.set_major_locator(StairRowLocator(tick_pt))
-    # A divider line at each labelled row, behind the bars.
-    ax.yaxis.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
+    # Divider lines between the rows (cells), half a row below each label:
+    # between every row while every row is labelled, else between groups.
+    ax.yaxis.set_minor_locator(StairRowLocator(tick_pt, offset=-0.5))
+    ax.yaxis.grid(False, which="major")
+    ax.yaxis.grid(True, which="minor", color=c["grid"], linewidth=0.5, alpha=0.6)
+    ax.tick_params(axis="y", which="minor", length=0)
     ax.set_axisbelow(True)
 
     def row_text(v, _pos):
