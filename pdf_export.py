@@ -406,6 +406,11 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     title_pt, label_pt, tick_pt = options.font_sizes()
 
     def draw(fig, ax, cell, wrap_pt: float):
+        polar = cell.plot in T.POLAR_PLOTS
+        if polar:  # the clock faces need polar axes in the same place
+            spec = ax.get_subplotspec()
+            ax.remove()
+            ax = fig.add_subplot(spec, projection="polar")
         info, _ = T.draw_plot(fig, ax, cell.plot, cell.layers, range_text, options,
                               cell._moons())
         if cell.log_y:
@@ -414,9 +419,12 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
         ax.set_ylim(*cell.ax.get_ylim())
         if info:
             chars = max(30, int(wrap_pt / (tick_pt * 0.56)))
-            # Under the x axis label, from the plot's left edge across its width.
-            ax.annotate("\n".join(textwrap.wrap(info, chars)), (0, 0),
-                        xycoords=("axes fraction", ax.xaxis.label), xytext=(0, -4),
+            # Under the x axis label (clock faces: under the circle), from the
+            # plot's left edge across its width.
+            ax.annotate("\n".join(textwrap.wrap(info, chars)), (0, -0.06 if polar else 0),
+                        xycoords="axes fraction" if polar else ("axes fraction",
+                                                                 ax.xaxis.label),
+                        xytext=(0, -4),
                         textcoords="offset points",
                         ha="left", va="top", fontsize=tick_pt, color=colors["text"],
                         annotation_clip=False)

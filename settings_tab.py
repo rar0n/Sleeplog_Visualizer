@@ -1131,6 +1131,85 @@ class SettingsTab(QWidget):
             "Phase shift plot: clock time falling asleep against waking up. Non-24 day "
             "length: falling asleep against falling asleep the next time."))
 
+        clockface_group = QGroupBox("")
+        clockface_layout = QVBoxLayout(clockface_group)
+        bin_tip = ("Width of one petal (rose) or step of the outline (circle) on the Time of "
+                   "day rose and Time of day circle plots; 60 min = one per hour. Shared by all "
+                   "themes.")
+        self.circ_bin_spin = SliderSpinBox()
+        self.circ_bin_spin.setRange(5, 180)
+        self.circ_bin_spin.setSingleStep(5)
+        self.circ_bin_spin.setSuffix(" min")
+        self.circ_bin_spin.setValue(int(s.circ_bin_minutes))
+        self.circ_bin_spin.setToolTip(bin_tip)
+        bin_label = QLabel("Petal width")
+        bin_label.setToolTip(bin_tip)
+        line = QHBoxLayout()
+        line.addWidget(spin_slider_inline(bin_label, self.circ_bin_spin,
+                                          SpinSlider(self.circ_bin_spin, live=False)))
+        line.addStretch(1)
+        clockface_layout.addLayout(line)
+        self.circ_bin_spin.valueChanged.connect(self._on_clockface_stair)
+        self._color_row(clockface_layout, "Time asleep", [(None, "plot.asleep")],
+                        "Time of day rose / circle: the Time asleep petals or outline.")
+        clockface_layout.addWidget(italic_note(
+            "00:00 at the top, clockwise. In the plot the wheel raises the inner radius so "
+            "small differences show (Ctrl + wheel: the outer edge); Reset view undoes it. "
+            "Time asleep: on how many days you were asleep at that time of day."))
+
+        stair_group = QGroupBox("")
+        stair_layout = QVBoxLayout(stair_group)
+        self.stair_top_check = QCheckBox("Oldest sleep on the top row")
+        self.stair_top_check.setChecked(bool(s.stair_oldest_top))
+        self.stair_top_check.setToolTip(
+            "On: the first sleep is on the top row and the chart runs downward, like the "
+            "Chart tab. Off: the first sleep is at the bottom. Shared by all themes.")
+        self.stair_top_check.toggled.connect(self._on_clockface_stair)
+        stair_layout.addWidget(self.stair_top_check)
+        self.stair_length_check = QCheckBox("Color sleeps by length")
+        self.stair_length_check.setChecked(bool(s.stair_color_by_length))
+        self.stair_length_check.setToolTip(
+            "On: sleeps shorter than Short, between, and longer than Long each get their "
+            "own color. Off: all in the Sleep color. Shared by all themes.")
+        self.stair_length_check.toggled.connect(self._on_clockface_stair)
+        stair_layout.addWidget(self.stair_length_check)
+        self.stair_spins: dict[str, SliderDoubleSpinBox] = {}
+        for key, title, tip in (
+                ("stair_short_hours", "Short under",
+                 "Sleeps shorter than this get the Short color."),
+                ("stair_long_hours", "Long over",
+                 "Sleeps longer than this get the Long color; in between: the Middle color.")):
+            spin = SliderDoubleSpinBox()
+            spin.setRange(0.5, 24.0)
+            spin.setSingleStep(0.25)
+            spin.setDecimals(2)
+            spin.setSuffix(" h")
+            spin.setValue(float(getattr(s, key)))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            spin.spin_title_label = label
+            line = QHBoxLayout()
+            line.addSpacing(20)
+            line.addWidget(titled_row(label, spin, indent=20))
+            line.addStretch(1)
+            stair_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_clockface_stair)
+            self.stair_spins[key] = spin
+        self._color_row(stair_layout, "Length colors",
+                        [("Short", "plot.stair_short"), ("Middle", "plot.stair_mid"),
+                         ("Long", "plot.stair_long")],
+                        "Date-crossing chart: sleeps by length (Color sleeps by length).")
+        self._color_row(stair_layout, "Midnight lines", [(None, "plot.stair_midnight")],
+                        "Date-crossing chart: the vertical line at each column's midnight.")
+        self._sync_stair_enabled()
+        stair_layout.addWidget(italic_note(
+            "One row per main sleep, one column per 24 h day. A sleep starts in the column "
+            "that puts it nearest to where the sleep before ended: sleeps that stay within "
+            "their date stack up in one column, and the chart steps one column right as they "
+            "move past midnight. Naps go on the first row whose dates include them. Wheel "
+            "zooms both ways, drag selects a rectangle."))
+
         pg_group = QGroupBox("")
         pg_layout = QVBoxLayout(pg_group)
         pg_tip = ("How the Periodogram plot measures how strongly the log repeats with each "
@@ -1203,6 +1282,8 @@ class SettingsTab(QWidget):
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
+                           grid.block("Time of day rose / circle", clockface_group, "half"),
+                           grid.block("Date-crossing chart", stair_group, "half"),
                            grid.block("Circadian plot", circ_group, "half"),
                            grid.block("Two-process model", model_group, "half"),
                            grid.block("Average and trend lines", lines_group, "half"),
@@ -1599,6 +1680,23 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self._changed()
 
+    def _on_clockface_stair(self, *_):
+        s = self.window.settings
+        s.circ_bin_minutes = int(self.circ_bin_spin.value())
+        s.stair_oldest_top = bool(self.stair_top_check.isChecked())
+        s.stair_color_by_length = bool(self.stair_length_check.isChecked())
+        for key, spin in self.stair_spins.items():
+            setattr(s, key, float(spin.value()))
+        self._sync_stair_enabled()
+        self.window.analysis_tab.refresh()
+        self._changed()
+
+    def _sync_stair_enabled(self):
+        on = self.stair_length_check.isChecked()
+        for spin in self.stair_spins.values():
+            spin.setEnabled(on)
+            spin.spin_title_label.setEnabled(on)
+
     def _sync_phase_guides_enabled(self):
         on = self.phase_guide_check.isChecked()
         for spin in self.phase_guide_spins.values():
@@ -1760,7 +1858,16 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
-        for box, on in ((self.phase_guide_check, s.phase_guides),
+        self.circ_bin_spin.blockSignals(True)
+        self.circ_bin_spin.setValue(int(s.circ_bin_minutes))
+        self.circ_bin_spin.blockSignals(False)
+        for key, spin in self.stair_spins.items():
+            spin.blockSignals(True)
+            spin.setValue(float(getattr(s, key)))
+            spin.blockSignals(False)
+        for box, on in ((self.stair_top_check, s.stair_oldest_top),
+                        (self.stair_length_check, s.stair_color_by_length),
+                        (self.phase_guide_check, s.phase_guides),
                         (self.phase_swap_check, s.phase_swap_wake),
                         (self.ma_check, s.moving_average_enabled),
                          (self.plot_trend_check, s.plot_trend_lines),
@@ -1775,6 +1882,7 @@ class SettingsTab(QWidget):
         self._sync_ma_enabled()
         self._sync_tau_widgets()
         self._sync_phase_guides_enabled()
+        self._sync_stair_enabled()
         self.pg_combo.blockSignals(True)
         self.pg_combo.setCurrentIndex(max(self.pg_combo.findData(s.periodogram_method), 0))
         self.pg_combo.blockSignals(False)

@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.1  Plots: Time of day rose and Time of day circle (24 h clock face, Time asleep
+                layer, wheel = inner radius), Date-crossing chart (row per main sleep, column
+                per day, steps right past midnight; length colors, oldest on top or bottom)
 - 2026.12.11.17 Phase shift trend lines join up at midnight (fitted like Length vs. time)
 - 2026.12.11.16 Statistics totals in their type colors (Totals color only for Total sleep + awake);
                 Statistics tooltips also get the theme tooltip background

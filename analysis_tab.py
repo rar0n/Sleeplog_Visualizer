@@ -13,6 +13,15 @@ Plots (plot_layers + draw_plot):
     ignored) or wake periods last, with mean and median lines.
   - Time of day histogram: when you fall asleep (Sleep) or wake up (Wake),
     over the 24 h clock (display time zone).
+  - Time of day rose / circle: the same on a 24 h clock face (00:00 at the
+    top, clockwise, 12:00 at the bottom), as petals or as an outline, plus
+    Time asleep (on how many days you were asleep at each time of day).
+    No selection or crosshair; the wheel raises the inner radius (Ctrl:
+    moves the outer edge), Reset view undoes it.
+  - Date-crossing chart: one row per main sleep, one column per 24 h day;
+    the column steps right as sleeps move past midnight (staircase_layers
+    has the rule). Naps and short wakes on the rows; the wheel zooms both
+    axes and dragging selects a rectangle.
   - Length vs. time falling asleep / waking up: scatter of the clock time
     of that moment against the length of the sleep (Sleep) or of the time
     awake right before falling asleep / right after waking up (Wake).
@@ -80,7 +89,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
-from matplotlib.collections import PathCollection
+from matplotlib.collections import PathCollection, PolyCollection
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
@@ -88,7 +97,7 @@ from matplotlib.lines import Line2D
 from matplotlib.text import Annotation
 from matplotlib.offsetbox import AnchoredOffsetbox, TextArea, VPacker
 from matplotlib.patches import Patch, Rectangle
-from matplotlib.ticker import FuncFormatter, MaxNLocator
+from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
@@ -104,6 +113,14 @@ if TYPE_CHECKING:
 HIST_DURATION = "Duration histogram"
 HIST_LOGLEN = "Duration histogram (log scale)"
 HIST_CLOCK = "Time of day histogram"
+# The time of day histogram on a 24 h clock face (00:00 at the top,
+# clockwise, 12:00 at the bottom): petals (rose) or an outline (circle).
+ROSE_CLOCK = "Time of day rose"
+CIRCLE_CLOCK = "Time of day circle"
+POLAR_PLOTS = {ROSE_CLOCK, CIRCLE_CLOCK}
+# One row per main sleep; the column (a 24 h day) moves one to the right
+# each time a sleep crosses midnight (see staircase_layers).
+STAIRCASE = "Date-crossing chart"
 SCATTER_ASLEEP = "Length vs. time falling asleep"
 SCATTER_WAKING = "Length vs. time waking up"
 SCATTER_DATES = "Length over dates"
@@ -123,8 +140,8 @@ QUAL_ONSET = "Quality vs. time falling asleep"
 QUAL_AWAKE = "Quality vs. hours awake before"
 QUAL_DATES = "Quality over dates"
 QUALITY_PLOTS = [QUAL_LENGTH, QUAL_BRIEF, QUAL_ONSET, QUAL_AWAKE, QUAL_DATES]
-PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, HIST_COUNT,
-         SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
+PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, ROSE_CLOCK, CIRCLE_CLOCK, SCATTER_ASLEEP,
+         SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, STAIRCASE, HIST_COUNT, SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
 HISTOGRAMS = {HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 # Duration histogram (log scale): x = log10(minutes), bins this many per
 # tenfold (2.3% wide: about 1 min at 45 min, 10 min at 7 h), so rounding
@@ -142,10 +159,11 @@ X_KIND = {HIST_DURATION: "length", HIST_LOGLEN: "loglength", HIST_CLOCK: "clock"
           SCATTER_MOON: "moon", HIST_MOON: "moon", PERIODOGRAM: "period",
           CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length",
           QUAL_LENGTH: "length", QUAL_BRIEF: "count", QUAL_ONSET: "clock", QUAL_AWAKE: "awake",
-          QUAL_DATES: "date"}
+          QUAL_DATES: "date", ROSE_CLOCK: "polar", CIRCLE_CLOCK: "polar",
+          STAIRCASE: "staircase"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
-              "n24": "Non-24 day length", "moon": "Moon", "sq": "Sleep quality",
+              "n24": "Non-24 day length", "asleep": "Time asleep", "moon": "Moon", "sq": "Sleep quality",
               "dq": "Dream quality"}
 # The Quality plots show only these (and only they show them); the cell
 # hides the other kind's checkboxes.
@@ -163,6 +181,15 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return False
     if plot in QUALITY_PLOTS:
         return True
+    if plot in POLAR_PLOTS or plot == STAIRCASE:
+        # Clock faces: as the Time of day histogram, plus Time asleep.
+        # Date-crossing chart: sleeps, naps and short wakes on the rows.
+        if kind in ("n24", "moon") or (kind == "wake" and plot == STAIRCASE):
+            return False
+        if kind == "asleep":
+            return plot in POLAR_PLOTS
+    elif kind == "asleep":
+        return False  # time asleep per hour: only on the clock faces
     if plot == HIST_COUNT and kind not in COUNT_KINDS:
         return False
     if plot == NAP_COMP and kind != "nap":
@@ -215,7 +242,9 @@ class Layer:
     periods: list[A.Period] = field(default_factory=list)
     pg: A.Periodogram | None = None  # Periodogram: x = period hours, y = power
     parts: tuple[str, ...] = ()      # Periodogram: the kinds in its series
-    model: object = None             # Two-process model: (TwoProcess, curves) or None
+    model: object = None             # Two-process model: (TwoProcess, curves) or None;
+                                     # Time asleep: days covered; Date-crossing: rows
+    widths: list[float] = field(default_factory=list)  # Date-crossing chart: bar lengths, hours
 
     @property
     def sleep(self) -> bool:
@@ -498,6 +527,149 @@ def two_process_layer(kinds: list[str], result: A.LogAnalysis, start, end,
     return layer
 
 
+def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
+    """Time asleep per minute of the day: ys[m] = on how many days you were
+    asleep at clock minute m (sleeps and naps, short wakes cut out when
+    they are ignored), over the sleeps starting in range; model = the days
+    those sleeps span (first falling asleep to last waking up)."""
+    sleeps = [p for p in result.sleeps if A.in_range(p.start, start, end)]
+    if not sleeps:
+        return Layer("asleep")
+    first = min(p.start for p in sleeps)
+    last = max(p.end for p in sleeps)
+    t0 = first.replace(hour=0, minute=0, second=0, microsecond=0)
+    n = int((last - t0).total_seconds() // 60) + 1
+    diff = np.zeros(n + 1, dtype=np.int32)
+
+    def add(a: datetime, b: datetime, v: int):
+        i = min(max(int((a - t0).total_seconds() // 60), 0), n)
+        j = min(max(int((b - t0).total_seconds() // 60), 0), n)
+        if j > i:
+            diff[i] += v
+            diff[j] -= v
+
+    for p in sleeps:
+        add(p.start, p.end, 1)
+    if result.merge_wakes:  # merged short wakes inside the sleeps are awake
+        for b in result.brief:
+            if A.in_range(b.start, start, end) and first <= b.start <= last:
+                add(b.start, b.end, -1)
+    asleep = np.clip(np.cumsum(diff)[:n], 0, 1)  # overlapping entries count once
+    folded = np.zeros(-(-n // 1440) * 1440, dtype=np.int64)
+    folded[:n] = asleep
+    per_minute = folded.reshape(-1, 1440).sum(axis=0)
+    days = max((last - first).total_seconds() / 86400.0, 1.0 / 1440.0)
+    return Layer("asleep", [], [float(v) for v in per_minute], sleeps, model=days)
+
+
+def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
+                     oldest_top: bool = True) -> list[Layer]:
+    """Date-crossing chart: one row per main sleep. x = hours from the left
+    edge, a column = one 24 h day, a sleep at its clock time in its column
+    and running on into the next one when it crosses midnight. Each sleep
+    starts in the column (not left of where the sleep before started) that
+    puts it nearest to where the sleep before ended (Ragnar's rule: after a
+    sleep that crossed a date the next row starts in the previous column,
+    otherwise in the current one; a start just after midnight stays in the
+    new column). So sleeps that stay within their date stack up in one
+    column, drifting right as they get later, and the staircase steps over
+    as they move past midnight.
+    Naps go on the first row whose dates (its sleep's start to end date)
+    include the nap's date, at that date's column; short wakes on the row
+    of the sleep they are in. y = row; oldest_top puts the first sleep on
+    the top row (largest y), else at the bottom (y = 0). Every layer's model
+    is {"rows": start times by y, "cols": columns, "crossed": sleeps that
+    crossed midnight}; widths are the bar lengths in hours."""
+    mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
+    n = len(mains)
+    rows = []  # (column, start date, end date) per sleep
+    crossed = last_col = 0
+    prev = None  # (start column, end x) of the sleep before
+    for p in mains:
+        days = max((p.end.date() - p.start.date()).days, 0)
+        clock = A.clock_hours(p.start)
+        if prev is None:
+            col = 0
+        else:
+            # The column (not left of the one the sleep before started in)
+            # that puts this start nearest to where that sleep ended: after
+            # a sleep that crossed midnight, an evening start goes back to
+            # the column it started in, a start after midnight stays in the
+            # new one; sleeps within their date stay in their column.
+            first, end_x = prev
+            col = min(range(first, int(end_x // 24.0) + 2),
+                      key=lambda c: (abs(c * 24.0 + clock - end_x), c))
+        rows.append((col, p.start.date(), p.end.date()))
+        prev = (col, (col + days) * 24.0 + A.clock_hours(p.end))
+        last_col = max(last_col, col + days)
+        crossed += days > 0
+
+    def y_of(i: int) -> float:
+        return float(n - 1 - i if oldest_top else i)
+
+    def place(a: datetime, b: datetime, r: int) -> tuple[float, float]:
+        """(x, length) of a span from a to b drawn on row r."""
+        c = rows[r][0] + (a.date() - rows[r][1]).days
+        x0 = c * 24.0 + A.clock_hours(a)
+        x1 = (c + (b.date() - a.date()).days) * 24.0 + A.clock_hours(b)
+        return x0, max(x1 - x0, 0.0)
+
+    by_y = [None] * n
+    for i, p in enumerate(mains):
+        by_y[int(y_of(i))] = p.start
+    meta = {"rows": by_y, "cols": last_col + 1, "crossed": crossed}
+    layers = []
+    spans: list[tuple[datetime, datetime, int]] = []  # sleeps and naps with their rows
+    if "sleep" in kinds or not ({"nap", "brief"} & set(kinds)):
+        layer = Layer("sleep", periods=mains, model=meta)
+        for i, p in enumerate(mains):
+            x, w = place(p.start, p.end, i)
+            layer.xs.append(x)
+            layer.widths.append(w)
+            layer.ys.append(y_of(i))
+        layers.append(layer)
+    spans += [(p.start, p.end, i) for i, p in enumerate(mains)]
+    if n and result.ignore_naps:
+        starts = [r[1] for r in rows]
+        naps = Layer("nap", model=meta)
+        for q in result.naps:
+            if not A.in_range(q.start, start, end):
+                continue
+            day = q.start.date()
+            r = bisect_right(starts, day) - 1  # the last row starting by that date
+            while r > 0 and rows[r - 1][2] >= day:
+                r -= 1  # an earlier row also reaches that date: the first one
+            r = max(r, 0)
+            spans.append((q.start, q.end, r))
+            if "nap" in kinds:
+                x, w = place(q.start, q.end, r)
+                naps.xs.append(x)
+                naps.widths.append(w)
+                naps.ys.append(y_of(r))
+                naps.periods.append(q)
+        if "nap" in kinds:
+            layers.append(naps)
+    if n and "brief" in kinds and result.merge_wakes:
+        spans.sort(key=lambda t: t[0])
+        span_starts = [t[0] for t in spans]
+        brief = Layer("brief", model=meta)
+        for b in result.brief:
+            if not A.in_range(b.start, start, end):
+                continue
+            k = bisect_right(span_starts, b.start) - 1
+            if k < 0 or b.start >= spans[k][1]:
+                continue  # not inside a sleep shown here
+            x, w = place(b.start, b.end, spans[k][2])
+            brief.xs.append(x)
+            brief.widths.append(w)
+            brief.ys.append(y_of(spans[k][2]))
+            brief.periods.append(b)
+        layers.append(brief)
+    if not layers:
+        layers.append(Layer("sleep", model=meta))
+    return layers
+
+
 def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                 n24_limits: tuple[float, float] = (12.0, 72.0),
                 options: "PlotOptions | None" = None) -> list[Layer]:
@@ -517,12 +689,17 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
     if plot == TWO_PROCESS:
         return [two_process_layer(kinds, result, start, end,
                                   options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
+    if plot == STAIRCASE:
+        return staircase_layers(kinds, result, start, end,
+                                options.stair_oldest_top if options is not None else True)
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
-        if plot == HIST_COUNT:
+        if kind == "asleep":
+            layers.append(_asleep_layer(result, start, end))
+        elif plot == HIST_COUNT:
             layers.append(_count_per_cycle(result, kind, start, end, n24_limits))
-        elif plot == HIST_CLOCK:
+        elif plot == HIST_CLOCK or plot in POLAR_PLOTS:
             pool = {"nap": result.naps, "brief": result.brief}.get(kind, result.main_sleeps)
             mains = [p for p in pool if A.in_range(p.start, start, end)]
             onset = kind != "wake"
@@ -589,6 +766,8 @@ def moving_average(xs: list[datetime], ys: list[float], days: float) -> list[flo
 
 
 def _layer_name(layer: Layer, plot: str) -> str:
+    if layer.kind == "asleep":
+        return "days asleep"
     if layer.kind in RATING_KINDS:
         return "rated sleeps" if layer.kind == "sq" else "sleeps with dreams"
     if layer.kind == "n24":
@@ -627,6 +806,11 @@ class PlotOptions:
     day_length: float | None = None                 # Circadian: measured day length (h)
     predict_days: int = 7                           # Two-process model: run on this far
     merge_wakes: bool = False                       # Quality vs. short wakes: counted at all
+    circ_bin_minutes: int = 60                      # Time of day rose / circle bins
+    stair_oldest_top: bool = True                   # Date-crossing chart: first sleep on top
+    stair_color_by_length: bool = True              # ... bars colored short / mid / long
+    stair_short_hours: float = 7.0
+    stair_long_hours: float = 9.0
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -691,6 +875,10 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         ax.set_xticks([])
         ax.set_yticks([])
         return "", None
+    if plot in POLAR_PLOTS:
+        return _draw_polar(fig, ax, plot, layers, range_text, o)
+    if plot == STAIRCASE:
+        return _draw_staircase(fig, ax, layers, range_text, o)
 
     both = len(layers) > 1
     words = {"sleep": "sleep", "nap": "nap", "wake": "wake", "brief": "short wake",
@@ -970,6 +1158,230 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             and not any(layer.kind == "nap" or "nap" in layer.parts for layer in layers)):
         info += f"; {o.naps_note}"
     return info, hist
+
+
+def _hhmm(h: float) -> str:
+    m = int(round(h * 60)) % 1440 if h < 24 else 1440
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def polar_values(layers: list[Layer], bin_minutes: int) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Clock faces: (bin edges in hours, values per layer): counts per bin,
+    or for Time asleep the days asleep in that bin (its minutes averaged)."""
+    step = max(1, min(int(bin_minutes), 720))
+    edges = np.arange(0, 1440 + 1e-9, step, dtype=float)
+    if edges[-1] < 1440:
+        edges = np.append(edges, 1440.0)
+    values = []
+    for layer in layers:
+        if layer.kind == "asleep":
+            per = np.asarray(layer.ys, dtype=float) if layer.ys else np.zeros(1440)
+            values.append(np.array([per[int(a):int(b)].mean()
+                                    for a, b in zip(edges[:-1], edges[1:])]))
+        else:
+            values.append(np.histogram(layer.xs, bins=edges / 60.0)[0].astype(float))
+    return edges / 60.0, values
+
+
+def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "PlotOptions"):
+    """Time of day rose / circle: the 24 h clock, 00:00 at the top, clockwise
+    (12:00 at the bottom); petal length or the outline's distance from the
+    center = count per bin (Time asleep: days asleep then)."""
+    c = o.colors
+    title_pt, label_pt, tick_pt = o.font_sizes()
+    ax.set_theta_zero_location("N")
+    ax.set_theta_direction(-1)
+    edges, values = polar_values(layers, o.circ_bin_minutes)
+    theta = edges / 24.0 * 2.0 * math.pi
+    lefts, widths = theta[:-1], np.diff(theta)
+    both = len(layers) > 1
+    has = any(v.sum() > 0 for v in values)
+
+    def name(layer: Layer) -> str:
+        if layer.kind in ("nap", "brief", "asleep"):
+            return KIND_NAMES[layer.kind]
+        return _layer_name(layer, HIST_CLOCK).capitalize()
+
+    if has and plot == ROSE_CLOCK:
+        bar_kw = dict(align="edge", edgecolor=c["background"], linewidth=0.5)
+        if not both:
+            ax.bar(lefts, values[0], widths, color=c[layers[0].kind], **bar_kw)
+        elif o.get("hist_overlap", "front") == "side":
+            n = len(layers)
+            for i, layer in enumerate(layers):
+                ax.bar(lefts + i * widths / n, values[i], widths / n, color=c[layer.kind],
+                       **bar_kw)
+        else:  # as the histograms: per bin the tallest petal at the back
+            front_alpha = o.get("hist_front_opacity_pct", 100) / 100.0
+            stack = np.array(values)
+            order = np.argsort(-stack, axis=0, kind="stable")
+            for r in range(len(layers)):
+                idx = order[r]
+                ax.bar(lefts, stack[idx, np.arange(stack.shape[1])], widths,
+                       color=[c[layers[j].kind] for j in idx],
+                       alpha=1.0 if r == 0 else front_alpha, zorder=2 + r, **bar_kw)
+    elif has:  # CIRCLE_CLOCK: a closed outline through the bins' middles
+        mids = lefts + widths / 2.0
+        for layer, v in zip(layers, values):
+            th, r = np.append(mids, mids[0]), np.append(v, v[0])
+            ax.fill(th, r, color=c[layer.kind], alpha=0.15, zorder=2, linewidth=0)
+            ax.plot(th, r, color=c[layer.kind], linewidth=1.6, zorder=3,
+                    marker="o", markersize=2.5)
+    ax.set_xticks(np.arange(24) / 24.0 * 2.0 * math.pi)
+    ax.set_xticklabels([f"{h:02d}" if h % 3 == 0 else "" for h in range(24)])
+    ax.tick_params(axis="x", pad=0)
+    ax.tick_params(axis="y", labelsize=tick_pt * 0.85)
+    top = max((float(v.max()) for v in values if v.size), default=0.0)
+    ax.set_ylim(0.0, top * 1.05 if top > 0 else 1.0)
+    ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=top >= 4))
+    ax.set_rlabel_position(52.5)  # between 03 and 06, clear of the hour labels
+    ax.yaxis.set_zorder(10)  # the radius rings and numbers over the petals
+    ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
+    ax.spines["polar"].set_color(c["grid"])
+    names = [name(layer) for layer in layers]
+    names = [names[0]] + [n[0].lower() + n[1:] for n in names[1:]]
+    joined = ", ".join(names[:-1]) + " and " + names[-1] if both else names[0]
+    ax.set_title(f"{joined}: time of day ({range_text})", color=c["text"],
+                 fontsize=title_pt, pad=12)
+    if not has:
+        ax.set_yticks([])
+        ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
+                color=c["text"], transform=ax.transAxes, fontsize=label_pt)
+        return "No data in this range.", None
+    infos = []
+    for layer, v in zip(layers, values):
+        k = int(np.argmax(v))
+        peak = f"{_hhmm(edges[k])}–{_hhmm(edges[k + 1])}"
+        if layer.kind == "asleep":
+            days = float(layer.model or 0.0)
+            j = int(np.argmin(v))
+            low = f"{_hhmm(edges[j])}–{_hhmm(edges[j + 1])}"
+            infos.append(f"Time asleep over {days:.0f} days: most at {peak} "
+                         f"({100.0 * v[k] / days:.0f}% of days), least at {low} "
+                         f"({100.0 * v[j] / days:.0f}%)")
+        else:
+            infos.append(f"{len(layer.xs)} {_layer_name(layer, HIST_CLOCK)}, most at {peak}")
+    if any(layer.kind == "asleep" for layer in layers):
+        infos.append("Time asleep: radius = days asleep at that time of day")
+    if o.legends and both:
+        ax.legend(handles=[Patch(color=c[layer.kind], label=name(layer)) for layer in layers],
+                  fontsize=tick_pt, facecolor=c["background"], loc="upper right",
+                  bbox_to_anchor=(-0.04, 1.0),  # left of the clock face
+                  framealpha=o.get("legend_opacity_pct", 85) / 100.0, edgecolor=c["grid"],
+                  labelcolor=c["text"]).set_zorder(5)
+    info = "; ".join(infos)
+    if o.naps_note and not any(layer.kind in ("nap", "asleep") for layer in layers):
+        info += f"; {o.naps_note}"
+    return info, None
+
+
+class StairLocator(Locator):
+    """Date-crossing chart x ticks: hours inside a day when zoomed in to a
+    few days, else whole columns (days)."""
+
+    def __call__(self):
+        v0, v1 = self.axis.get_view_interval()
+        return self.tick_values(v0, v1)
+
+    def tick_values(self, vmin, vmax):
+        vmin, vmax = min(vmin, vmax), max(vmin, vmax)
+        width = vmax - vmin
+        steps = [1, 2, 3, 6, 12] if width <= 96 else [24 * d for d in (
+            1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)]
+        step = next((st for st in steps if width / st <= 9), steps[-1])
+        first = math.ceil(vmin / step - 1e-9) * step
+        return np.arange(first, vmax + 1e-9, step)
+
+
+def _stair_x_text(ax, v: float) -> str:
+    """Day (column) number at a midnight line, else the clock hour."""
+    lo, hi = ax.get_xlim()
+    day = int(round(v / 24.0)) + 1
+    if abs(hi - lo) > 96 or abs(v / 24.0 - round(v / 24.0)) < 1e-6:
+        return f"Day {day}" if abs(hi - lo) <= 96 else str(day)
+    return f"{int(round(v % 24.0)) % 24:02d}"
+
+
+def stair_color(o: "PlotOptions", hours: float) -> str:
+    c = o.colors
+    if not o.stair_color_by_length:
+        return c["sleep"]
+    if hours < o.stair_short_hours:
+        return c["stair_short"]
+    return c["stair_long"] if hours > o.stair_long_hours else c["stair_mid"]
+
+
+def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptions"):
+    """Date-crossing chart (staircase_layers): bars per row, grey lines at
+    each column's midnight, row labels = each sleep's start."""
+    c = o.colors
+    title_pt, label_pt, tick_pt = o.font_sizes()
+    meta = layers[0].model or {"rows": [], "cols": 1, "crossed": 0}
+    rows = meta["rows"]
+    n = len(rows)
+    ax.set_title(f"Date-crossing chart ({range_text})", color=c["text"], fontsize=title_pt)
+    if not n:
+        ax.set_xticks([])
+        ax.set_yticks([])
+        ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
+                color=c["text"], transform=ax.transAxes, fontsize=label_pt)
+        return "No data in this range.", None
+    heights = {"sleep": 0.72, "nap": 0.5, "brief": 0.72}
+    xmax = 24.0
+    for z, layer in enumerate(layers):
+        h = heights[layer.kind] / 2.0
+        verts = [((x, y - h), (x + w, y - h), (x + w, y + h), (x, y + h))
+                 for x, w, y in zip(layer.xs, layer.widths, layer.ys)]
+        if layer.kind == "sleep":
+            colors = [stair_color(o, p.hours) for p in layer.periods]
+        else:
+            colors = c[layer.kind]
+        ax.add_collection(PolyCollection(verts, facecolors=colors, edgecolors="none",
+                                         zorder=2 + z))
+        xmax = max([xmax] + [x + w for x, w in zip(layer.xs, layer.widths)])
+    cols = max(int(meta["cols"]), math.ceil(xmax / 24.0 - 1e-9))
+    ax.vlines(np.arange(cols + 1) * 24.0, -0.5, n - 0.5, colors=c["stair_midnight"],
+              linewidth=0.7, zorder=1)
+    ax.set_xlim(0.0, cols * 24.0)
+    ax.set_ylim(-0.6, n - 0.4)
+    ax.xaxis.set_major_locator(StairLocator())
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _pos: _stair_x_text(ax, v)))
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True, nbins="auto", min_n_ticks=1))
+
+    def row_text(v, _pos):
+        i = int(round(v))
+        return f"{rows[i]:%Y-%m-%d %H:%M}" if 0 <= i < n and rows[i] is not None else ""
+
+    ax.yaxis.set_major_formatter(FuncFormatter(row_text))
+    ax.set_xlabel("Day (column)",
+                  color=c["text"], fontsize=label_pt)
+    ax.set_ylabel("Sleep start (one row per main sleep)", color=c["text"], fontsize=label_pt)
+    ax.grid(False)
+    infos = [f"{n} sleeps over {cols} columns, {meta['crossed']} crossed midnight"]
+    for layer in layers[1:] if layers[0].kind == "sleep" else layers:
+        word = "naps" if layer.kind == "nap" else "short wakes"
+        infos.append(f"{len(layer.xs)} {word}")
+    if o.legends:
+        handles = []
+        if layers[0].kind == "sleep":
+            if o.stair_color_by_length:
+                lo, hi = A.fmt_hm(o.stair_short_hours), A.fmt_hm(o.stair_long_hours)
+                handles += [Patch(color=c["stair_short"], label=f"Under {lo} h"),
+                            Patch(color=c["stair_mid"], label=f"{lo} – {hi} h"),
+                            Patch(color=c["stair_long"], label=f"Over {hi} h")]
+            else:
+                handles.append(Patch(color=c["sleep"], label="Sleep"))
+        handles += [Patch(color=c[layer.kind], label=KIND_NAMES[layer.kind])
+                    for layer in layers if layer.kind != "sleep"]
+        if len(handles) > 1:
+            ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
+                      loc="lower left" if o.stair_oldest_top else "upper left",
+                      framealpha=o.get("legend_opacity_pct", 85) / 100.0,
+                      edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(6)
+    info = "; ".join(infos)
+    if o.naps_note and not any(layer.kind == "nap" for layer in layers):
+        info += f"; {o.naps_note}"
+    return info, None
 
 
 # The gid of trend, moving average and fit lines: the crosshair reads their
@@ -1514,7 +1926,12 @@ class PlotCell(QWidget):
             "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
             "wakes cuts the ignored short wakes out as wake. The Quality plots put each rated "
             "sleep's Sleep quality or Dream quality (Sleep table) against its length, short "
-            "wakes, time falling asleep, hours awake before, or the date.")
+            "wakes, time falling asleep, hours awake before, or the date. Time of day rose / "
+            "circle: the Time of day histogram on a 24 h clock face (00:00 at the top, "
+            "clockwise); the wheel raises the inner radius so small differences show (Ctrl: "
+            "the outer edge). Date-crossing chart: one row per main sleep, one column per "
+            "24 h day; the next column is used when a sleep crosses midnight (wheel zooms "
+            "both ways, drag selects a rectangle; Settings -> Plots -> Date-crossing chart).")
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
@@ -1532,6 +1949,9 @@ class PlotCell(QWidget):
                    "moving average line is the day length over time. On the Length vs. time "
                    "plots each day is placed at its first sleep's onset / wake-up (without "
                    "split nights it is that sleep + the wake after it).",
+            "asleep": "Time asleep: on how many days you were asleep at each time of day "
+                      "(sleeps and naps; ignored short wakes count as awake). Only on the "
+                      "Time of day rose / circle.",
             "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
                   "sleeps are shown.",
             "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "
@@ -1602,6 +2022,8 @@ class PlotCell(QWidget):
         self._hist = None
         self._base_info = ""
         self._drawn_plot: str | None = None
+        self.rlim: tuple[float, float] | None = None  # clock faces: zoomed radius range
+        self._full_rlim: tuple[float, float] = (0.0, 1.0)
         self._full_xlim: tuple[float, float] | None = None
         self.xlim: tuple[float, float] | None = None  # zoomed x view; None = everything
         self.ylim: tuple[float, float] | None = None  # fixed y view while Auto range is off
@@ -1684,6 +2106,12 @@ class PlotCell(QWidget):
         if self.plot != self._drawn_plot:
             self.xlim = None  # another plot type: start from the whole view
             self.ylim = None
+            self.rlim = None
+        polar = self.plot in POLAR_PLOTS
+        if polar != (self.ax.name == "polar"):
+            # The clock faces need polar axes, the rest plain ones.
+            self.fig.delaxes(self.ax)
+            self.ax = self.fig.add_subplot(111, projection="polar" if polar else None)
         self._drawn_plot = self.plot
         self._sync_n24_enabled()
         self.layers = (plot_layers(self.plot, self.kinds(), result, start, end, options.n24_limits,
@@ -1706,9 +2134,15 @@ class PlotCell(QWidget):
         except ValueError:
             pass  # too small to lay out; keep the default margins
         self._full_xlim = tuple(self.ax.get_xlim())
-        if self.xlim is not None:
-            self.ax.set_xlim(*self.xlim)
-        self._apply_y()
+        if polar:
+            # Clock faces: only the radius range zooms (wheel; see _on_scroll).
+            self._full_rlim = tuple(self.ax.get_ylim())
+            if self.rlim is not None:
+                self.ax.set_ylim(*self.rlim)
+        else:
+            if self.xlim is not None:
+                self.ax.set_xlim(*self.xlim)
+            self._apply_y()
         self._sync_buttons()
         self.canvas.draw()
 
@@ -1731,9 +2165,16 @@ class PlotCell(QWidget):
                 return times, lit
             u = min(u + timedelta(hours=3), b)
 
+    @property
+    def _polar(self) -> bool:
+        return self._drawn_plot in POLAR_PLOTS
+
     def _sync_buttons(self):
-        self.set_range_button.setEnabled(not self.auto_check.isChecked())
-        self.reset_button.setEnabled(self.xlim is not None or self.ylim is not None)
+        polar = self._polar
+        self.auto_check.setEnabled(not polar)  # clock faces: the wheel sets the radius
+        self.set_range_button.setEnabled(not polar and not self.auto_check.isChecked())
+        self.reset_button.setEnabled(self.xlim is not None or self.ylim is not None
+                                     or self.rlim is not None)
 
     # ---------- y range ----------
 
@@ -1749,6 +2190,10 @@ class PlotCell(QWidget):
             if self.log_y:
                 return 0.8, max(top, 1) * 1.6  # just below 1: single counts still show
             return 0.0, max(top, 1) * 1.08
+        if self.plot == STAIRCASE:  # the rows with a bar in view
+            ys = [y for layer in self.layers for x, w, y in zip(layer.xs, layer.widths, layer.ys)
+                  if x <= x1 and x + w >= x0]
+            return (min(ys) - 0.6, max(ys) + 0.6) if ys else None
         ys = [y for layer in self.layers for x, y in zip(layer.xnums(), layer.ys) if x0 <= x <= x1]
         if not ys:
             return None
@@ -1779,6 +2224,8 @@ class PlotCell(QWidget):
         return max(lo - pad, 0.0), hi + pad
 
     def _apply_y(self):
+        if self._polar:
+            return  # the radius: _on_scroll / reset_view
         if self.auto_check.isChecked() or self.ylim is None:
             fit = self._visible_y()
             if fit is not None:
@@ -1836,6 +2283,9 @@ class PlotCell(QWidget):
     def reset_view(self, propagate: bool = False):
         """Everything in view again, with Auto range back on."""
         self.ylim = None
+        if self.rlim is not None:
+            self.rlim = None
+            self.ax.set_ylim(*self._full_rlim)
         self.auto_check.blockSignals(True)
         self.auto_check.setChecked(True)
         self.auto_check.blockSignals(False)
@@ -1865,9 +2315,13 @@ class PlotCell(QWidget):
             return
         factor = ZOOM_STEP ** event.step  # step > 0: wheel away from you = zoom in
         ctrl = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
+        if self._polar:
+            self._zoom_radius(factor, ctrl)
+            return
         region = self._region(event)
-        zoom_y = region == "left" or ctrl or (
-            region == "plot" and self._hist is None and not self.auto_check.isChecked())
+        zoom_y = region == "left" or ctrl or (region == "plot" and (
+            self._drawn_plot == STAIRCASE
+            or (self._hist is None and not self.auto_check.isChecked())))
         zoom_x = not (region == "left" or ctrl)
         # Over a scatter / line plot with Y axis auto range off both axes zoom
         # around the pointer (on: y stays fitted, x only); under the x axis
@@ -1887,6 +2341,23 @@ class PlotCell(QWidget):
                 return
         x0, x1 = self.ax.get_xlim()
         self.set_x_view((x - (x - x0) * factor, x + (x1 - x) * factor))
+
+    def _zoom_radius(self, factor: float, outer: bool):
+        """Clock faces: the wheel raises (zoom in) or lowers the inner radius,
+        so only the part of each petal / the outline above it shows and
+        small differences between the hours stand out; with Ctrl it moves
+        the outer edge instead. Reset view puts back 0 .. the largest value."""
+        f0, f1 = self._full_rlim
+        r0, r1 = self.ax.get_ylim()
+        if outer:
+            r1 = min(max(r0 + (r1 - r0) * factor, r0 + (f1 - f0) * 0.02), f1 * 4.0)
+        else:
+            r0 = min(max(r1 - (r1 - r0) * factor, f0), r1 - (f1 - f0) * 0.02)
+        full = abs(r0 - f0) < 1e-9 and abs(r1 - f1) < 1e-9
+        self.rlim = None if full else (r0, r1)
+        self.ax.set_ylim(r0, r1)
+        self._sync_buttons()
+        self.canvas.draw_idle()
 
     # ---------- mouse buttons ----------
 
@@ -1917,6 +2388,10 @@ class PlotCell(QWidget):
         region = self._region(event)
         if region is None:
             return
+        if self._polar:  # no selections on the clock faces; right-click: the menu
+            if event.button == 3:
+                self._pan = dict(px=event.x, py=event.y, moving=False, polar=True)
+            return
         if event.button == 3 and region == "plot":
             self._pan = dict(px=event.x, py=event.y, xlim=self.ax.get_xlim(),
                              ylim=self.ax.get_ylim(), moving=False)
@@ -1924,7 +2399,8 @@ class PlotCell(QWidget):
             x, y = self._data_xy(event)
             if region == "left":
                 mode = "yzoom"
-            elif region == "plot" and self._hist is None and not self.auto_check.isChecked():
+            elif region == "plot" and (self._drawn_plot == STAIRCASE or (
+                    self._hist is None and not self.auto_check.isChecked())):
                 mode = "rect"  # scatter / line plots with a fixed y range: a 2D selection
             else:
                 mode = "x"
@@ -1944,7 +2420,7 @@ class PlotCell(QWidget):
 
     def _crosshair_on(self) -> bool:
         return (bool(self.tab.window.settings.plot_crosshair) and self.layers is not None
-                and self._options is not None)
+                and self._options is not None and not self._polar)
 
     def crosshair_changed(self):
         """The Crosshair checkbox changed: redraw, which saves (or drops) the
@@ -2104,6 +2580,8 @@ class PlotCell(QWidget):
         self._crosshair_move(event, blit=self._drag is None and self._pan is None)
         if self._pan is not None and event.x is not None:
             p = self._pan
+            if p.get("polar"):
+                return
             dx, dy = event.x - p["px"], event.y - p["py"]
             tol = int(self.tab.window.settings.right_drag_tolerance_px)
             if not p["moving"] and max(abs(dx), abs(dy)) <= tol:
@@ -2460,6 +2938,17 @@ class PlotCell(QWidget):
                 parts.append(f"{len(idx)} {_layer_name(layer, self.plot)}"
                              + (f", mean {statistics.fmean(vals):.1f}" if vals else ""))
             return f"Selected {rng}: " + "; ".join(parts)
+        if self.plot == STAIRCASE:
+            parts, firsts = [], []
+            for layer in self.layers:
+                idx = self._in_span(layer)
+                firsts += [layer.periods[i].start for i in idx]
+                sp = A.Spread.of([layer.periods[i].hours for i in idx])
+                word = {"sleep": "sleeps", "nap": "naps", "brief": "short wakes"}[layer.kind]
+                parts.append(f"{len(idx)} {word}"
+                             + (f", mean length {A.fmt_hm(sp.mean)}" if sp.n else ""))
+            when = (f" {min(firsts):%Y.%m.%d} – {max(firsts):%Y.%m.%d}" if firsts else "")
+            return f"Selected{when}: " + "; ".join(parts)
         if self.yspan is not None and self.plot == SCATTER_PHASE:
             rng += f", ending {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])}"
         elif self.yspan is not None:
@@ -2761,7 +3250,12 @@ class AnalysisTab(QWidget):
             to_utc=w.display_tz.to_utc,
             day_length=day_length,
             predict_days=int(s.predict_days),
-            merge_wakes=bool(s.merge_wakes))
+            merge_wakes=bool(s.merge_wakes),
+            circ_bin_minutes=int(s.circ_bin_minutes),
+            stair_oldest_top=bool(s.stair_oldest_top),
+            stair_color_by_length=bool(s.stair_color_by_length),
+            stair_short_hours=float(s.stair_short_hours),
+            stair_long_hours=float(s.stair_long_hours))
 
     def _draw(self):
         w = self.window

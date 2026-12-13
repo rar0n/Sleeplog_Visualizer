@@ -131,6 +131,11 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "hover_info_text": "#e6e6e6",
             "hover_info_bg": "#000000",
             "crosshair": "#ffcc55",
+            "asleep": "#4fb39a",
+            "stair_short": "#e06464",
+            "stair_mid": "#a8a8a8",
+            "stair_long": "#6fa3b0",
+            "stair_midnight": "#3a3a3a",
         },
     },
     "Light": {
@@ -220,6 +225,11 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "hover_info_text": "#1e1e1e",
             "hover_info_bg": "#ffffff",
             "crosshair": "#d07000",
+            "asleep": "#2f8f78",
+            "stair_short": "#e06666",
+            "stair_mid": "#b7b7b7",
+            "stair_long": "#76a5af",
+            "stair_midnight": "#cccccc",
         },
     },
 }
@@ -342,6 +352,8 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "Bars and points for naps (when Ignore naps is on)."),
         ColorRow("Moving average (naps)", "plot.ma_nap", None,
                  "The moving average line through the nap points of Length over dates."),
+        ColorRow("Time asleep", None, "plot.asleep",
+                 "Time of day rose / circle: Time asleep (days asleep at each time of day)."),
         ColorRow("Short wakes", None, "plot.brief",
                  "Bars and points for short wakes (when Ignore short wakes is on)."),
         ColorRow("Moving average (short wakes)", "plot.ma_brief", None,
@@ -400,6 +412,7 @@ INLINE_COLORS = {
     "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",
     "plot.ma_brief", "plot.ma_n24", "plot.moon", "plot.periodogram", "plot.breakeven", "plot.pressure", "plot.threshold", "plot.hover", "plot.hover_info_text",
     "plot.hover_info_bg", "plot.crosshair",
+    "plot.asleep", "plot.stair_short", "plot.stair_mid", "plot.stair_long", "plot.stair_midnight",
 }
 
 

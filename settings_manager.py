@@ -262,6 +262,15 @@ class AppSettings:
     pdf_min_row_pt: float = 2.0
     pdf_trend_line_pt: float = 0.6  # trend and back-test lines in the chart PDF
     plot_skip_marked: bool = False
+    # Time of day rose / circle plots: bin (petal) width in minutes.
+    circ_bin_minutes: int = 60
+    # Date-crossing chart: oldest sleep on the top row (False: at the bottom);
+    # bars colored by length (short under / long over these hours) or in the
+    # Sleep color.
+    stair_oldest_top: bool = True
+    stair_color_by_length: bool = True
+    stair_short_hours: float = 7.0
+    stair_long_hours: float = 9.0
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2
