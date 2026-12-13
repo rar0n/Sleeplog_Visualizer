@@ -869,6 +869,14 @@ class SettingsTab(QWidget):
             "tab. Shared by all themes.")
         self.link_x_check.toggled.connect(self.window.set_link_x_axes)
         plot_grid_layout.addWidget(self.link_x_check)
+        self._look_spin(
+            plot_grid_layout, "plot_title_pt", "Title font size", 5, 30, " pt",
+            "Size of the plot titles; the axis titles are 1 pt smaller. Crowded grids (more "
+            "than 1 x 1) step it down a little. Per theme.", self._on_plot_look)
+        self._look_spin(
+            plot_grid_layout, "plot_tick_pt", "Axis label font size", 5, 30, " pt",
+            "Size of the numbers and names along the axes, and of the legends and info "
+            "boxes. Crowded grids step it down a little. Per theme.", self._on_plot_look)
         plot_grid_layout.addWidget(italic_note(
             "Each plot picks its own analysis in the Plots tab; the Data range there "
             "is shared."))
@@ -992,13 +1000,6 @@ class SettingsTab(QWidget):
                         "Per theme.", self._on_plot_look)
         self.front_opacity_spin.setEnabled(s.look_value("hist_overlap") == "front")
 
-        text_group = QGroupBox("")
-        text_layout = QVBoxLayout(text_group)
-        self._look_spin(
-            text_layout, "plot_font_pt", "Label font size", 5, 24, " pt",
-            "Size of the plots' axis labels. Titles, tick labels and the bar info boxes "
-            "scale with it, and so do the margins around each plot. Crowded grids (more "
-            "than 1 x 1) step all of them down a little. Per theme.", self._on_plot_look)
 
         legend_group = QGroupBox("")
         legend_layout = QVBoxLayout(legend_group)
@@ -1402,7 +1403,6 @@ class SettingsTab(QWidget):
                            grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
-                           grid.block("Text", text_group, "half"),
                            grid.block("Plot legends and hover info", legend_group, "half"),
                            grid.block("Crosshair", xh_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
@@ -1674,7 +1674,7 @@ class SettingsTab(QWidget):
         """Any per-theme analysis plot look value (lines, bins, points)."""
         s = self.window.settings
         for key in ("hist_bin_minutes", "hist_front_opacity_pct", "legend_opacity_pct",
-                    "hover_tint_pct", "plot_font_pt", "scatter_size",
+                    "hover_tint_pct", "plot_title_pt", "plot_tick_pt", "scatter_size",
                     "scatter_opacity_pct", "moon_wave_pct"):
             s.set_look_value(key, int(self.look_spins[key].value()))
         for key, spin in self.look_doubles.items():

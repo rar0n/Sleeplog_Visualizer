@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.20 Settings -> Plots -> Plots: Title font size and Axis label font size (replace the
+  Text group's Label font size); full moon phase names on the rose / circle too; first / last
+  moon axis labels aligned inside the axis
 - 2026.12.13.19 Moon plots: full phase names on the straight axes; rose petals light up under the
   pointer (with or without the crosshair); New / Full labels beside their icons on the circles
 - 2026.12.13.18 Rose / circle plots: crosshair = line from the center + the bin's values; Global

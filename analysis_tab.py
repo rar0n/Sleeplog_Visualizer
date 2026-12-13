@@ -969,11 +969,13 @@ class PlotOptions:
         return self.look.get(key, default)
 
     def font_sizes(self) -> tuple[float, float, float]:
-        """(title, axis label, tick label) sizes in points: the Label font size
-        setting (axis labels at a 1x1 grid), stepped down for crowded grids."""
-        scale = float(self.get("plot_font_pt", 9)) / 9.0
-        base = ((10, 9, 9), (9, 8, 7), (8, 7, 6))[self.small]
-        return tuple(v * scale for v in base)
+        """(title, axis title, tick label) sizes in points: Settings -> Plots
+        -> Plots font sizes (at a 1x1 grid; axis titles 1 pt under the
+        title), stepped down for crowded grids."""
+        title = float(self.get("plot_title_pt", 10))
+        tick = float(self.get("plot_tick_pt", 9))
+        step = ((10, 9, 9), (9, 8, 7), (8, 7, 6))[self.small]
+        return (title * step[0] / 10.0, title * step[1] / 10.0, tick * step[2] / 9.0)
 
 
 def hist_edges(plot: str, layers: list[Layer], bin_hours: float) -> np.ndarray:
@@ -1438,6 +1440,7 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
         # away from it; with Show moon phases in plots an icon in between.
         size = _icon_size(o) if o.moon_icons else 0.0
         for deg, label in phases:
+            label = MOON_FULL_NAMES[label]
             a = math.radians(deg)
             sx, cy = math.sin(a), math.cos(a)
             edge = (0.5 + 0.5 * sx, 0.5 + 0.5 * cy)
@@ -1449,6 +1452,9 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
             xy_text = (sx * gap, cy * gap)
             ha = "left" if sx > 0.3 else "right" if sx < -0.3 else "center"
             va = "bottom" if cy > 0.3 else "top" if cy < -0.3 else "center"
+            if abs(sx) >= 0.3 or len(phases) > 4:  # two lines, narrower (all eight:
+                # also New / Full, clear of the crescents beside them)
+                label = label.replace(" ", "\n")
             if o.moon_icons and abs(sx) < 0.3:
                 # Top / bottom: the label right of its icon, not above /
                 # below it, so the circle gets that height.
@@ -2247,9 +2253,13 @@ def _moon_axis(ax, o: "PlotOptions | None" = None):
     ticks = [d / 360.0 * A.SYNODIC_DAYS for d, _ in phases] + [A.SYNODIC_DAYS]
     ax.set_xticks(ticks)
     names = [MOON_FULL_NAMES[name] for _, name in phases] + ["New moon"]
-    if len(phases) > 4:  # all eight: two lines each, so they fit side by side
-        names = [n.replace(" ", "\n") for n in names]
-    ax.set_xticklabels(names)
+    # Two lines each, so they fit side by side also in a crowded grid.
+    names = [n.replace(" ", "\n") for n in names]
+    labels = ax.set_xticklabels(names)
+    # The end labels inside the axis: the first left-aligned, the last
+    # right-aligned (fixed ticks: tick 0 stays the first also when zoomed).
+    labels[0].set_horizontalalignment("left")
+    labels[-1].set_horizontalalignment("right")
     if len(phases) > 4 and o is not None:  # nine two-line names: a size smaller
         ax.tick_params(axis="x", labelsize=o.font_sizes()[2] * 0.8)
     if o is None or not o.moon_icons:

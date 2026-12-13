@@ -72,9 +72,11 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   selection_opacity_pct: opacity of the chart's selection fill
 #   chart_font_pt:        chart label font size (date labels; title, hours and
 #                         crosshair label scale with it, and so do the margins)
-#   plot_font_pt:         Plots tab axis label font size at a 1x1 grid (titles,
-#                         tick labels and info boxes scale with it; crowded
-#                         grids step it down)
+#   plot_font_pt:         (old, unused since 2026.12.13.20) one font size for
+#                         the plots
+#   plot_title_pt, plot_tick_pt: Plots tab font sizes at a 1x1 grid: title
+#                         (axis titles 1 pt smaller), axis labels (ticks, info
+#                         boxes, legends); crowded grids step them down
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
 #   dst_tint_opacity_pct: opacity of the chart's summer-time (DST) tint
 #   ma_sleep/wake/n24_style, _width: the Analysis moving average lines ("solid",
@@ -102,6 +104,8 @@ BUILTIN_LOOK = {
     "selection_opacity_pct": 30,
     "chart_font_pt": 8,
     "plot_font_pt": 9,
+    "plot_title_pt": 10,
+    "plot_tick_pt": 9,
     "crosshair_label_opacity_pct": 80,
     "dst_tint_opacity_pct": 12,
     "ma_sleep_style": "solid",
