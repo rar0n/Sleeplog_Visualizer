@@ -1302,7 +1302,11 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                        if isinstance(h, PathCollection)]
         handles += [h for h, _ in extra]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
-                  loc="upper right" if plot in HISTOGRAMS else "best",
+                  # Moon phase histogram: bars of much the same height
+                  # everywhere, so on them at the bottom right, keeping
+                  # their tops clear
+                  loc=("lower right" if plot == HIST_MOON else "upper right")
+                  if plot in HISTOGRAMS else "best",
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0,
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
     if not any(layer.xs for layer in layers):
@@ -1528,13 +1532,17 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
         infos.append("Time asleep: radius = hours asleep per day at that moon phase" if moon
                      else "Time asleep: radius = days asleep at that time of day")
     if o.legends and both:
+        alone = len(fig.axes) == 1
         ax.legend(handles=[Patch(color=c[layer.kind], label=name(layer)) for layer in layers],
                   fontsize=tick_pt, facecolor=c["background"],
                   # left of the clock face (moon: at its bottom, clear of the
                   # phase labels around the circle; in the axes' own frame, so
                   # also right in a PDF page of several plots)
-                  loc="lower right" if moon else "upper right",
-                  bbox_to_anchor=(-0.04, 0.0) if moon else (-0.04, 1.0),
+                  # (on screen, one plot per figure: the figure's bottom left)
+                  loc=("lower left" if alone else "lower right") if moon else "upper right",
+                  bbox_to_anchor=((0.005, 0.01) if alone else (-0.04, 0.0)) if moon
+                  else (-0.04, 1.0),
+                  bbox_transform=fig.transFigure if moon and alone else ax.transAxes,
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0, edgecolor=c["grid"],
                   labelcolor=c["text"]).set_zorder(5)
     info = "; ".join(infos)
@@ -2260,8 +2268,6 @@ def _moon_axis(ax, o: "PlotOptions | None" = None):
     # right-aligned (fixed ticks: tick 0 stays the first also when zoomed).
     labels[0].set_horizontalalignment("left")
     labels[-1].set_horizontalalignment("right")
-    if len(phases) > 4 and o is not None:  # nine two-line names: a size smaller
-        ax.tick_params(axis="x", labelsize=o.font_sizes()[2] * 0.8)
     if o is None or not o.moon_icons:
         return
     size = _icon_size(o)

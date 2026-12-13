@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.23 Moon phase histogram: legend at the bottom right (on the bars); its phase names at
+  the Axis label font size (no longer a size smaller with all eight); moon rose legend at the
+  figure corner on screen, by the plot in PDFs
 - 2026.12.13.22 PDF export: Plot info text font size (0 = left out); moon rose / circle legend
   kept by its own plot (it went to the page corner in multi-plot PDFs)
 - 2026.12.13.21 Settings -> Plots: General settings block (sub-groups Plots, Plot legends and
