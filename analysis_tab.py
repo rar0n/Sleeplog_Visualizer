@@ -1446,11 +1446,17 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
                                  y=cy * (size / 2 + 2), units="points")
                 _moon_icon(ax, deg, edge, tr, o, size)
             gap = size + 4
-            ax.annotate(label, edge, xycoords="axes fraction", xytext=(sx * gap, cy * gap),
+            xy_text = (sx * gap, cy * gap)
+            ha = "left" if sx > 0.3 else "right" if sx < -0.3 else "center"
+            va = "bottom" if cy > 0.3 else "top" if cy < -0.3 else "center"
+            if o.moon_icons and abs(sx) < 0.3:
+                # Top / bottom: the label right of its icon, not above /
+                # below it, so the circle gets that height.
+                xy_text = (size / 2 + 4, cy * (size / 2 + 2))
+                ha, va = "left", "center"
+            ax.annotate(label, edge, xycoords="axes fraction", xytext=xy_text,
                         textcoords="offset points", fontsize=tick_pt, color=c["text"],
-                        ha="left" if sx > 0.3 else "right" if sx < -0.3 else "center",
-                        va="bottom" if cy > 0.3 else "top" if cy < -0.3 else "center",
-                        annotation_clip=False, clip_on=False)
+                        ha=ha, va=va, annotation_clip=False, clip_on=False)
     else:
         ax.set_xticks(np.arange(24) / 24.0 * 2.0 * math.pi)
         ax.set_xticklabels([f"{h:02d}" if h % 3 == 0 else "" for h in range(24)])
@@ -1467,7 +1473,7 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     names = [names[0]] + [n[0].lower() + n[1:] for n in names[1:]]
     joined = ", ".join(names[:-1]) + " and " + names[-1] if both else names[0]
     # Moon: room for the New label (and icon) drawn above the circle.
-    title_pad = 12 + ((tick_pt * 1.4 + _icon_size(o) * o.moon_icons + 4) if moon else 0)
+    title_pad = 12 + ((_icon_size(o) + 4 if o.moon_icons else tick_pt * 1.4 + 4) if moon else 0)
     ax.set_title(f"{joined}: {'moon phase' if moon else 'time of day'} ({range_text})",
                  color=c["text"], fontsize=title_pt, pad=title_pad)
     # For the crosshair (PlotCell._paint_polar_crosshair): each bin's angles,
@@ -1483,7 +1489,8 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     ax._sl_polar = dict(
         theta=theta, bins=[where(a, b) for a, b in zip(edges[:-1], edges[1:])],
         rows=[(name(layer), c[layer.kind], [value_text(layer, float(x)) for x in v])
-              for layer, v in zip(layers, values)]) if has else None
+              for layer, v in zip(layers, values)],
+        top=np.max(np.array(values), axis=0) if values else None) if has else None
     if not has:
         ax.set_yticks([])
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
@@ -2193,6 +2200,14 @@ MOON_LABELS = {"new": "New", "waxing_crescent": "Wax. cr.", "first": "First q.",
                "last": "Last q.", "waning_crescent": "Wan. cr."}
 
 
+# ... written out on the straight axes (Moon phase histogram, Length vs.
+# moon phase), where there is room.
+MOON_FULL_NAMES = {"New": "New moon", "Wax. cr.": "Waxing crescent", "First q.": "First quarter",
+                   "Wax. gib.": "Waxing gibbous", "Full": "Full moon",
+                   "Wan. gib.": "Waning gibbous", "Last q.": "Last quarter",
+                   "Wan. cr.": "Waning crescent"}
+
+
 def _moon_phases(o: "PlotOptions | None") -> list[tuple[float, str]]:
     """(elongation degrees, label) of the phases the moon plots label:
     Settings -> Global Settings -> Moon -> Moon phases."""
@@ -2231,10 +2246,12 @@ def _moon_axis(ax, o: "PlotOptions | None" = None):
     ax.set_xlim(0, A.SYNODIC_DAYS)  # (Moon phases setting: which are labelled)
     ticks = [d / 360.0 * A.SYNODIC_DAYS for d, _ in phases] + [A.SYNODIC_DAYS]
     ax.set_xticks(ticks)
-    names = [name for _, name in phases] + ["New"]
+    names = [MOON_FULL_NAMES[name] for _, name in phases] + ["New moon"]
     if len(phases) > 4:  # all eight: two lines each, so they fit side by side
         names = [n.replace(" ", "\n") for n in names]
     ax.set_xticklabels(names)
+    if len(phases) > 4 and o is not None:  # nine two-line names: a size smaller
+        ax.tick_params(axis="x", labelsize=o.font_sizes()[2] * 0.8)
     if o is None or not o.moon_icons:
         return
     size = _icon_size(o)
@@ -2823,8 +2840,9 @@ class PlotCell(QWidget):
     # ---------- crosshair ----------
 
     def _crosshair_on(self) -> bool:
-        return (bool(self.tab.window.settings.plot_crosshair) and self.layers is not None
-                and self._options is not None)
+        """Crosshair on (rose / circle plots: always, for the hover)."""
+        return ((bool(self.tab.window.settings.plot_crosshair) or self._polar)
+                and self.layers is not None and self._options is not None)
 
     def crosshair_changed(self):
         """The Crosshair checkbox changed: redraw, which saves (or drops) the
@@ -2920,6 +2938,24 @@ class PlotCell(QWidget):
                             radial=radial, polar=polar, polar_texts=texts)
         return self._xh
 
+    def _paint_petals(self, k: int):
+        """Rose plots: draw bin k's petals again, tinted toward the hover
+        color (as the histograms' bars)."""
+        o = self._options
+        amount = o.get("hover_tint_pct", 40) / 100.0
+        if amount <= 0:
+            return
+        hover = np.array(to_rgba(o.colors["hover"])[:3])
+        for cont in self.ax.containers:
+            if not isinstance(cont, BarContainer) or k >= len(cont.patches):
+                continue
+            patch = cont.patches[k]
+            old = patch.get_facecolor()
+            mixed = np.array(old[:3]) * (1 - amount) + hover * amount
+            patch.set_facecolor((*mixed, old[3]))
+            self.ax.draw_artist(patch)
+            patch.set_facecolor(old)
+
     def _paint_polar_crosshair(self, art: dict):
         """Rose / circle plots: the line from the center to the pointer and
         what the bin under it holds."""
@@ -2930,10 +2966,15 @@ class PlotCell(QWidget):
         theta = self._xh_x % (2.0 * math.pi)
         r0, r1 = ax.get_ylim()
         r = min(max(self._xh_y, r0), r1)
-        art["radial"].set_data([theta, theta], [r0, r])
-        ax.draw_artist(art["radial"])
         k = int(np.searchsorted(polar["theta"], theta, side="right")) - 1
         k = min(max(k, 0), len(polar["bins"]) - 1)
+        crosshair = bool(self.tab.window.settings.plot_crosshair)
+        if not crosshair and self._xh_y > max(float(polar["top"][k]), r0):
+            return  # without the crosshair: only over a petal / inside the outline
+        self._paint_petals(k)
+        if crosshair:
+            art["radial"].set_data([theta, theta], [r0, r])
+            ax.draw_artist(art["radial"])
         lines = [polar["bins"][k]] + [f"{name}: {vals[k]}" for name, _, vals in polar["rows"]]
         legend = ax.get_legend()
         if legend is not None and legend.get_visible():

@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.19 Moon plots: full phase names on the straight axes; rose petals light up under the
+  pointer (with or without the crosshair); New / Full labels beside their icons on the circles
 - 2026.12.13.18 Rose / circle plots: crosshair = line from the center + the bin's values; Global
   Settings -> Moon (Moon phases + Moon wave sub-groups): Show moon phases in plots (icons by the
   phase labels, phases per the Moon phases list), Moon wave Keep in view (top, fixed height)
