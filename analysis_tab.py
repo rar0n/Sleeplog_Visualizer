@@ -564,14 +564,34 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
 
 # Date-crossing chart: where each sleep's middle goes (settings.stair_track).
 STAIR_TRACKS = {"actual": "Each sleep's own day", "mean": "Running mean",
-                "median": "Running median", "periodogram": "Periodogram peak"}
+                "median": "Running median", "ema": "Exponential average",
+                "periodogram": "Periodogram peak"}
+
+
+def _two_sided_ema(values: np.ndarray, day: np.ndarray, tau_days: float) -> np.ndarray:
+    """Exponential average of `values` (at day numbers `day`) with a time
+    constant of tau_days, run forward and backward and the two averaged,
+    so it follows the data without lagging behind it (a one-way average
+    trails a drift by about tau days). Weights fall off by exp(-days/tau)."""
+    n = len(values)
+    fwd, bwd = np.empty(n), np.empty(n)
+    fwd[0] = values[0]
+    for i in range(1, n):
+        keep = math.exp(-max(day[i] - day[i - 1], 0.0) / tau_days)
+        fwd[i] = keep * fwd[i - 1] + (1.0 - keep) * values[i]
+    bwd[-1] = values[-1]
+    for i in range(n - 2, -1, -1):
+        keep = math.exp(-max(day[i + 1] - day[i], 0.0) / tau_days)
+        bwd[i] = keep * bwd[i + 1] + (1.0 - keep) * values[i]
+    return (fwd + bwd) / 2.0
 
 
 def _smoothed_anchors(mains: list[A.Period], anchors: list[float], day_no: list[int],
                       track: str, days: int, pg: tuple | None) -> list[float]:
     """Each sleep's middle (x, hours) moved by whole days to lie nearest a
     smoothed track through the actual ones (`anchors`, by day number):
-    their running mean or median over `days` days around it, or for the
+    their running mean or median over `days` days around it, their
+    exponential average with a time constant of `days` days, or for the
     Periodogram peak a line drifting by (peak - 24 h) per day, put through
     the running median of the anchors less that drift (the peak of the
     sleeps shown, from Settings -> Plots -> Periodogram; actual places
@@ -586,10 +606,15 @@ def _smoothed_anchors(mains: list[A.Period], anchors: list[float], day_no: list[
             return anchors
         slope = peak[0] - 24.0
     resid = a - slope * d
+    if track == "ema":
+        levels = _two_sided_ema(resid, d, max(float(days), 0.5))
     out = []
     for i in range(len(a)):
-        sel = np.abs(d - d[i]) <= half
-        level = np.mean(resid[sel]) if track == "mean" else np.median(resid[sel])
+        if track == "ema":
+            level = levels[i]
+        else:
+            sel = np.abs(d - d[i]) <= half
+            level = np.mean(resid[sel]) if track == "mean" else np.median(resid[sel])
         target = level + slope * d[i]
         out.append(float(a[i] + 24.0 * round((target - a[i]) / 24.0)))
     return out
@@ -1395,7 +1420,8 @@ def _stair_x_text(ax, v: float) -> str:
 # Date-crossing chart: what the middle length color is centered on
 # (settings.stair_middle_mode), besides "fixed" (Short under / Long over).
 STAIR_MIDDLE_MODES = {"fixed": "Fixed limits", "mean": "Mean sleep length",
-                      "median": "Median sleep length", "asleep": "Mean time asleep"}
+                      "median": "Median sleep length",
+                      "asleep": "Mean time asleep (minus short wakes)"}
 
 
 def stair_limits(o: "PlotOptions", sleeps: list[A.Period]) -> tuple[float, float, str]:

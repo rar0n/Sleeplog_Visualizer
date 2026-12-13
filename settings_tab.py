@@ -1171,7 +1171,8 @@ class SettingsTab(QWidget):
                      "the one before by its real day length - 24 h. Running mean / median: "
                      "the same, then each sleep is moved by whole days to lie nearest the "
                      "running mean / median of those positions over Days, so a stray sleep "
-                     "wraps back next to the trend. Periodogram peak: nearest a line drifting "
+                     "wraps back next to the trend. Exponential average: the same with weights "
+                     "falling off by e per Days (run both ways, so it doesn't lag). Periodogram peak: nearest a line drifting "
                      "by (peak - 24 h) per day (the peak of the sleeps shown, Settings -> "
                      "Periodogram). Shared by all themes.")
         self.stair_track_combo = QComboBox()
@@ -1769,7 +1770,8 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _sync_stair_enabled(self):
-        smooth = self.stair_track_combo.currentData() in ("mean", "median", "periodogram")
+        smooth = self.stair_track_combo.currentData() in ("mean", "median", "ema",
+                                                          "periodogram")
         self.stair_track_spin.setEnabled(smooth)
         self.stair_track_spin.spin_title_label.setEnabled(smooth)
         on = self.stair_length_check.isChecked()
