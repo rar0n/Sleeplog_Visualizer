@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from analysis import PERIODOGRAM_METHODS, PROJECTION_METHODS
-from analysis_tab import STAIR_MIDDLE_MODES, STAIR_TRACKS
+from analysis_tab import STAIR_ANCHORS, STAIR_MIDDLE_MODES, STAIR_TRACKS
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
@@ -1182,6 +1182,18 @@ class SettingsTab(QWidget):
             max(self.stair_track_combo.findData(s.stair_track), 0))
         self.stair_track_combo.setToolTip(track_tip)
         self.stair_track_combo.currentIndexChanged.connect(self._on_clockface_stair)
+        anchor_tip = ("Which point of each sleep is placed by the Track (the rest of the "
+                      "sleep is drawn around it): falling asleep, the middle, or waking up. "
+                      "Falling asleep follows the day lengths of the Statistics' Cycle mean "
+                      "exactly. Shared by all themes.")
+        self.stair_anchor_combo = QComboBox()
+        for value, label in STAIR_ANCHORS.items():
+            self.stair_anchor_combo.addItem(label, value)
+        self.stair_anchor_combo.setCurrentIndex(
+            max(self.stair_anchor_combo.findData(s.stair_anchor), 0))
+        self.stair_anchor_combo.setToolTip(anchor_tip)
+        self.stair_anchor_combo.currentIndexChanged.connect(self._on_clockface_stair)
+        self._titled_line(stair_layout, "Anchor", anchor_tip, self.stair_anchor_combo)
         self._titled_line(stair_layout, "Track", track_tip, self.stair_track_combo)
         self.stair_track_spin = SliderSpinBox()
         self.stair_track_spin.setRange(1, 180)
@@ -1762,6 +1774,7 @@ class SettingsTab(QWidget):
         s.stair_middle_mode = str(self.stair_mode_combo.currentData())
         s.stair_line_min_px = int(self.stair_line_spin.value())
         s.stair_track = str(self.stair_track_combo.currentData())
+        s.stair_anchor = str(self.stair_anchor_combo.currentData())
         s.stair_track_days = int(self.stair_track_spin.value())
         for key, spin in self.stair_spins.items():
             setattr(s, key, float(spin.value()))
@@ -1950,6 +1963,10 @@ class SettingsTab(QWidget):
             widget.blockSignals(True)
             widget.setValue(value)
             widget.blockSignals(False)
+        self.stair_anchor_combo.blockSignals(True)
+        self.stair_anchor_combo.setCurrentIndex(
+            max(self.stair_anchor_combo.findData(s.stair_anchor), 0))
+        self.stair_anchor_combo.blockSignals(False)
         self.stair_track_combo.blockSignals(True)
         self.stair_track_combo.setCurrentIndex(
             max(self.stair_track_combo.findData(s.stair_track), 0))

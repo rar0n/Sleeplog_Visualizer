@@ -112,6 +112,7 @@
   "stair_line_min_px": 6,
   "stair_track": "actual",
   "stair_track_days": 7,
+  "stair_anchor": "middle",
   "verify_long_sleep_hours": 22,
   "verify_long_wake_hours": 48,
   "verify_short_sleep_minutes": 0,

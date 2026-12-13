@@ -562,6 +562,9 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
     return Layer("asleep", [], [float(v) for v in per_minute], sleeps, model=days)
 
 
+# Date-crossing chart: the point of each sleep that is placed (settings.stair_anchor).
+STAIR_ANCHORS = {"start": "Falling asleep", "middle": "Middle of the sleep",
+                 "end": "Waking up"}
 # Date-crossing chart: where each sleep's middle goes (settings.stair_track).
 STAIR_TRACKS = {"actual": "Each sleep's own day", "mean": "Running mean",
                 "median": "Running median", "ema": "Exponential average",
@@ -623,13 +626,14 @@ def _smoothed_anchors(mains: list[A.Period], anchors: list[float], day_no: list[
 def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
                      oldest_top: bool = True,
                      limits: tuple[float, float] = (12.0, 72.0), track: str = "actual",
-                     track_days: int = 7, pg: tuple | None = None) -> list[Layer]:
+                     track_days: int = 7, pg: tuple | None = None,
+                     anchor_at: str = "middle") -> list[Layer]:
     """Date-crossing chart: one row per main sleep. x = hours from the left
     edge, a column = one 24 h day, a sleep drawn from its start to its end
     at its clock times, running on into the next column past midnight.
     Where a sleep goes ("follow the drift", Ragnar's choice 2026-12-13):
-    each sleep's anchor is its middle (main sleeps are already joined over
-    ignored short wakes). It moves on from the anchor before by the time
+    each sleep's anchor is its middle (or start / end: anchor_at; main
+    sleeps are already joined over ignored short wakes). It moves on from the anchor before by the time
     between them less 24 h per day in between, the days counted exactly as
     the Statistics' Cycle mean counts them (analysis.day_starts, with the
     Non-24 day limits). So the rows drift by (day length - 24 h) per day:
@@ -656,8 +660,16 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     day_no = [k for k, _h, _day in A.day_starts(mains, limits)]
     x_starts, anchors = [], []
     anchor = prev_mid = None
+    def point(p: A.Period) -> datetime:
+        """The sleep's anchor point (anchor_at: "start", "middle", "end")."""
+        if anchor_at == "start":
+            return p.start
+        if anchor_at == "end":
+            return p.end
+        return p.start + (p.end - p.start) / 2
+
     for i, p in enumerate(mains):
-        mid = p.start + (p.end - p.start) / 2
+        mid = point(p)
         if anchor is None:
             anchor = A.clock_hours(mid)
         else:
@@ -670,7 +682,7 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     if track != "actual" and len(anchors) > 1:
         anchors = _smoothed_anchors(mains, anchors, day_no, track, track_days, pg)
     for p, a in zip(mains, anchors):
-        mid = p.start + (p.end - p.start) / 2
+        mid = point(p)
         x_starts.append(a - (mid - p.start).total_seconds() / 3600.0)
     shift = 24.0 * math.floor(min(x_starts) / 24.0) if x_starts else 0.0
     rows = []  # (column, start date, end date) per sleep
@@ -773,7 +785,8 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         return staircase_layers(kinds, result, start, end, options.stair_oldest_top,
                                 options.n24_limits, options.stair_track,
                                 options.stair_track_days,
-                                (options.pg_method, *options.pg_range, options.n24_limits[1]))
+                                (options.pg_method, *options.pg_range, options.n24_limits[1]),
+                                options.stair_anchor)
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
@@ -898,6 +911,7 @@ class PlotOptions:
     stair_line_min_px: int = 6                      # midnight lines thinned when closer
     stair_track: str = "actual"                     # Date-crossing: STAIR_TRACKS
     stair_track_days: int = 7
+    stair_anchor: str = "middle"                    # Date-crossing: STAIR_ANCHORS
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -3456,7 +3470,8 @@ class AnalysisTab(QWidget):
             stair_middle_margin_hours=float(s.stair_middle_margin_hours),
             stair_line_min_px=int(s.stair_line_min_px),
             stair_track=str(s.stair_track),
-            stair_track_days=int(s.stair_track_days))
+            stair_track_days=int(s.stair_track_days),
+            stair_anchor=str(s.stair_anchor))
 
     def _draw(self):
         w = self.window

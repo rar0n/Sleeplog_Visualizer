@@ -283,6 +283,7 @@ class AppSettings:
     # "periodogram" (analysis_tab.STAIR_TRACKS).
     stair_track: str = "actual"
     stair_track_days: int = 7
+    stair_anchor: str = "middle"   # "start", "middle" or "end" (analysis_tab.STAIR_ANCHORS)
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2
