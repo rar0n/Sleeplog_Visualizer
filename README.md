@@ -31,7 +31,7 @@ Visualize sleep logs and statistics
   - 24 hour days (for the Earthlings)
   - Mars (because Mars)
   - Non-24 completely custom length, or taken from a statistics analysis day length.
-    - So you can see those diagonal sleep marks straighten out (maybe)
+    - So you can see those diagonal stair steps straighten out (ish)
 
 ### Road map / planned wish list / Maybe
 
