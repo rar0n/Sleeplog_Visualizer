@@ -1392,8 +1392,11 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
             colors = [stair_color(o, p.hours, limits) for p in layer.periods]
         else:
             colors = c[layer.kind]
-        ax.add_collection(PolyCollection(verts, facecolors=colors, edgecolors="none",
-                                         zorder=2 + z))
+        # An outline in the bar's own color, 1 px wide (screen pixels; 1 pt
+        # in a PDF): zoomed far out a bar stays at least that thick and
+        # long instead of vanishing (rows then thinner than a pixel).
+        ax.add_collection(PolyCollection(verts, facecolors=colors, edgecolors=colors,
+                                         linewidths=72.0 / fig.dpi, zorder=2 + z))
         xmax = max([xmax] + [x + w for x, w in zip(layer.xs, layer.widths)])
     cols = max(int(meta["cols"]), math.ceil(xmax / 24.0 - 1e-9))
     ax.add_collection(MidnightLines(
