@@ -16,8 +16,9 @@ Plots (plot_layers + draw_plot):
   - Time of day rose / circle: the same on a 24 h clock face (00:00 at the
     top, clockwise, 12:00 at the bottom), as petals or as an outline, plus
     Time asleep (on how many days you were asleep at each time of day).
-    No selection or crosshair; the wheel raises the inner radius (Ctrl:
-    moves the outer edge), Reset view undoes it.
+    No selection; the wheel raises the inner radius (Ctrl: moves the outer
+    edge), Reset view undoes it. Crosshair: a line from the center to the
+    pointer and the bin's values (bottom right).
   - Moon phase rose / circle: the same on a lunar month (new moon at the
     top, clockwise, full moon at the bottom): the moon phase when falling
     asleep / waking up; Time asleep = hours asleep per day at each phase.
@@ -101,6 +102,7 @@ from matplotlib.text import Annotation
 from matplotlib.offsetbox import AnchoredOffsetbox, TextArea, VPacker
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
+from matplotlib.transforms import offset_copy
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QCursor
 from PySide6.QtWidgets import (
@@ -949,6 +951,10 @@ class PlotOptions:
     merge_wakes: bool = False                       # Quality vs. short wakes: counted at all
     circ_bin_minutes: int = 60                      # Time of day rose / circle bins
     moon_rose_bins: int = 16                        # Moon phase rose / circle: bins per month
+    moon_icons: bool = True                         # moon icons by the phase labels
+    moon_phases: str = "quarters"                   # which phases are labelled (A.MOON_MARKER_SETS)
+    moon_view: str = "north"                        # icons seen from (chart_widget.MOON_VIEWS)
+    moon_wave_fixed: bool = True                    # Moon wave: top of the view, fixed height
     stair_oldest_top: bool = True                   # Date-crossing chart: first sleep on top
     stair_color_by_length: bool = True              # ... bars colored short / mid / long
     stair_short_hours: float = 7.0
@@ -1090,7 +1096,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                     ax.axvline(value, color=c["text"], linestyle=style, linewidth=1, zorder=4,
                                label=f"{name} {A.fmt_hm(value)}")
         if plot == HIST_MOON:
-            _moon_axis(ax)
+            _moon_axis(ax, o)
             ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
             title = f"{what} starts by moon phase"
         elif plot == HIST_COUNT:
@@ -1194,7 +1200,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             r = A.circular_linear_corr([x / A.SYNODIC_DAYS * 360.0 for x in layer.xs], layer.ys)
             infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
                          + (f": r = {r[0]:.2f}, p = {_p_text(r[1])}" if r else ""))
-        _moon_axis(ax)
+        _moon_axis(ax, o)
         ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
         title = f"{what} length vs. moon phase"
@@ -1266,12 +1272,18 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
             # Moon wave height (share of the y range) from new to full, its
             # crests just under the top edge.
             lo, hi = ax.get_ylim()
+            times, lit = moons
+            if o.moon_wave_fixed:  # in axes units: stays at the top of any zoomed view
+                lo, hi, transform = 0.0, 1.0, ax.get_xaxis_transform()
+            else:
+                transform = ax.transData
             amp = (hi - lo) * o.get("moon_wave_pct", 25) / 200.0
             mid = hi - (hi - lo) * 0.02 - amp
-            times, lit = moons
             ax.plot(times, [mid + amp * (2.0 * f - 1.0) for f in lit], color=c["moon"],
-                    linewidth=1.2, alpha=0.9, zorder=1, label="Moon (crest = full, trough = new)")
-            ax.set_ylim(lo, hi)
+                    linewidth=1.2, alpha=0.9, zorder=1, label="Moon (crest = full, trough = new)",
+                    transform=transform)
+            if not o.moon_wave_fixed:
+                ax.set_ylim(lo, hi)
 
     ax.set_title(f"{title} ({range_text})", color=c["text"], fontsize=title_pt)
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
@@ -1417,8 +1429,28 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
             ax.plot(th, r, color=c[layer.kind], linewidth=1.6, zorder=3,
                     marker="o", markersize=2.5)
     if moon:  # new moon at the top, full at the bottom; ticks every 1/8 month
+        phases = _moon_phases(o)
         ax.set_xticks(np.arange(8) / 8.0 * 2.0 * math.pi)
-        ax.set_xticklabels(["New", "", "First q.", "", "Full", "", "Last q.", ""])
+        ax.set_xticklabels([])
+        # The phase labels drawn here (matplotlib's own sit too close at the
+        # sides and too far at the top to fit an icon between): just off
+        # the circle (axes units: center (0.5, 0.5), edge 0.5 out), aligned
+        # away from it; with Show moon phases in plots an icon in between.
+        size = _icon_size(o) if o.moon_icons else 0.0
+        for deg, label in phases:
+            a = math.radians(deg)
+            sx, cy = math.sin(a), math.cos(a)
+            edge = (0.5 + 0.5 * sx, 0.5 + 0.5 * cy)
+            if o.moon_icons:
+                tr = offset_copy(ax.transAxes, fig=ax.figure, x=sx * (size / 2 + 2),
+                                 y=cy * (size / 2 + 2), units="points")
+                _moon_icon(ax, deg, edge, tr, o, size)
+            gap = size + 4
+            ax.annotate(label, edge, xycoords="axes fraction", xytext=(sx * gap, cy * gap),
+                        textcoords="offset points", fontsize=tick_pt, color=c["text"],
+                        ha="left" if sx > 0.3 else "right" if sx < -0.3 else "center",
+                        va="bottom" if cy > 0.3 else "top" if cy < -0.3 else "center",
+                        annotation_clip=False, clip_on=False)
     else:
         ax.set_xticks(np.arange(24) / 24.0 * 2.0 * math.pi)
         ax.set_xticklabels([f"{h:02d}" if h % 3 == 0 else "" for h in range(24)])
@@ -1434,9 +1466,24 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     names = [name(layer) for layer in layers]
     names = [names[0]] + [n[0].lower() + n[1:] for n in names[1:]]
     joined = ", ".join(names[:-1]) + " and " + names[-1] if both else names[0]
+    # Moon: room for the New label (and icon) drawn above the circle.
+    title_pad = 12 + ((tick_pt * 1.4 + _icon_size(o) * o.moon_icons + 4) if moon else 0)
     ax.set_title(f"{joined}: {'moon phase' if moon else 'time of day'} ({range_text})",
-                 color=c["text"],
-                 fontsize=title_pt, pad=12)
+                 color=c["text"], fontsize=title_pt, pad=title_pad)
+    # For the crosshair (PlotCell._paint_polar_crosshair): each bin's angles,
+    # its text and each layer's value there.
+    def value_text(layer: Layer, v: float) -> str:
+        if layer.kind != "asleep":
+            return f"{v:.0f}"
+        if moon:
+            return f"{A.fmt_hm(v)} a day"
+        days = float(layer.model or 0.0)
+        return f"{v:.0f} days ({100.0 * v / days:.0f}%)" if days > 0 else f"{v:.0f}"
+
+    ax._sl_polar = dict(
+        theta=theta, bins=[where(a, b) for a, b in zip(edges[:-1], edges[1:])],
+        rows=[(name(layer), c[layer.kind], [value_text(layer, float(x)) for x in v])
+              for layer, v in zip(layers, values)]) if has else None
     if not has:
         ax.set_yticks([])
         ax.text(0.5, 0.5, "No data in this range.", ha="center", va="center",
@@ -1469,8 +1516,12 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
                      else "Time asleep: radius = days asleep at that time of day")
     if o.legends and both:
         ax.legend(handles=[Patch(color=c[layer.kind], label=name(layer)) for layer in layers],
-                  fontsize=tick_pt, facecolor=c["background"], loc="upper right",
-                  bbox_to_anchor=(-0.04, 1.0),  # left of the clock face
+                  fontsize=tick_pt, facecolor=c["background"],
+                  # left of the clock face; moon: bottom left, clear of the
+                  # phase labels around the circle
+                  loc="lower left" if moon else "upper right",
+                  bbox_to_anchor=(0.005, 0.01) if moon else (-0.04, 1.0),
+                  bbox_transform=fig.transFigure if moon else ax.transAxes,
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0, edgecolor=c["grid"],
                   labelcolor=c["text"]).set_zorder(5)
     info = "; ".join(infos)
@@ -2136,12 +2187,62 @@ def _draw_two_process(ax, layer: Layer, c: dict, infos: list[str], label_pt: flo
     return "Two-process model"
 
 
-def _moon_axis(ax):
-    """x axis of the moon plots: moon age in days, labelled by phase."""
-    q = A.SYNODIC_DAYS / 4.0
-    ax.set_xlim(0, A.SYNODIC_DAYS)
-    ax.set_xticks([0, q, 2 * q, 3 * q, 4 * q])
-    ax.set_xticklabels(["New", "First q.", "Full", "Last q.", "New"])
+# Short names of the moon phases on the moon plots' axes.
+MOON_LABELS = {"new": "New", "waxing_crescent": "Wax. cr.", "first": "First q.",
+               "waxing_gibbous": "Wax. gib.", "full": "Full", "waning_gibbous": "Wan. gib.",
+               "last": "Last q.", "waning_crescent": "Wan. cr."}
+
+
+def _moon_phases(o: "PlotOptions | None") -> list[tuple[float, str]]:
+    """(elongation degrees, label) of the phases the moon plots label:
+    Settings -> Global Settings -> Moon -> Moon phases."""
+    names = A.MOON_MARKER_SETS.get(o.moon_phases if o is not None else "quarters",
+                                   A.MOON_MARKER_SETS["quarters"])
+    return [(A.MOON_PHASE_DEG[n], MOON_LABELS[n]) for n in names]
+
+
+def _moon_icon(ax, deg: float, xy: tuple[float, float], transform, o: "PlotOptions",
+               size: float):
+    """One moon icon (dark disc with an outline, then the lit part, as on
+    the chart) at `xy` in `transform`, not clipped."""
+    from chart_widget import moon_marker_path
+    c = o.colors
+    kw = dict(linestyle="none", transform=transform, clip_on=False, zorder=12)
+    lines = ax.plot([xy[0]], [xy[1]], marker="o", markersize=size,
+                    markerfacecolor=c["background"], markeredgecolor=c["moon"],
+                    markeredgewidth=0.8, **kw)
+    if deg % 360.0 != 0.0:
+        lines += ax.plot([xy[0]], [xy[1]], marker=moon_marker_path(deg, o.moon_view),
+                         markersize=size, markerfacecolor=c["moon"], markeredgecolor="none",
+                         markeredgewidth=0, **kw)
+    for line in lines:  # inside the labels' pad: tight_layout needn't make room
+        line.set_in_layout(False)
+
+
+def _icon_size(o: "PlotOptions") -> float:
+    return o.font_sizes()[2] * 1.05
+
+
+def _moon_axis(ax, o: "PlotOptions | None" = None):
+    """x axis of the moon plots: moon age in days, labelled by phase (the
+    chosen phases; with Show moon phases in plots, an icon between the axis
+    and each label)."""
+    phases = _moon_phases(o)
+    ax.set_xlim(0, A.SYNODIC_DAYS)  # (Moon phases setting: which are labelled)
+    ticks = [d / 360.0 * A.SYNODIC_DAYS for d, _ in phases] + [A.SYNODIC_DAYS]
+    ax.set_xticks(ticks)
+    names = [name for _, name in phases] + ["New"]
+    if len(phases) > 4:  # all eight: two lines each, so they fit side by side
+        names = [n.replace(" ", "\n") for n in names]
+    ax.set_xticklabels(names)
+    if o is None or not o.moon_icons:
+        return
+    size = _icon_size(o)
+    ax.tick_params(axis="x", pad=size + 4)
+    tr = offset_copy(ax.get_xaxis_transform(), fig=ax.figure, x=0.0, y=-(size / 2 + 2),
+                     units="points")
+    for x, (deg, _) in zip(ticks, phases + [(0.0, "")]):
+        _moon_icon(ax, deg, (x, 0.0), tr, o, size)
 
 
 def moon_text(age: float) -> str:
@@ -2723,7 +2824,7 @@ class PlotCell(QWidget):
 
     def _crosshair_on(self) -> bool:
         return (bool(self.tab.window.settings.plot_crosshair) and self.layers is not None
-                and self._options is not None and not self._polar)
+                and self._options is not None)
 
     def crosshair_changed(self):
         """The Crosshair checkbox changed: redraw, which saves (or drops) the
@@ -2800,8 +2901,49 @@ class PlotCell(QWidget):
                 text.set_figure(self.fig)
                 text.axes = ax
                 parts.append((ln, hline, dot, text))
-            self._xh = dict(vline=vline, hline=hline_y, parts=parts, size=size)
+            # Rose / circle plots: a line from the center to the pointer, and
+            # the bin's text plus one line per layer, right of the circle.
+            radial = line(color=color, linewidth=0.8, zorder=7)
+            polar = getattr(ax, "_sl_polar", None) if self._polar else None
+            texts = []
+            for row_color in ([c["text"]] + [r[1] for r in polar["rows"]] if polar else []):
+                text = Annotation(
+                    "", xy=(0.995, 0.01), xycoords="figure fraction", xytext=(0, 0),
+                    textcoords="offset points", ha="right", va="bottom", fontsize=size,
+                    color=row_color, zorder=8, animated=True, annotation_clip=False,
+                    bbox=dict(boxstyle="round,pad=0.2", facecolor=c["background"],
+                              edgecolor="none", alpha=opacity))
+                text.set_figure(self.fig)
+                text.axes = ax
+                texts.append(text)
+            self._xh = dict(vline=vline, hline=hline_y, parts=parts, size=size,
+                            radial=radial, polar=polar, polar_texts=texts)
         return self._xh
+
+    def _paint_polar_crosshair(self, art: dict):
+        """Rose / circle plots: the line from the center to the pointer and
+        what the bin under it holds."""
+        ax = self.ax
+        polar = art["polar"]
+        if polar is None or self._xh_y is None:
+            return
+        theta = self._xh_x % (2.0 * math.pi)
+        r0, r1 = ax.get_ylim()
+        r = min(max(self._xh_y, r0), r1)
+        art["radial"].set_data([theta, theta], [r0, r])
+        ax.draw_artist(art["radial"])
+        k = int(np.searchsorted(polar["theta"], theta, side="right")) - 1
+        k = min(max(k, 0), len(polar["bins"]) - 1)
+        lines = [polar["bins"][k]] + [f"{name}: {vals[k]}" for name, _, vals in polar["rows"]]
+        legend = ax.get_legend()
+        if legend is not None and legend.get_visible():
+            ax.draw_artist(legend)
+        step = art["size"] * 1.7
+        n = len(lines)
+        for row, (text, line) in enumerate(zip(art["polar_texts"], lines)):
+            text.set_text(line)
+            text.xyann = (0.0, (n - 1 - row) * step)  # bottom right of the plot, upward
+            ax.draw_artist(text)
 
     def _boxes(self) -> list:
         """Window extents of what the crosshair values must not cover: the
@@ -2856,6 +2998,9 @@ class PlotCell(QWidget):
         ax = self.ax
         x = self._xh_x
         art = self._crosshair_artists()
+        if self._polar:
+            self._paint_polar_crosshair(art)
+            return
         art["vline"].set_data([x, x], [0.0, 1.0])
         ax.draw_artist(art["vline"])
         y_ptr = getattr(self, "_xh_y", None)
@@ -3392,7 +3537,9 @@ class AnalysisTab(QWidget):
         self.crosshair_check.setToolTip(
             "A thin vertical line at the pointer in the plots. Where it crosses a trend or "
             "average line, a line runs from there to the y axis, and that line's value is "
-            "written at the top right in the line's color. Color: Settings \u2192 Plots "
+            "written at the top right in the line's color. Rose / circle plots: a line from "
+            "the center to the pointer, and the values of the bin under it at the bottom "
+            "right. Color: Settings \u2192 Plots "
             "\u2192 Crosshair.")
         self.crosshair_check.toggled.connect(self._on_crosshair)
         controls.addWidget(self.crosshair_check)
@@ -3568,6 +3715,10 @@ class AnalysisTab(QWidget):
             merge_wakes=bool(s.merge_wakes),
             circ_bin_minutes=int(s.circ_bin_minutes),
             moon_rose_bins=int(s.moon_rose_bins),
+            moon_icons=bool(s.plot_moon_icons),
+            moon_phases=str(s.moon_markers),
+            moon_view=str(s.moon_view),
+            moon_wave_fixed=bool(s.moon_wave_fixed),
             stair_oldest_top=bool(s.stair_oldest_top),
             stair_color_by_length=bool(s.stair_color_by_length),
             stair_short_hours=float(s.stair_short_hours),

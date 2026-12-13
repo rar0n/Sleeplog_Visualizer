@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.18 Rose / circle plots: crosshair = line from the center + the bin's values; Global
+  Settings -> Moon (Moon phases + Moon wave sub-groups): Show moon phases in plots (icons by the
+  phase labels, phases per the Moon phases list), Moon wave Keep in view (top, fixed height)
 - 2026.12.13.17 Plots: Moon phase rose and Moon phase circle (new moon at the top, clockwise,
   full moon at the bottom; Sleep / Naps / Short wakes / Wake / Time asleep; Settings -> Plots ->
   Rose / circle plots -> Moon phase petals)

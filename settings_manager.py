@@ -320,6 +320,12 @@ class AppSettings:
     # (analysis.MOON_MARKER_SETS).
     moon_markers: str = "quarters"
     moon_view: str = "north"  # chart moon markers seen from: "north" | "south" | "equator"
+    # Moon icons (the moon_markers phases) by the phase labels of the moon
+    # plots (Moon phase histogram / rose / circle, Length vs. moon phase).
+    plot_moon_icons: bool = True
+    # Moon wave on Length over dates: at the top of the view with a fixed
+    # height, whatever the zoom (off: in data units, zooms with the plot).
+    moon_wave_fixed: bool = True
     # Chart trend line (global): fitted to the main sleeps of the last
     # trend_fit_days days (0 = the whole log), or to the chart selection
     # when there is one and trend_fit_selection is on; predicted sleep

@@ -4,7 +4,7 @@ each a frame of titled blocks (Level 2) that sit side by side when there is
 room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
-  Global Settings: Theme (first, always top-left), Positions.
+  Global Settings: Theme (first, always top-left), Positions, Moon (the chart's Moon phases and the plots' Moon wave).
   Time Zones:      Records (the sleep logs) | Display (fixed order).
   GUI:             Colors (GUI color table), Disabled controls.
   Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
@@ -52,7 +52,7 @@ from custom_widgets import (
     titled_row,
 )
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
-from settings_page import L2Grid, frame_with_flow, italic_note, section
+from settings_page import L2Grid, frame_with_flow, italic_note, section, subgroup_block
 from themes import COLOR_TABLES, button_palette, theme_names
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
@@ -230,7 +230,7 @@ class SettingsTab(QWidget):
             "go back there on the next start (same log file). Shared by all themes.")
         self.positions_check.toggled.connect(self._on_save_positions)
         positions_layout.addWidget(self.positions_check)
-        global_frame, _ = frame_with_flow(grid.block("Theme", theme_group, "third"),
+        global_frame, self._global_flow = frame_with_flow(grid.block("Theme", theme_group, "third"),
                                           grid.block("Positions", positions_group, "third"))
         layout.addWidget(section("Global Settings", global_frame, space_above=False))
 
@@ -630,9 +630,9 @@ class SettingsTab(QWidget):
         moon_group = QGroupBox("")
         moon_layout = QVBoxLayout(moon_group)
         moon_tip = ("Which moon phases the chart marks (Chart tab side panel \u2192 Overlays \u2192 "
-                    "Moon phases): new and full moon; also the first and last quarter; or all "
-                    "eight (with the crescents and gibbous moons in between). Shared by all "
-                    "themes.")
+                    "Moon phases) and the moon plots label: new and full moon; also the first "
+                    "and last quarter; or all eight (with the crescents and gibbous moons in "
+                    "between). Shared by all themes.")
         self.moon_combo = QComboBox()
         for value, text in (("new_full", "New and full moon"), ("quarters", "+ first and last quarter"),
                             ("eight", "All eight phases")):
@@ -640,7 +640,7 @@ class SettingsTab(QWidget):
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.setToolTip(moon_tip)
         self.moon_combo.currentIndexChanged.connect(self._on_moon_markers)
-        self._titled_line(moon_layout, "Moon markers", moon_tip,
+        self._titled_line(moon_layout, "Moon phases", moon_tip,
                           self._swatch("chart.moon", "Moon phases",
                                        "Outline and lit part of the moon markers."),
                           self.moon_combo)
@@ -652,6 +652,14 @@ class SettingsTab(QWidget):
         self.moon_show_check.setChecked(bool(s.chart_moon))
         self.moon_show_check.toggled.connect(self._on_moon_show)
         moon_layout.insertWidget(0, self.moon_show_check)
+        self.moon_icons_check = QCheckBox("Show moon phases in plots")
+        self.moon_icons_check.setToolTip(
+            "Moon icons by the phase labels (New, First q., ...) of the Moon phase histogram, "
+            "Moon phase rose / circle and Length vs. moon phase plots, for the phases chosen "
+            "below, drawn as Seen from says. Shared by all themes.")
+        self.moon_icons_check.setChecked(bool(s.plot_moon_icons))
+        self.moon_icons_check.toggled.connect(self._on_moon_icons)
+        moon_layout.insertWidget(1, self.moon_icons_check)
         view_tip = ("How the markers are drawn. Northern hemisphere: a waxing moon is lit on "
                     "the right. Southern: on the left. Near the equator: at the bottom (the "
                     "\"boat\" crescent; the real tilt there turns through the night, so this "
@@ -675,7 +683,7 @@ class SettingsTab(QWidget):
         moon_layout.addLayout(view_line)
         # Everything below the Show box follows it.
         self._moon_dependents = [w for w in moon_group.findChildren(QWidget)
-                                 if w is not self.moon_show_check]
+                                 if w not in (self.moon_show_check, self.moon_icons_check)]
         self._sync_moon_enabled()
 
         # Statistics panel (Chart tab side panel): text colors, per theme.
@@ -704,7 +712,6 @@ class SettingsTab(QWidget):
             grid.block("Summer time (DST)", dst_group, "half"),
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Trend line and prediction", trend_group, "half"),
-            grid.block("Moon phases", moon_group, "half"),
             grid.block("Statistics panel", stats_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         chart_section = section("Chart", chart_frame)
@@ -934,6 +941,21 @@ class SettingsTab(QWidget):
             "centered on the axis. Per theme.", self._on_plot_look)
         self._color_row(moon_plot_layout, "Wave color", [(None, "plot.moon")],
                         "The moon phase wave on Length over dates (Moon checkbox).")
+        self.moon_wave_fixed_check = QCheckBox("Keep in view (top of the plot, fixed height)")
+        self.moon_wave_fixed_check.setToolTip(
+            "On: the wave always runs along the top of the plot's view with the height above, "
+            "whatever the zoom. Off: it sits at the top of the full y range and zooms with the "
+            "data. Shared by all themes.")
+        self.moon_wave_fixed_check.setChecked(bool(s.moon_wave_fixed))
+        self.moon_wave_fixed_check.toggled.connect(self._on_moon_wave_fixed)
+        moon_plot_layout.addWidget(self.moon_wave_fixed_check)
+        # Global Settings -> Moon: the chart's Moon phases and the plots'
+        # Moon wave as Level 3 blocks (the global frame was built above).
+        moon_outer = QGroupBox("")
+        moon_outer_layout = QVBoxLayout(moon_outer)
+        moon_outer_layout.addWidget(subgroup_block("Moon phases", moon_group, space_above=False))
+        moon_outer_layout.addWidget(subgroup_block("Moon wave", moon_plot_group))
+        self._global_flow.addWidget(grid.block("Moon", moon_outer, "half"))
 
         hist_group = QGroupBox("")
         hist_layout = QVBoxLayout(hist_group)
@@ -1378,7 +1400,6 @@ class SettingsTab(QWidget):
                            grid.block("Circadian plot", circ_group, "half"),
                            grid.block("Two-process model", model_group, "half"),
                            grid.block("Average and trend lines", lines_group, "half"),
-                           grid.block("Moon wave", moon_plot_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
                            grid.block("Text", text_group, "half"),
@@ -1689,19 +1710,32 @@ class SettingsTab(QWidget):
         self.moon_show_check.blockSignals(False)
         self._sync_moon_enabled()
 
+    def _on_moon_icons(self, on: bool):
+        self.window.settings.plot_moon_icons = bool(on)
+        self._sync_moon_enabled()
+        self.window.analysis_tab.refresh()
+        self._changed()
+
+    def _on_moon_wave_fixed(self, on: bool):
+        self.window.settings.moon_wave_fixed = bool(on)
+        self.window.analysis_tab.refresh()
+        self._changed()
+
     def _sync_moon_enabled(self):
-        on = self.moon_show_check.isChecked()
+        on = self.moon_show_check.isChecked() or self.moon_icons_check.isChecked()
         for widget in getattr(self, "_moon_dependents", ()):
             widget.setEnabled(on)
 
     def _on_moon_view(self, key: str):
         self.window.settings.moon_view = key
         self.window.chart_tab.refresh()
+        self.window.analysis_tab.refresh()
         self._changed()
 
     def _on_moon_markers(self, *_):
         self.window.settings.moon_markers = self.moon_combo.currentData()
         self.window.chart_tab.refresh()
+        self.window.analysis_tab.refresh()
         self._changed()
 
     def _on_trend_options(self, *_):
@@ -2014,6 +2048,11 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(getattr(s, key))
             spin.blockSignals(False)
+        for box, on in ((self.moon_icons_check, s.plot_moon_icons),
+                        (self.moon_wave_fixed_check, s.moon_wave_fixed)):
+            box.blockSignals(True)
+            box.setChecked(bool(on))
+            box.blockSignals(False)
         self.sync_moon_show()
         for key, radio in self.moon_view_radios.items():
             radio.blockSignals(True)
