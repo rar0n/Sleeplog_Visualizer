@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.22 PDF export: Plot info text font size (0 = left out); moon rose / circle legend
+  kept by its own plot (it went to the page corner in multi-plot PDFs)
 - 2026.12.13.21 Settings -> Plots: General settings block (sub-groups Plots, Plot legends and
   hover info, Crosshair)
 - 2026.12.13.20 Settings -> Plots -> Plots: Title font size and Axis label font size (replace the

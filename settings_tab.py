@@ -280,7 +280,11 @@ class SettingsTab(QWidget):
                  "Rows never get thinner than this; then fewer go on a page."),
                 ("pdf_trend_line_pt", "Trend lines", 0.1, 4.0, 0.1, " pt", pdf_text_layout,
                  "Thickness of the trend line and the back-test line (the prediction's onset "
-                 "lines) in the chart PDF. Color and dash style as on the chart.")):
+                 "lines) in the chart PDF. Color and dash style as on the chart."),
+                ("pdf_plot_info_pt", "Plot info text", 0.0, 14.0, 0.5, " pt", pdf_text_layout,
+                 "Font size of the info text under each plot in the Plots PDF (counts, "
+                 "means, peaks...). Smaller text leaves more room for the plots; 0 leaves the "
+                 "text out.")):
             if isinstance(step, float):
                 spin = SliderDoubleSpinBox()
                 spin.setDecimals(1)

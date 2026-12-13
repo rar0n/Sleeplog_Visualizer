@@ -265,6 +265,7 @@ class AppSettings:
     pdf_row_thin_pct: int = 100
     pdf_min_row_pt: float = 2.0
     pdf_trend_line_pt: float = 0.6  # trend and back-test lines in the chart PDF
+    pdf_plot_info_pt: float = 7.0   # Plots PDF: the info text under each plot (0 = left out)
     plot_skip_marked: bool = False
     # Time of day rose / circle plots: bin (petal) width in minutes.
     circ_bin_minutes: int = 60

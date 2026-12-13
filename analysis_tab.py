@@ -1530,11 +1530,11 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     if o.legends and both:
         ax.legend(handles=[Patch(color=c[layer.kind], label=name(layer)) for layer in layers],
                   fontsize=tick_pt, facecolor=c["background"],
-                  # left of the clock face; moon: bottom left, clear of the
-                  # phase labels around the circle
-                  loc="lower left" if moon else "upper right",
-                  bbox_to_anchor=(0.005, 0.01) if moon else (-0.04, 1.0),
-                  bbox_transform=fig.transFigure if moon else ax.transAxes,
+                  # left of the clock face (moon: at its bottom, clear of the
+                  # phase labels around the circle; in the axes' own frame, so
+                  # also right in a PDF page of several plots)
+                  loc="lower right" if moon else "upper right",
+                  bbox_to_anchor=(-0.04, 0.0) if moon else (-0.04, 1.0),
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0, edgecolor=c["grid"],
                   labelcolor=c["text"]).set_zorder(5)
     info = "; ".join(infos)

@@ -404,6 +404,7 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     cols = max(1, min(PLOTS_PER_PAGE_MAX, int(cols)))
     options = tab.plot_options(result, start, end, colors, max(rows, cols))
     title_pt, label_pt, tick_pt = options.font_sizes()
+    info_pt = float(window.settings.pdf_plot_info_pt)  # Settings -> PDF export; 0 = none
 
     def draw(fig, ax, cell, wrap_pt: float):
         polar = cell.plot in T.POLAR_PLOTS
@@ -417,8 +418,8 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             T.set_log_y(ax)
         ax.set_xlim(*cell.ax.get_xlim())  # the view shown on screen
         ax.set_ylim(*cell.ax.get_ylim())
-        if info:
-            chars = max(30, int(wrap_pt / (tick_pt * 0.56)))
+        if info and info_pt > 0:
+            chars = max(30, int(wrap_pt / (info_pt * 0.56)))
             # Under the x axis label (clock faces: under the circle), from the
             # plot's left edge across its width.
             ax.annotate("\n".join(textwrap.wrap(info, chars)), (0, -0.06 if polar else 0),
@@ -426,7 +427,7 @@ def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
                                                                  ax.xaxis.label),
                         xytext=(0, -4),
                         textcoords="offset points",
-                        ha="left", va="top", fontsize=tick_pt, color=colors["text"],
+                        ha="left", va="top", fontsize=info_pt, color=colors["text"],
                         annotation_clip=False)
 
     per_page = rows * cols
