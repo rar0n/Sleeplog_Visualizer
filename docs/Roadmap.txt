@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.9  Date-crossing chart: days counted as the Cycle mean does (onset to onset within the
+                Non-24 day limits = 1 day), so chaotic stretches with Cycle mean > 24 h no longer
+                drift left
 - 2026.12.13.8  Date-crossing chart: row dividers between the rows (cells), not through them
 - 2026.12.13.7  Date-crossing chart: horizontal crosshair line, Select in chart / table as one range
                 (first to last entry), a date label + divider on every row that fits

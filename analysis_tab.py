@@ -570,12 +570,14 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     at its clock times, running on into the next column past midnight.
     Where a sleep goes ("follow the drift", Ragnar's choice 2026-12-13):
     each sleep's anchor is its middle (main sleeps are already joined over
-    ignored short wakes). The time from the anchor before is about k days
-    of the running average day length (main sleep onset to onset, the
-    Non-24 day limits leaving gaps out, over `avg_days` days centered on
-    this sleep; 24 h without any), k = elapsed / day length rounded; the
-    anchor moves on by the elapsed time less k * 24 h, i.e. by the drift
-    (day length - 24 h) per day. So a day over 24 h drifts right and steps one column right
+    ignored short wakes). It moves on from the anchor before by the time
+    between them less k * 24 h, k = the days in between counted as the
+    Statistics' Cycle mean does: onset to onset within the Non-24 day
+    limits is one day, under the shortest the same day (split night), over
+    the longest a gap of elapsed / running average day length days (main
+    sleep onset to onset within the limits, over `avg_days` days centered
+    on this sleep; 24 h without any). So the rows drift by (day length -
+    24 h) per day, with the same day lengths as the Cycle mean. So a day over 24 h drifts right and steps one column right
     past midnight, under 24 h drifts left and steps left, and 24 h stays in
     its column (or pair of columns); one odd sleep is placed by the trend
     and doesn't drag the rows after it along. Columns are renumbered so the
@@ -605,7 +607,7 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
         return float((sums[i1] - sums[i0]) / (i1 - i0)) if i1 > i0 else 24.0
 
     x_starts = []
-    anchor = prev_mid = None
+    anchor = prev_mid = prev_start_utc = None
     for p in mains:
         mid = p.start + (p.end - p.start) / 2
         if anchor is None:
@@ -617,9 +619,22 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
             # k * 24 h. A split night (k = 0) lands right of the sleep
             # before; a gap of k days keeps drifting at the same pace.
             elapsed = (mid - prev_mid).total_seconds() / 3600.0
-            k = max(round(elapsed / day_length(p.start)), 0)
+            # How many days that is, counted as the Statistics' Cycle mean
+            # does: onset to onset within the Non-24 day limits = one day
+            # (however long or short; dividing a 40 h day by a 28 h average
+            # made it two, and chaotic stretches drifted left although their
+            # Cycle mean was over 24 h), under the shortest = the same day
+            # (a split night), over the longest = a gap: as many days as
+            # the running average fits.
+            onset_span = (p.start_utc - prev_start_utc).total_seconds() / 3600.0
+            if onset_span < lo:
+                k = 0
+            elif onset_span <= hi:
+                k = 1
+            else:
+                k = max(round(elapsed / day_length(p.start)), 1)
             anchor += elapsed - 24.0 * k
-        prev_mid = mid
+        prev_mid, prev_start_utc = mid, p.start_utc
         x_starts.append(anchor - (mid - p.start).total_seconds() / 3600.0)
     shift = 24.0 * math.floor(min(x_starts) / 24.0) if x_starts else 0.0
     rows = []  # (column, start date, end date) per sleep
