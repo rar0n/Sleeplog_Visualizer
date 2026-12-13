@@ -1303,9 +1303,9 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         handles += [h for h, _ in extra]
         ax.legend(handles=handles, fontsize=tick_pt, facecolor=c["background"],
                   # Moon phase histogram: bars of much the same height
-                  # everywhere, so on them at the bottom right, keeping
-                  # their tops clear
-                  loc=("lower right" if plot == HIST_MOON else "upper right")
+                  # everywhere, so on them at the bottom, keeping their
+                  # tops clear: on the side with the taller bars
+                  loc=(_moon_legend_side(ax) if plot == HIST_MOON else "upper right")
                   if plot in HISTOGRAMS else "best",
                   framealpha=o.get("legend_opacity_pct", 85) / 100.0,
                   edgecolor=c["grid"], labelcolor=c["text"]).set_zorder(5)
@@ -2250,6 +2250,25 @@ def _moon_icon(ax, deg: float, xy: tuple[float, float], transform, o: "PlotOptio
 
 def _icon_size(o: "PlotOptions") -> float:
     return o.font_sizes()[2] * 1.05
+
+
+def _moon_legend_side(ax) -> str:
+    """ "lower left" or "lower right": the bottom corner whose bars (the
+    tallest in each bin, over the outer quarter of the axis) are taller on
+    average, so the legend lies on bars rather than over their tops."""
+    tops: dict[float, float] = {}
+    for cont in ax.containers:
+        if isinstance(cont, BarContainer):
+            for p in cont.patches:
+                x = round(p.get_x() + p.get_width() / 2.0, 6)
+                tops[x] = max(tops.get(x, 0.0), p.get_height())
+    if not tops:
+        return "lower right"
+    xs = sorted(tops)
+    n = max(1, len(xs) // 4)
+    left = sum(tops[x] for x in xs[:n]) / n
+    right = sum(tops[x] for x in xs[-n:]) / n
+    return "lower left" if left > right else "lower right"
 
 
 def _moon_axis(ax, o: "PlotOptions | None" = None):
