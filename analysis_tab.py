@@ -1326,6 +1326,29 @@ class StairLocator(Locator):
         return np.arange(first, vmax + 1e-9, step)
 
 
+class StairRowLocator(Locator):
+    """Date-crossing chart y ticks: a label (and its divider) on every row
+    when the labels fit one under the other at their font size; where a
+    label would overlap the one before it, that row's label, tick and
+    divider are left out (so every k-th row, k as small as fits)."""
+
+    def __init__(self, font_pt: float):
+        self.font_pt = font_pt
+
+    def __call__(self):
+        v0, v1 = self.axis.get_view_interval()
+        return self.tick_values(v0, v1)
+
+    def tick_values(self, vmin, vmax):
+        vmin, vmax = min(vmin, vmax), max(vmin, vmax)
+        ax = self.axis.axes
+        rows_px = ax.bbox.height / max(vmax - vmin, 1e-9)  # pixels per row
+        label_px = self.font_pt * ax.figure.dpi / 72.0 * 1.15
+        step = max(1, math.ceil(label_px / max(rows_px, 1e-9) - 1e-9))
+        first = math.ceil(vmin / step - 1e-9) * step
+        return np.arange(max(first, 0), vmax + 1e-9, step)
+
+
 def _stair_x_text(ax, v: float) -> str:
     """Day (column) number at a midnight line, else the clock hour."""
     lo, hi = ax.get_xlim()
@@ -1432,7 +1455,10 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
     ax.set_ylim(-0.6, n - 0.4)
     ax.xaxis.set_major_locator(StairLocator())
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _pos: _stair_x_text(ax, v)))
-    ax.yaxis.set_major_locator(MaxNLocator(integer=True, nbins="auto", min_n_ticks=1))
+    ax.yaxis.set_major_locator(StairRowLocator(tick_pt))
+    # A divider line at each labelled row, behind the bars.
+    ax.yaxis.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
+    ax.set_axisbelow(True)
 
     def row_text(v, _pos):
         i = int(round(v))
@@ -1442,7 +1468,7 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
     ax.set_xlabel("Day (column)",
                   color=c["text"], fontsize=label_pt)
     ax.set_ylabel("Sleep start (one row per main sleep)", color=c["text"], fontsize=label_pt)
-    ax.grid(False)
+    ax.xaxis.grid(False)  # the midnight lines are its x grid
     infos = [f"{n} sleeps over {cols} columns, {meta['crossed']} crossed midnight"]
     if limits[2] and o.stair_color_by_length:
         infos.append(f"middle color: {limits[2]} \u00b1 {A.fmt_hm(o.stair_middle_margin_hours)}")
@@ -2134,6 +2160,7 @@ class PlotCell(QWidget):
         # saved on each draw, so moving it redraws only a few small artists.
         self._xh_bg = None            # the plot's picture without the crosshair
         self._xh_x: float | None = None  # its data x, None = hidden
+        self._xh_y: float | None = None  # its data y (Date-crossing chart: horizontal line)
         self._xh: dict | None = None  # its artists, made on first use after a draw
         self.canvas.mpl_connect("draw_event", self._on_draw_event)
         self.canvas.mpl_connect("button_press_event", self._on_press)
@@ -2532,14 +2559,15 @@ class PlotCell(QWidget):
         """Move the crosshair to the pointer (event None or outside the plot
         area: hide it). blit=False only notes the place, for a redraw that
         is already coming (a drag)."""
-        x = None
+        x = y = None
         if (self._xh_bg is not None and event is not None and event.x is not None
                 and self._pan is None and self._region(event) == "plot"):
-            x = self._data_xy(event)[0]
+            x, y = self._data_xy(event)
         if self._xh_bg is None or (x is None and self._xh_x is None):
             self._xh_x = None
             return
         self._xh_x = x
+        self._xh_y = y
         if not blit:
             return
         self.canvas.restore_region(self._xh_bg)
@@ -2573,6 +2601,8 @@ class PlotCell(QWidget):
 
             tracked = [ln for ln in ax.get_lines() if ln.get_gid() == TRACK_GID]
             vline = line(ax.get_xaxis_transform(), color=color, linewidth=0.8, zorder=7)
+            # Date-crossing chart: also a horizontal line (its rows).
+            hline_y = line(ax.get_yaxis_transform(), color=color, linewidth=0.8, zorder=7)
             parts = []
             for ln in tracked:
                 hline = line(color=color, linewidth=0.7, linestyle=(0, (4, 3)), zorder=7)
@@ -2587,7 +2617,7 @@ class PlotCell(QWidget):
                 text.set_figure(self.fig)
                 text.axes = ax
                 parts.append((ln, hline, dot, text))
-            self._xh = dict(vline=vline, parts=parts, size=size)
+            self._xh = dict(vline=vline, hline=hline_y, parts=parts, size=size)
         return self._xh
 
     def _boxes(self) -> list:
@@ -2645,6 +2675,10 @@ class PlotCell(QWidget):
         art = self._crosshair_artists()
         art["vline"].set_data([x, x], [0.0, 1.0])
         ax.draw_artist(art["vline"])
+        y_ptr = getattr(self, "_xh_y", None)
+        if self._drawn_plot == STAIRCASE and y_ptr is not None:
+            art["hline"].set_data([0.0, 1.0], [y_ptr, y_ptr])
+            ax.draw_artist(art["hline"])
         left = min(ax.get_xlim())
         step = art["size"] * 1.7
         hits = [(part, y) for part in art["parts"] if part[0].get_visible()
@@ -3073,6 +3107,11 @@ class PlotCell(QWidget):
             last = bisect_right(times, p.end) - 2  # the block ending at p.end
             if 0 <= first <= last < len(times) - 1:
                 ranges.append((first, last))
+        if ranges and self.plot == STAIRCASE:
+            # A rectangle of rows: one range from its first entry to its last
+            # (the wakes and anything else in between included).
+            return A.normalize_selection([(min(r[0] for r in ranges),
+                                           max(r[1] for r in ranges))])
         return A.normalize_selection(ranges)
 
     def _zoom_to_selection(self):
