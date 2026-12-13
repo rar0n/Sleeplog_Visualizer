@@ -567,12 +567,10 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     """Date-crossing chart: one row per main sleep. x = hours from the left
     edge, a column = one 24 h day, a sleep at its clock time in its column
     and running on into the next one when it crosses midnight. Ragnar's
-    rule: after a sleep that stayed within its date the next row starts in
-    the same column; after one that crossed a date, in the column it
-    started in (the previous column), except a start after midnight but
-    before that sleep's wake-up clock time, which stays in the new column
-    (as in his reference image; otherwise the chart could never step
-    right). So sleeps that stay within their date stack up in one column,
+    rule: the next row starts in the column the sleep before was mostly in
+    (a sleep within its date: its own column), or the one before that if
+    this puts it nearer to where that sleep ended (an evening start). So
+    sleeps that stay within their date stack up in one column,
     drifting right as they get later, and the staircase steps over as they
     move past midnight.
     Naps go on the first row whose dates (its sleep's start to end date)
@@ -592,15 +590,19 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
         if prev is None:
             col = 0
         else:
-            # Ragnar's rule. The sleep before stayed within its date: this one
-            # starts in the same column, whatever its date. It crossed
-            # midnight: this one starts in the column that sleep started in,
-            # unless it starts after midnight and before that sleep's
-            # wake-up time of day: then in the column that sleep ended in.
-            start_col, end_col, end_clock = prev
-            col = end_col if end_col > start_col and clock < end_clock else start_col
+            # Ragnar's rule: this sleep starts in the column the sleep before
+            # was mostly in (the earlier one on a tie), whatever its date;
+            # or in the column before that when this puts its start nearer
+            # to where that sleep ended (an evening start after a sleep
+            # mostly past midnight; else each evening start would jump a
+            # whole day to the right).
+            x0, x1 = prev
+            mostly = max(range(int(x0 // 24.0), int(x1 // 24.0) + 1),
+                         key=lambda c: (min(x1, (c + 1) * 24.0) - max(x0, c * 24.0), -c))
+            col = min((c for c in (mostly, mostly - 1) if c >= 0),
+                      key=lambda c: (abs(c * 24.0 + clock - x1), -c))
         rows.append((col, p.start.date(), p.end.date()))
-        prev = (col, col + days, A.clock_hours(p.end))
+        prev = (col * 24.0 + clock, (col + days) * 24.0 + A.clock_hours(p.end))
         last_col = max(last_col, col + days)
         crossed += days > 0
 

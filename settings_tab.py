@@ -1245,10 +1245,10 @@ class SettingsTab(QWidget):
         stair_layout.addLayout(line)
         self._sync_stair_enabled()
         stair_layout.addWidget(italic_note(
-            "One row per main sleep, one column per 24 h day. After a sleep within its date "
-            "the next starts in the same column; after one that crossed midnight, in the "
-            "column it started in, unless the next starts after midnight and before that "
-            "sleep's wake-up time (then in the new column). Naps go on the first row whose "
+            "One row per main sleep, one column per 24 h day. Each sleep starts in the "
+            "column the sleep before was mostly in (an evening start: in the column before, "
+            "if that is nearer), so the chart steps right once sleeps are mostly past "
+            "midnight. Naps go on the first row whose "
             "dates include them. Wheel zooms both ways, drag selects a rectangle."))
 
         pg_group = QGroupBox("")

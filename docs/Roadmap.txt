@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.3  Date-crossing chart: next row starts in the column the sleep before was mostly in
+                (or the one before, for an evening start nearer to that sleep's end)
 - 2026.12.13.2  Date-crossing chart: Ragnar's column rule (no new column after a sleep within its
                 date), middle length color fixed or centered on mean / median / time asleep
                 ± margin, midnight lines hidden when closer than N px (screen and PDF)
