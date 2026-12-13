@@ -12,13 +12,45 @@ the event loop while the main window is half built would deliver that
 window's own posted events (layout requests, single-shot timers) early.
 The one exception is right after it is shown, before the main window
 exists -- see show_centered.
+
+Cancel (top right) quits at once (sys.exit, nothing saved). For its click to
+arrive, each step() runs the event loop briefly with _HoldBack installed:
+timer and layout-request events for anything but the splash are held back
+(eaten: an unfired timer fires again on a later pass, and layouts are
+requested again when the window is shown), so the half-built main window
+gets no layout passes or timers early. What still goes through is harmless:
+polish events and Qt's own queued calls (checked with a long log: combo box
+lists, scroll areas, the table), which would run at the first pass anyway.
 """
 
+import sys
 import time
 
-from PySide6.QtCore import QEventLoop, Qt
+from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt
 from PySide6.QtGui import QColor, QFont, QGuiApplication
-from PySide6.QtWidgets import QApplication, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+)
+
+
+class _HoldBack(QObject):
+    """App-wide event filter while step() runs the event loop: eats timer
+    and layout-request events meant for anything but the splash (see the
+    module docstring), lets the rest (the Cancel click) through."""
+
+    _HELD = (QEvent.Timer, QEvent.LayoutRequest)
+
+    def __init__(self, splash: "StartupSplash"):
+        super().__init__()
+        self.splash = splash
+
+    def eventFilter(self, obj, event):
+        if event.type() in self._HELD:
+            w = obj
+            while w is not None and w is not self.splash:
+                w = w.parent() if isinstance(w, QObject) else None
+            return w is None
+        return False
 
 
 def _mix(a: str, b: str, share_of_b: float) -> str:
@@ -62,9 +94,14 @@ class StartupSplash(QWidget):
             QLabel#SplashSubtitle, QLabel#SplashStatus {{ color: {dim}; }}
             QProgressBar {{ border: 1px solid {colors["border"]}; background: {colors["bar_bg"]}; height: 10px; }}
             QProgressBar::chunk {{ background: {colors["bar"]}; }}
+            QPushButton {{ color: {fg}; background: {colors["bar_bg"]};
+                           border: 1px solid {colors["border"]}; padding: 2px 10px; }}
+            QPushButton:hover {{ border-color: {colors["bar"]}; }}
         """)
         self._painted = False
         self._shown_at = None
+        self._cancelled = False
+        self._hold_back = _HoldBack(self)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
@@ -74,7 +111,15 @@ class StartupSplash(QWidget):
         title_font.setPointSizeF(title_font.pointSizeF() * 1.6)
         title_font.setBold(True)
         title_label.setFont(title_font)
-        layout.addWidget(title_label)
+        top = QHBoxLayout()
+        top.addWidget(title_label)
+        top.addStretch(1)
+        self._cancel = QPushButton("Cancel")
+        self._cancel.setToolTip("Stop starting and quit (nothing is saved).")
+        self._cancel.setFocusPolicy(Qt.NoFocus)
+        self._cancel.clicked.connect(self._on_cancel)
+        top.addWidget(self._cancel, 0, Qt.AlignTop)
+        layout.addLayout(top)
         subtitle_label = QLabel(subtitle)
         subtitle_label.setObjectName("SplashSubtitle")
         layout.addWidget(subtitle_label)
@@ -90,7 +135,28 @@ class StartupSplash(QWidget):
         # Fixed (so a long status line can't stretch it mid-start), but at
         # least as wide as the title needs at this font size.
         margins = layout.contentsMargins()
-        self.setFixedWidth(max(480, title_label.sizeHint().width() + margins.left() + margins.right() + 24))
+        self.setFixedWidth(max(480, title_label.sizeHint().width() + self._cancel.sizeHint().width()
+                               + margins.left() + margins.right() + 36))
+
+    def _on_cancel(self):
+        self._cancelled = True
+
+    def _check_cancel(self):
+        """Quit now if Cancel was clicked."""
+        if self._cancelled:
+            self.close()
+            sys.exit(0)
+
+    def _poll(self):
+        """Run the event loop briefly for the Cancel button only (timers and
+        layout requests of other windows held back), then quit if clicked."""
+        app = QApplication.instance()
+        app.installEventFilter(self._hold_back)
+        try:
+            QApplication.processEvents(QEventLoop.AllEvents, 10)
+        finally:
+            app.removeEventFilter(self._hold_back)
+        self._check_cancel()
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -126,6 +192,7 @@ class StartupSplash(QWidget):
         time.sleep(0.03)
         if self._shown_at is None:
             self._shown_at = time.monotonic()
+        self._check_cancel()
 
     def step(self, text: str):
         """One startup stage begins: `text` is what is being done now."""
@@ -135,6 +202,7 @@ class StartupSplash(QWidget):
         self._bar.setValue(value)
         self._status.setText(text)
         self.repaint()
+        self._poll()
 
     def wait_min_visible(self):
         """Holds startup until it has been up for MIN_VISIBLE seconds (with
@@ -147,8 +215,12 @@ class StartupSplash(QWidget):
         if self._shown_at is not None:
             remaining = self.MIN_VISIBLE - (time.monotonic() - self._shown_at)
             if remaining > 0:
-                time.sleep(remaining)
+                end = time.monotonic() + remaining
+                while time.monotonic() < end:  # short naps, so Cancel still answers
+                    time.sleep(min(0.05, max(end - time.monotonic(), 0.0)))
+                    self._poll()
                 return remaining
+        self._poll()
         return 0.0
 
     def finish(self):
