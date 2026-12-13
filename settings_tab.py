@@ -1183,7 +1183,7 @@ class SettingsTab(QWidget):
         self.stair_track_combo.currentIndexChanged.connect(self._on_clockface_stair)
         self._titled_line(stair_layout, "Track", track_tip, self.stair_track_combo)
         self.stair_track_spin = SliderSpinBox()
-        self.stair_track_spin.setRange(2, 180)
+        self.stair_track_spin.setRange(1, 180)
         self.stair_track_spin.setSuffix(" days")
         self.stair_track_spin.setValue(int(s.stair_track_days))
         self.stair_track_spin.setToolTip(track_tip)
