@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.21 Settings -> Plots: General settings block (sub-groups Plots, Plot legends and
+  hover info, Crosshair)
 - 2026.12.13.20 Settings -> Plots -> Plots: Title font size and Axis label font size (replace the
   Text group's Label font size); full moon phase names on the rose / circle too; first / last
   moon axis labels aligned inside the axis

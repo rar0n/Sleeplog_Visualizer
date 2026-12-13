@@ -1393,7 +1393,14 @@ class SettingsTab(QWidget):
         layout.insertWidget(layout.indexOf(chart_section),
                             section("Sleep / wake handling", handling_frame))
 
-        analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
+        # General settings: the plot grid, legends / hover info and the
+        # crosshair as Level 3 blocks of one Level 2 block.
+        general_group = QGroupBox("")
+        general_layout = QVBoxLayout(general_group)
+        general_layout.addWidget(subgroup_block("Plots", plot_grid_group, space_above=False))
+        general_layout.addWidget(subgroup_block("Plot legends and hover info", legend_group))
+        general_layout.addWidget(subgroup_block("Crosshair", xh_group))
+        analysis_blocks = [grid.block("General settings", general_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
                            grid.block("Rose / circle plots", clockface_group, "half"),
@@ -1403,8 +1410,6 @@ class SettingsTab(QWidget):
                            grid.block("Average and trend lines", lines_group, "half"),
                            grid.block("Histograms", hist_group, "half"),
                            grid.block("Scatter points", points_group, "half"),
-                           grid.block("Plot legends and hover info", legend_group, "half"),
-                           grid.block("Crosshair", xh_group, "half"),
                            grid.block("Mouse", mouse_group, "half")]
         if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
