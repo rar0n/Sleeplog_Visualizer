@@ -1167,24 +1167,6 @@ class SettingsTab(QWidget):
             "Chart tab. Off: the first sleep is at the bottom. Shared by all themes.")
         self.stair_top_check.toggled.connect(self._on_clockface_stair)
         stair_layout.addWidget(self.stair_top_check)
-        avg_tip = ("How each sleep is placed: its middle moves on from the sleep before by "
-                   "the drift (day length - 24 h) per day, the day length being the running "
-                   "average of main sleep onset to onset over this many days around it "
-                   "(the Non-24 day limits leave gaps out). Over 24 h the rows drift right "
-                   "and step right past midnight, under 24 h left. Shared by all themes.")
-        self.stair_avg_spin = SliderSpinBox()
-        self.stair_avg_spin.setRange(1, 90)
-        self.stair_avg_spin.setSuffix(" days")
-        self.stair_avg_spin.setValue(int(s.stair_avg_days))
-        self.stair_avg_spin.setToolTip(avg_tip)
-        avg_label = QLabel("Day length average")
-        avg_label.setToolTip(avg_tip)
-        avg_line = QHBoxLayout()
-        avg_line.addWidget(spin_slider_inline(avg_label, self.stair_avg_spin,
-                                              SpinSlider(self.stair_avg_spin, live=False)))
-        avg_line.addStretch(1)
-        stair_layout.addLayout(avg_line)
-        self.stair_avg_spin.valueChanged.connect(self._on_clockface_stair)
         self.stair_length_check = QCheckBox("Color sleeps by length")
         self.stair_length_check.setChecked(bool(s.stair_color_by_length))
         self.stair_length_check.setToolTip(
@@ -1264,9 +1246,10 @@ class SettingsTab(QWidget):
         stair_layout.addLayout(line)
         self._sync_stair_enabled()
         stair_layout.addWidget(italic_note(
-            "One row per main sleep, one column per 24 h day. Each sleep's middle follows "
-            "the drift of the running average day length: over 24 h the rows step right "
-            "past midnight, under 24 h left, 24 h stays in its column. Naps go on the first row whose "
+            "One row per main sleep, one column per 24 h day. Each sleep's middle moves "
+            "on by the drift (day length - 24 h), the days counted as the Statistics' "
+            "Cycle mean counts them (Non-24 days limits): over 24 h the rows step right past "
+            "midnight, under 24 h left, 24 h stays in its column. Naps go on the first row whose "
             "dates include them. Wheel zooms both ways, drag selects a rectangle."))
 
         pg_group = QGroupBox("")
@@ -1746,7 +1729,6 @@ class SettingsTab(QWidget):
         s.stair_color_by_length = bool(self.stair_length_check.isChecked())
         s.stair_middle_mode = str(self.stair_mode_combo.currentData())
         s.stair_line_min_px = int(self.stair_line_spin.value())
-        s.stair_avg_days = int(self.stair_avg_spin.value())
         for key, spin in self.stair_spins.items():
             setattr(s, key, float(spin.value()))
         self._sync_stair_enabled()
@@ -1925,8 +1907,7 @@ class SettingsTab(QWidget):
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
         for widget, value in ((self.circ_bin_spin, int(s.circ_bin_minutes)),
-                              (self.stair_line_spin, int(s.stair_line_min_px)),
-                              (self.stair_avg_spin, int(s.stair_avg_days))):
+                              (self.stair_line_spin, int(s.stair_line_min_px))):
             widget.blockSignals(True)
             widget.setValue(value)
             widget.blockSignals(False)

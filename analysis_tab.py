@@ -563,7 +563,7 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
 
 
 def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
-                     oldest_top: bool = True, avg_days: int = 7,
+                     oldest_top: bool = True,
                      limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
     """Date-crossing chart: one row per main sleep. x = hours from the left
     edge, a column = one 24 h day, a sleep drawn from its start to its end
@@ -571,16 +571,12 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     Where a sleep goes ("follow the drift", Ragnar's choice 2026-12-13):
     each sleep's anchor is its middle (main sleeps are already joined over
     ignored short wakes). It moves on from the anchor before by the time
-    between them less k * 24 h, k = the days in between counted as the
-    Statistics' Cycle mean does: onset to onset within the Non-24 day
-    limits is one day, under the shortest the same day (split night), over
-    the longest a gap of elapsed / running average day length days (main
-    sleep onset to onset within the limits, over `avg_days` days centered
-    on this sleep; 24 h without any). So the rows drift by (day length -
-    24 h) per day, with the same day lengths as the Cycle mean. So a day over 24 h drifts right and steps one column right
-    past midnight, under 24 h drifts left and steps left, and 24 h stays in
-    its column (or pair of columns); one odd sleep is placed by the trend
-    and doesn't drag the rows after it along. Columns are renumbered so the
+    between them less 24 h per day in between, the days counted exactly as
+    the Statistics' Cycle mean counts them (analysis.day_starts, with the
+    Non-24 day limits). So the rows drift by (day length - 24 h) per day:
+    a day over 24 h drifts right and steps one column right past
+    midnight, under 24 h drifts left and steps left, and 24 h stays in its
+    column (or pair of columns). Columns are renumbered so the
     leftmost is the first.
     Naps go on the first row whose dates (its sleep's start to end date)
     include the nap's date, at that date's column; short wakes on the row
@@ -590,51 +586,24 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     crossed midnight}; widths are the bar lengths in hours."""
     mains = [p for p in result.main_sleeps if A.in_range(p.start, start, end)]
     n = len(mains)
-    lo, hi = limits
-    # Valid onset-to-onset day lengths (hours), by the onset they start at.
-    span_at: list[datetime] = []
-    span_h: list[float] = []
-    for a, b in zip(mains, mains[1:]):
-        h = (b.start_utc - a.start_utc).total_seconds() / 3600.0
-        if lo <= h <= hi:
-            span_at.append(a.start)
-            span_h.append(h)
-    sums = np.concatenate(([0.0], np.cumsum(span_h))) if span_h else np.zeros(1)
-    half = timedelta(days=max(int(avg_days), 1) / 2.0)
-
-    def day_length(t: datetime) -> float:
-        i0, i1 = bisect_left(span_at, t - half), bisect_right(span_at, t + half)
-        return float((sums[i1] - sums[i0]) / (i1 - i0)) if i1 > i0 else 24.0
-
+    # Day numbers exactly as the Statistics' Cycle mean and tau count them
+    # (analysis.day_starts): a day starts once the shortest Non-24 day has
+    # passed since the onset that started the day before; up to the longest
+    # day it is one day however long, a split night stays in its day, and a
+    # longer span is a gap of that many typical (median) days.
+    day_no = [k for k, _h, _day in A.day_starts(mains, limits)]
     x_starts = []
-    anchor = prev_mid = prev_start_utc = None
-    for p in mains:
+    anchor = prev_mid = None
+    for i, p in enumerate(mains):
         mid = p.start + (p.end - p.start) / 2
         if anchor is None:
             anchor = A.clock_hours(mid)
         else:
-            # The time since the anchor before (display clock, so x stays
-            # on the clock) is about k days of the running average length;
-            # each of those days moves the anchor by its drift, so take off
-            # k * 24 h. A split night (k = 0) lands right of the sleep
-            # before; a gap of k days keeps drifting at the same pace.
+            # On by the time since the anchor before (display clock, so x
+            # stays on the clock) less 24 h per day in between: the drift.
             elapsed = (mid - prev_mid).total_seconds() / 3600.0
-            # How many days that is, counted as the Statistics' Cycle mean
-            # does: onset to onset within the Non-24 day limits = one day
-            # (however long or short; dividing a 40 h day by a 28 h average
-            # made it two, and chaotic stretches drifted left although their
-            # Cycle mean was over 24 h), under the shortest = the same day
-            # (a split night), over the longest = a gap: as many days as
-            # the running average fits.
-            onset_span = (p.start_utc - prev_start_utc).total_seconds() / 3600.0
-            if onset_span < lo:
-                k = 0
-            elif onset_span <= hi:
-                k = 1
-            else:
-                k = max(round(elapsed / day_length(p.start)), 1)
-            anchor += elapsed - 24.0 * k
-        prev_mid, prev_start_utc = mid, p.start_utc
+            anchor += elapsed - 24.0 * (day_no[i] - day_no[i - 1])
+        prev_mid = mid
         x_starts.append(anchor - (mid - p.start).total_seconds() / 3600.0)
     shift = 24.0 * math.floor(min(x_starts) / 24.0) if x_starts else 0.0
     rows = []  # (column, start date, end date) per sleep
@@ -733,9 +702,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                                   options or PlotOptions({}, "", 0, n24_limits=n24_limits))]
     if plot == STAIRCASE:
         if options is None:
-            return staircase_layers(kinds, result, start, end, True, 7, n24_limits)
+            return staircase_layers(kinds, result, start, end, True, n24_limits)
         return staircase_layers(kinds, result, start, end, options.stair_oldest_top,
-                                options.stair_avg_days, options.n24_limits)
+                                options.n24_limits)
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
@@ -858,7 +827,6 @@ class PlotOptions:
     stair_middle_mode: str = "fixed"                # STAIR_MIDDLE_MODES
     stair_middle_margin_hours: float = 1.0
     stair_line_min_px: int = 6                      # midnight lines thinned when closer
-    stair_avg_days: int = 7                         # Date-crossing: running average day length
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -3414,8 +3382,7 @@ class AnalysisTab(QWidget):
             stair_long_hours=float(s.stair_long_hours),
             stair_middle_mode=str(s.stair_middle_mode),
             stair_middle_margin_hours=float(s.stair_middle_margin_hours),
-            stair_line_min_px=int(s.stair_line_min_px),
-            stair_avg_days=int(s.stair_avg_days))
+            stair_line_min_px=int(s.stair_line_min_px))
 
     def _draw(self):
         w = self.window

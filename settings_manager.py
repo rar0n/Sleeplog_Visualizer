@@ -278,9 +278,6 @@ class AppSettings:
     stair_middle_mode: str = "fixed"
     stair_middle_margin_hours: float = 1.0
     stair_line_min_px: int = 6
-    # Date-crossing chart: days in the running average day length that
-    # places each sleep (analysis_tab.staircase_layers).
-    stair_avg_days: int = 7
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2
