@@ -18,6 +18,9 @@ Plots (plot_layers + draw_plot):
     Time asleep (on how many days you were asleep at each time of day).
     No selection or crosshair; the wheel raises the inner radius (Ctrl:
     moves the outer edge), Reset view undoes it.
+  - Moon phase rose / circle: the same on a lunar month (new moon at the
+    top, clockwise, full moon at the bottom): the moon phase when falling
+    asleep / waking up; Time asleep = hours asleep per day at each phase.
   - Date-crossing chart: one row per main sleep, one column per 24 h day;
     the column steps right as sleeps move past midnight (staircase_layers
     has the rule). Naps and short wakes on the rows; the wheel zooms both
@@ -117,7 +120,14 @@ HIST_CLOCK = "Time of day histogram"
 # clockwise, 12:00 at the bottom): petals (rose) or an outline (circle).
 ROSE_CLOCK = "Time of day rose"
 CIRCLE_CLOCK = "Time of day circle"
-POLAR_PLOTS = {ROSE_CLOCK, CIRCLE_CLOCK}
+# The same on a lunar month: new moon at the top, clockwise, full moon at
+# the bottom (moon phase at falling asleep / waking up; Time asleep: hours
+# asleep per day at each phase).
+ROSE_MOON = "Moon phase rose"
+CIRCLE_MOON = "Moon phase circle"
+MOON_POLAR = {ROSE_MOON, CIRCLE_MOON}
+ROSE_PLOTS = {ROSE_CLOCK, ROSE_MOON}
+POLAR_PLOTS = {ROSE_CLOCK, CIRCLE_CLOCK, ROSE_MOON, CIRCLE_MOON}
 # One row per main sleep; the column (a 24 h day) moves one to the right
 # each time a sleep crosses midnight (see staircase_layers).
 STAIRCASE = "Date-crossing chart"
@@ -141,7 +151,7 @@ QUAL_AWAKE = "Quality vs. hours awake before"
 QUAL_DATES = "Quality over dates"
 QUALITY_PLOTS = [QUAL_LENGTH, QUAL_BRIEF, QUAL_ONSET, QUAL_AWAKE, QUAL_DATES]
 PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, ROSE_CLOCK, CIRCLE_CLOCK, SCATTER_ASLEEP,
-         SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, STAIRCASE, HIST_COUNT, SCATTER_MOON, HIST_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
+         SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, STAIRCASE, HIST_COUNT, SCATTER_MOON, HIST_MOON, ROSE_MOON, CIRCLE_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
 HISTOGRAMS = {HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 # Duration histogram (log scale): x = log10(minutes), bins this many per
 # tenfold (2.3% wide: about 1 min at 45 min, 10 min at 7 h), so rounding
@@ -160,6 +170,7 @@ X_KIND = {HIST_DURATION: "length", HIST_LOGLEN: "loglength", HIST_CLOCK: "clock"
           CIRCADIAN: "awake", TWO_PROCESS: "date", NAP_COMP: "length",
           QUAL_LENGTH: "length", QUAL_BRIEF: "count", QUAL_ONSET: "clock", QUAL_AWAKE: "awake",
           QUAL_DATES: "date", ROSE_CLOCK: "polar", CIRCLE_CLOCK: "polar",
+          ROSE_MOON: "moonpolar", CIRCLE_MOON: "moonpolar",
           STAIRCASE: "staircase"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
@@ -532,11 +543,30 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
     asleep at clock minute m (sleeps and naps, short wakes cut out when
     they are ignored), over the sleeps starting in range; model = the days
     those sleeps span (first falling asleep to last waking up)."""
+    got = _asleep_minutes(result, start, end, False)
+    if got is None:
+        return Layer("asleep")
+    sleeps, first, last, t0, asleep = got
+    n = len(asleep)
+    folded = np.zeros(-(-n // 1440) * 1440, dtype=np.int64)
+    folded[:n] = asleep
+    per_minute = folded.reshape(-1, 1440).sum(axis=0)
+    days = max((last - first).total_seconds() / 86400.0, 1.0 / 1440.0)
+    return Layer("asleep", [], [float(v) for v in per_minute], sleeps, model=days)
+
+
+def _asleep_minutes(result: A.LogAnalysis, start, end, utc: bool):
+    """(sleeps, first, last, t0, asleep): asleep[m] = 1 if asleep in minute m
+    after t0 (midnight before the first sleep), for the sleeps starting in
+    range (sleeps and naps, merged short wakes cut out); display time, or
+    UTC when `utc`. None without sleeps."""
     sleeps = [p for p in result.sleeps if A.in_range(p.start, start, end)]
     if not sleeps:
-        return Layer("asleep")
-    first = min(p.start for p in sleeps)
-    last = max(p.end for p in sleeps)
+        return None
+    a_of = (lambda p: p.start_utc) if utc else (lambda p: p.start)
+    b_of = (lambda p: p.end_utc) if utc else (lambda p: p.end)
+    first = min(a_of(p) for p in sleeps)
+    last = max(b_of(p) for p in sleeps)
     t0 = first.replace(hour=0, minute=0, second=0, microsecond=0)
     n = int((last - t0).total_seconds() // 60) + 1
     diff = np.zeros(n + 1, dtype=np.int32)
@@ -549,17 +579,39 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
             diff[j] -= v
 
     for p in sleeps:
-        add(p.start, p.end, 1)
+        add(a_of(p), b_of(p), 1)
     if result.merge_wakes:  # merged short wakes inside the sleeps are awake
         for b in result.brief:
-            if A.in_range(b.start, start, end) and first <= b.start <= last:
-                add(b.start, b.end, -1)
+            if A.in_range(b.start, start, end) and first <= a_of(b) <= last:
+                add(a_of(b), b_of(b), -1)
     asleep = np.clip(np.cumsum(diff)[:n], 0, 1)  # overlapping entries count once
-    folded = np.zeros(-(-n // 1440) * 1440, dtype=np.int64)
-    folded[:n] = asleep
-    per_minute = folded.reshape(-1, 1440).sum(axis=0)
+    return sleeps, first, last, t0, asleep
+
+
+def _moon_asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
+    """Time asleep by moon phase: ys[d] = hours asleep per 24 h while the
+    Moon's elongation was in degree d (0 = new, 180 = full), over the time
+    from the first sleep to the last waking up; model = those days."""
+    got = _asleep_minutes(result, start, end, True)
+    if got is None:
+        return Layer("asleep")
+    sleeps, first, last, t0, asleep = got
+    i0 = int((first - t0).total_seconds() // 60)
+    asleep = asleep[i0:]
+    n = len(asleep)
+    # The elongation every hour, unwrapped and interpolated to the minutes
+    # (it moves about half a degree an hour).
+    hours = np.arange(0, n // 60 + 2) * 60.0
+    elong = np.unwrap(np.radians([A.moon_elongation(first + timedelta(minutes=float(m)))
+                                  for m in hours]))
+    deg = np.degrees(np.interp(np.arange(n, dtype=float), hours, elong)) % 360.0
+    idx = np.minimum(deg.astype(np.int64), 359)
+    total = np.bincount(idx, minlength=360).astype(float)
+    sleep = np.bincount(idx, weights=asleep.astype(float), minlength=360)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        per_day = np.where(total > 0, 24.0 * sleep / total, np.nan)
     days = max((last - first).total_seconds() / 86400.0, 1.0 / 1440.0)
-    return Layer("asleep", [], [float(v) for v in per_minute], sleeps, model=days)
+    return Layer("asleep", [], [float(v) for v in per_day], sleeps, model=days)
 
 
 # Date-crossing chart: where each sleep's middle goes (settings.stair_track).
@@ -778,7 +830,14 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
     for kind in kinds:
         sleep = kind == "sleep"
         if kind == "asleep":
-            layers.append(_asleep_layer(result, start, end))
+            layers.append(_moon_asleep_layer(result, start, end) if plot in MOON_POLAR
+                          else _asleep_layer(result, start, end))
+        elif plot in MOON_POLAR:  # moon phase (degrees) at falling asleep / waking up
+            pool = {"nap": result.naps, "brief": result.brief}.get(kind, result.main_sleeps)
+            mains = [p for p in pool if A.in_range(p.start, start, end)]
+            onset = kind != "wake"
+            layers.append(Layer(kind, [A.moon_elongation(p.start_utc if onset else p.end_utc)
+                                       for p in mains], periods=mains))
         elif plot == HIST_COUNT:
             layers.append(_count_per_cycle(result, kind, start, end, n24_limits))
         elif plot == HIST_CLOCK or plot in POLAR_PLOTS:
@@ -889,6 +948,7 @@ class PlotOptions:
     predict_days: int = 7                           # Two-process model: run on this far
     merge_wakes: bool = False                       # Quality vs. short wakes: counted at all
     circ_bin_minutes: int = 60                      # Time of day rose / circle bins
+    moon_rose_bins: int = 16                        # Moon phase rose / circle: bins per month
     stair_oldest_top: bool = True                   # Date-crossing chart: first sleep on top
     stair_color_by_length: bool = True              # ... bars colored short / mid / long
     stair_short_hours: float = 7.0
@@ -1252,6 +1312,35 @@ def _hhmm(h: float) -> str:
     return f"{m // 60:02d}:{m % 60:02d}"
 
 
+def moon_polar_values(layers: list[Layer], bins: int) -> tuple[np.ndarray, list[np.ndarray]]:
+    """Moon phase rose / circle: (bin edges in degrees of elongation, values
+    per layer): counts per bin, or for Time asleep the hours asleep per day
+    in that bin (its degrees weighted by their share of the bin)."""
+    n = max(2, min(int(bins), 360))
+    edges = np.linspace(0.0, 360.0, n + 1)
+    values = []
+    for layer in layers:
+        if layer.kind == "asleep":
+            per = np.asarray(layer.ys, dtype=float) if layer.ys else np.full(360, np.nan)
+            out = []
+            for a, b in zip(edges[:-1], edges[1:]):
+                lo, hi = int(math.floor(a)), int(math.ceil(b))
+                deg = np.arange(lo, hi)
+                w = np.minimum(deg + 1, b) - np.maximum(deg, a)
+                v = per[deg % 360]
+                ok = ~np.isnan(v) & (w > 0)
+                out.append(float(np.sum(v[ok] * w[ok]) / np.sum(w[ok])) if ok.any() else 0.0)
+            values.append(np.array(out))
+        else:
+            values.append(np.histogram(np.asarray(layer.xs, dtype=float) % 360.0,
+                                       bins=edges)[0].astype(float))
+    return edges, values
+
+
+MOON_PHASE_NAMES = ["New", "Waxing crescent", "First quarter", "Waxing gibbous", "Full",
+                    "Waning gibbous", "Last quarter", "Waning crescent"]
+
+
 def polar_values(layers: list[Layer], bin_minutes: int) -> tuple[np.ndarray, list[np.ndarray]]:
     """Clock faces: (bin edges in hours, values per layer): counts per bin,
     or for Time asleep the days asleep in that bin (its minutes averaged)."""
@@ -1273,13 +1362,26 @@ def polar_values(layers: list[Layer], bin_minutes: int) -> tuple[np.ndarray, lis
 def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "PlotOptions"):
     """Time of day rose / circle: the 24 h clock, 00:00 at the top, clockwise
     (12:00 at the bottom); petal length or the outline's distance from the
-    center = count per bin (Time asleep: days asleep then)."""
+    center = count per bin (Time asleep: days asleep then). Moon phase rose /
+    circle: the lunar month, new moon at the top, full moon at the bottom
+    (Time asleep: hours asleep per day at that phase)."""
     c = o.colors
     title_pt, label_pt, tick_pt = o.font_sizes()
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
-    edges, values = polar_values(layers, o.circ_bin_minutes)
-    theta = edges / 24.0 * 2.0 * math.pi
+    moon = plot in MOON_POLAR
+    if moon:
+        edges, values = moon_polar_values(layers, o.moon_rose_bins)
+        theta = np.radians(edges)
+    else:
+        edges, values = polar_values(layers, o.circ_bin_minutes)
+        theta = edges / 24.0 * 2.0 * math.pi
+
+    def where(a: float, b: float) -> str:  # a bin as text
+        if not moon:
+            return f"{_hhmm(a)}–{_hhmm(b)}"
+        return (f"{MOON_PHASE_NAMES[int((a + b) / 2.0 / 45.0 + 0.5) % 8].lower()}, "
+                f"day {a / 360.0 * A.SYNODIC_DAYS:.1f}–{b / 360.0 * A.SYNODIC_DAYS:.1f}")
     lefts, widths = theta[:-1], np.diff(theta)
     both = len(layers) > 1
     has = any(v.sum() > 0 for v in values)
@@ -1289,7 +1391,7 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
             return KIND_NAMES[layer.kind]
         return _layer_name(layer, HIST_CLOCK).capitalize()
 
-    if has and plot == ROSE_CLOCK:
+    if has and plot in ROSE_PLOTS:
         bar_kw = dict(align="edge", edgecolor=c["background"], linewidth=0.5)
         if not both:
             ax.bar(lefts, values[0], widths, color=c[layers[0].kind], **bar_kw)
@@ -1307,28 +1409,33 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
                 ax.bar(lefts, stack[idx, np.arange(stack.shape[1])], widths,
                        color=[c[layers[j].kind] for j in idx],
                        alpha=1.0 if r == 0 else front_alpha, zorder=2 + r, **bar_kw)
-    elif has:  # CIRCLE_CLOCK: a closed outline through the bins' middles
+    elif has:  # the circles: a closed outline through the bins' middles
         mids = lefts + widths / 2.0
         for layer, v in zip(layers, values):
             th, r = np.append(mids, mids[0]), np.append(v, v[0])
             ax.fill(th, r, color=c[layer.kind], alpha=0.15, zorder=2, linewidth=0)
             ax.plot(th, r, color=c[layer.kind], linewidth=1.6, zorder=3,
                     marker="o", markersize=2.5)
-    ax.set_xticks(np.arange(24) / 24.0 * 2.0 * math.pi)
-    ax.set_xticklabels([f"{h:02d}" if h % 3 == 0 else "" for h in range(24)])
+    if moon:  # new moon at the top, full at the bottom; ticks every 1/8 month
+        ax.set_xticks(np.arange(8) / 8.0 * 2.0 * math.pi)
+        ax.set_xticklabels(["New", "", "First q.", "", "Full", "", "Last q.", ""])
+    else:
+        ax.set_xticks(np.arange(24) / 24.0 * 2.0 * math.pi)
+        ax.set_xticklabels([f"{h:02d}" if h % 3 == 0 else "" for h in range(24)])
     ax.tick_params(axis="x", pad=0)
     ax.tick_params(axis="y", labelsize=tick_pt * 0.85)
     top = max((float(v.max()) for v in values if v.size), default=0.0)
     ax.set_ylim(0.0, top * 1.05 if top > 0 else 1.0)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=top >= 4))
-    ax.set_rlabel_position(52.5)  # between 03 and 06, clear of the hour labels
+    ax.set_rlabel_position(67.5 if moon else 52.5)  # clear of the labels
     ax.yaxis.set_zorder(10)  # the radius rings and numbers over the petals
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
     ax.spines["polar"].set_color(c["grid"])
     names = [name(layer) for layer in layers]
     names = [names[0]] + [n[0].lower() + n[1:] for n in names[1:]]
     joined = ", ".join(names[:-1]) + " and " + names[-1] if both else names[0]
-    ax.set_title(f"{joined}: time of day ({range_text})", color=c["text"],
+    ax.set_title(f"{joined}: {'moon phase' if moon else 'time of day'} ({range_text})",
+                 color=c["text"],
                  fontsize=title_pt, pad=12)
     if not has:
         ax.set_yticks([])
@@ -1338,18 +1445,28 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     infos = []
     for layer, v in zip(layers, values):
         k = int(np.argmax(v))
-        peak = f"{_hhmm(edges[k])}–{_hhmm(edges[k + 1])}"
+        peak = where(edges[k], edges[k + 1])
+        if layer.kind == "asleep" and moon:
+            j = int(np.argmin(v))
+            infos.append(f"Time asleep over {float(layer.model or 0.0):.0f} days: most at "
+                         f"{peak} ({A.fmt_hm(v[k])} a day), least at "
+                         f"{where(edges[j], edges[j + 1])} ({A.fmt_hm(v[j])} a day)")
+            continue
         if layer.kind == "asleep":
             days = float(layer.model or 0.0)
             j = int(np.argmin(v))
-            low = f"{_hhmm(edges[j])}–{_hhmm(edges[j + 1])}"
+            low = where(edges[j], edges[j + 1])
             infos.append(f"Time asleep over {days:.0f} days: most at {peak} "
                          f"({100.0 * v[k] / days:.0f}% of days), least at {low} "
                          f"({100.0 * v[j] / days:.0f}%)")
         else:
-            infos.append(f"{len(layer.xs)} {_layer_name(layer, HIST_CLOCK)}, most at {peak}")
+            text = f"{len(layer.xs)} {_layer_name(layer, HIST_CLOCK)}, most at {peak}"
+            if moon:
+                text += _rayleigh_text([x / 360.0 * A.SYNODIC_DAYS for x in layer.xs])
+            infos.append(text)
     if any(layer.kind == "asleep" for layer in layers):
-        infos.append("Time asleep: radius = days asleep at that time of day")
+        infos.append("Time asleep: radius = hours asleep per day at that moon phase" if moon
+                     else "Time asleep: radius = days asleep at that time of day")
     if o.legends and both:
         ax.legend(handles=[Patch(color=c[layer.kind], label=name(layer)) for layer in layers],
                   fontsize=tick_pt, facecolor=c["background"], loc="upper right",
@@ -2112,7 +2229,8 @@ class PlotCell(QWidget):
             "wakes, time falling asleep, hours awake before, or the date. Time of day rose / "
             "circle: the Time of day histogram on a 24 h clock face (00:00 at the top, "
             "clockwise); the wheel raises the inner radius so small differences show (Ctrl: "
-            "the outer edge). Date-crossing chart: one row per main sleep, one column per "
+            "the outer edge). Moon phase rose / circle: the same on a lunar month (new moon "
+            "at the top, clockwise, full moon at the bottom). Date-crossing chart: one row per main sleep, one column per "
             "24 h day; the next column is used when a sleep crosses midnight (wheel zooms "
             "both ways, drag selects a rectangle; Settings -> Plots -> Date-crossing chart).")
         tips = {
@@ -2134,7 +2252,8 @@ class PlotCell(QWidget):
                    "split nights it is that sleep + the wake after it).",
             "asleep": "Time asleep: on how many days you were asleep at each time of day "
                       "(sleeps and naps; ignored short wakes count as awake). Only on the "
-                      "Time of day rose / circle.",
+                      "Time of day rose / circle; on the Moon phase rose / circle: hours "
+                      "asleep per day at each moon phase.",
             "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
                   "sleeps are shown.",
             "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "
@@ -3448,6 +3567,7 @@ class AnalysisTab(QWidget):
             predict_days=int(s.predict_days),
             merge_wakes=bool(s.merge_wakes),
             circ_bin_minutes=int(s.circ_bin_minutes),
+            moon_rose_bins=int(s.moon_rose_bins),
             stair_oldest_top=bool(s.stair_oldest_top),
             stair_color_by_length=bool(s.stair_color_by_length),
             stair_short_hours=float(s.stair_short_hours),

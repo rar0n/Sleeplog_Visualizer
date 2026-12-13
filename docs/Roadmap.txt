@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.17 Plots: Moon phase rose and Moon phase circle (new moon at the top, clockwise,
+  full moon at the bottom; Sleep / Naps / Short wakes / Wake / Time asleep; Settings -> Plots ->
+  Rose / circle plots -> Moon phase petals)
 - 2026.12.13.16 Startup splash: Cancel button (top right) quits at once, nothing saved
 - 2026.12.13.15 Date-crossing chart: Anchor option removed again (made little difference; middle)
 - 2026.12.13.13 Date-crossing chart: Exponential average track (two-sided, time constant = Days);

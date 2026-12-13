@@ -264,6 +264,8 @@ class AppSettings:
     plot_skip_marked: bool = False
     # Time of day rose / circle plots: bin (petal) width in minutes.
     circ_bin_minutes: int = 60
+    # Moon phase rose / circle plots: bins (petals) per lunar month.
+    moon_rose_bins: int = 16
     # Date-crossing chart: oldest sleep on the top row (False: at the bottom);
     # bars colored by length (short under / long over these hours) or in the
     # Sleep color.

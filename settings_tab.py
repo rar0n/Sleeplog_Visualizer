@@ -1151,12 +1151,29 @@ class SettingsTab(QWidget):
         line.addStretch(1)
         clockface_layout.addLayout(line)
         self.circ_bin_spin.valueChanged.connect(self._on_clockface_stair)
+        moon_tip = ("Petals (rose) or outline steps (circle) per lunar month on the Moon phase "
+                    "rose and Moon phase circle plots; 8 = one per named phase, 16 = about "
+                    "1.8 days each. Shared by all themes.")
+        self.moon_bins_spin = SliderSpinBox()
+        self.moon_bins_spin.setRange(4, 60)
+        self.moon_bins_spin.setValue(int(s.moon_rose_bins))
+        self.moon_bins_spin.setToolTip(moon_tip)
+        moon_label = QLabel("Moon phase petals")
+        moon_label.setToolTip(moon_tip)
+        line = QHBoxLayout()
+        line.addWidget(spin_slider_inline(moon_label, self.moon_bins_spin,
+                                          SpinSlider(self.moon_bins_spin, live=False)))
+        line.addStretch(1)
+        clockface_layout.addLayout(line)
+        self.moon_bins_spin.valueChanged.connect(self._on_clockface_stair)
         self._color_row(clockface_layout, "Time asleep", [(None, "plot.asleep")],
                         "Time of day rose / circle: the Time asleep petals or outline.")
         clockface_layout.addWidget(italic_note(
-            "00:00 at the top, clockwise. In the plot the wheel raises the inner radius so "
+            "Time of day: 00:00 at the top, clockwise. Moon phase: new moon at the top, "
+            "clockwise, full moon at the bottom. In the plot the wheel raises the inner radius so "
             "small differences show (Ctrl + wheel: the outer edge); Reset view undoes it. "
-            "Time asleep: on how many days you were asleep at that time of day."))
+            "Time asleep: on how many days you were asleep at that time of day (moon phase: "
+            "hours asleep per day at that phase)."))
 
         stair_group = QGroupBox("")
         stair_layout = QVBoxLayout(stair_group)
@@ -1356,7 +1373,7 @@ class SettingsTab(QWidget):
         analysis_blocks = [grid.block("Plots", plot_grid_group, "half"),
                            grid.block("Periodogram", pg_group, "half"),
                            grid.block("Phase shift", phase_group, "half"),
-                           grid.block("Time of day rose / circle", clockface_group, "half"),
+                           grid.block("Rose / circle plots", clockface_group, "half"),
                            grid.block("Date-crossing chart", stair_group, "half"),
                            grid.block("Circadian plot", circ_group, "half"),
                            grid.block("Two-process model", model_group, "half"),
@@ -1757,6 +1774,7 @@ class SettingsTab(QWidget):
     def _on_clockface_stair(self, *_):
         s = self.window.settings
         s.circ_bin_minutes = int(self.circ_bin_spin.value())
+        s.moon_rose_bins = int(self.moon_bins_spin.value())
         s.stair_oldest_top = bool(self.stair_top_check.isChecked())
         s.stair_color_by_length = bool(self.stair_length_check.isChecked())
         s.stair_middle_mode = str(self.stair_mode_combo.currentData())
@@ -1945,6 +1963,7 @@ class SettingsTab(QWidget):
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
         for widget, value in ((self.circ_bin_spin, int(s.circ_bin_minutes)),
+                              (self.moon_bins_spin, int(s.moon_rose_bins)),
                               (self.stair_line_spin, int(s.stair_line_min_px)),
                               (self.stair_track_spin, int(s.stair_track_days))):
             widget.blockSignals(True)

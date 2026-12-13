@@ -103,6 +103,7 @@
   "fit_skip_marked": true,
   "plot_skip_marked": false,
   "circ_bin_minutes": 60,
+  "moon_rose_bins": 16,
   "stair_oldest_top": true,
   "stair_color_by_length": true,
   "stair_short_hours": 7.0,
