@@ -1,5 +1,5 @@
 """
-PDF export (Save / Load -> Export): the sleep chart and the Plots tab drawn
+PDF export (Import / Export -> Export): the sleep chart and the Plots tab drawn
 again for paper, as vector graphics (matplotlib's PDF backend), not as a
 screenshot: fonts are in points, so the result doesn't depend on the
 window's size and stays sharp at any zoom.
@@ -655,7 +655,7 @@ class PdfExportDialog(QDialog):
         if Path(path).suffix.lower() != ".pdf":
             path += ".pdf"
         s = self.window.settings
-        self.hide()  # the Save / Load page's progress bar shows under it
+        self.hide()  # the Import / Export page's progress bar shows under it
         progress = self.save_tab.pdf_progress
         try:
             if self.what == "chart":

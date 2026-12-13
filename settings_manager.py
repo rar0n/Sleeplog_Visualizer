@@ -31,7 +31,7 @@ at start and by Load Settings. Reload Defaults leaves it alone (global).
 Working state, saved quietly (no Save Settings needed) and never together
 with unsaved Settings-tab edits (save_quiet only rewrites these keys in the
 file): last_log_path, days_per_line (Chart tab / Ctrl+wheel), the
-Sleepmeter FE import options (Save / Load tab), and each Analysis plot's
+Sleepmeter FE import options (Import / Export tab), and each Analysis plot's
 Plot / Sleep-Wake choice (analysis_cells).
 
 Not saved at all: the chart's scroll position, the selection, and the
@@ -92,7 +92,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   trend_line_width_px, trend_line_style: the chart's trend line (own
 #                         settings, apart from the plots' moving average lines)
 #   prediction_opacity_pct: the chart's predicted sleep blocks
-#   scrollbar_*:          the chart's and Sleep table's scrollbars (marker_scrollbar,
+#   scrollbar_*:          the chart's and Sleep log's scrollbars (marker_scrollbar,
 #                         ported from DirComp): handle style plain/fisheye/circle,
 #                         handle opacity, track opacity (dims the markers, max
 #                         90), marker luminance difference threshold (0 = off)
@@ -227,17 +227,17 @@ class AppSettings:
     # shift of its main-sleep onset from the row above (beyond one chart
     # day): "off", "day" or "average" (mean of the last 7 rows).
     chart_row_stats: str = "off"
-    # Sleeps marked in the Sleep table (Mark column): fits (day length,
+    # Sleeps marked in the Sleep log (Mark column): fits (day length,
     # trend line, projections, back-tests) leave a delayed sleep's onset and
     # an alarm sleep's length and wake-up out; the plots can leave marked
     # sleeps (and the wakes next to them) out altogether.
     fit_skip_marked: bool = True
-    # Verify log (Sleep table): list sleeps over / wakes over / sleeps under
+    # Verify log (Sleep log): list sleeps over / wakes over / sleeps under
     # these limits (0 = that check off). Remembered by the dialog.
     verify_long_sleep_hours: int = 22
     verify_long_wake_hours: int = 48
     verify_short_sleep_minutes: int = 0
-    # PDF export (Save / Load -> Export), remembered by its dialog: paper
+    # PDF export (Import / Export -> Export), remembered by its dialog: paper
     # "A4" | "Letter", printer-friendly colors (the Light theme's) or the
     # current theme's; chart: orientation, range "all" | "selection" |
     # "visible" | "dates", or all on one page; plots:
@@ -305,7 +305,7 @@ class AppSettings:
     days_per_line: int = 2
     last_log_path: str | None = None
 
-    # Global: keep where the chart and the Sleep table were scrolled to on
+    # Global: keep where the chart and the Sleep log were scrolled to on
     # close, and go back there on start. The positions are working state.
     save_view_positions: bool = True
     # Working state: the chart's normalized (Non-24) mode and its day length
@@ -363,7 +363,7 @@ class AppSettings:
     tau_anchor_date: str = ""
     tau_anchor_time: str = "00:00"  # with tau_anchor_date: Non-24 00:00, Display zone
     chart_top_row_start: str = ""   # ISO time of the chart's top row's start
-    table_top_row: int = -1         # Sleep table's top visible row
+    table_top_row: int = -1         # Sleep log's top visible row
 
     # Recording timezone (interprets the raw log; default: real Oslo w/ auto DST)
     rec_tz_mode: str = TZMode.IANA.value

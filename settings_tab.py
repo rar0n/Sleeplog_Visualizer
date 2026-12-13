@@ -223,10 +223,10 @@ class SettingsTab(QWidget):
             "and disabled fade. Time zones are shared."))
         positions_group = QGroupBox("")
         positions_layout = QVBoxLayout(positions_group)
-        self.positions_check = QCheckBox("Save chart and Sleep table position")
+        self.positions_check = QCheckBox("Save chart and Sleep log position")
         self.positions_check.setChecked(bool(s.save_view_positions))
         self.positions_check.setToolTip(
-            "On close, remember where the chart and the Sleep table are scrolled to, and "
+            "On close, remember where the chart and the Sleep log are scrolled to, and "
             "go back there on the next start (same log file). Shared by all themes.")
         self.positions_check.toggled.connect(self._on_save_positions)
         positions_layout.addWidget(self.positions_check)
@@ -331,7 +331,7 @@ class SettingsTab(QWidget):
             self._on_disabled_fade, live=False)
         disabled_layout.addWidget(italic_note(
             "Disabled controls use their normal colors, faded toward the window background."))
-        # Scrollbars of the chart and the Sleep table (marker_scrollbar,
+        # Scrollbars of the chart and the Sleep log (marker_scrollbar,
         # ported from DirComp, with its settings). Per theme.
         sb_group = QGroupBox("")
         sb_layout = QVBoxLayout(sb_group)
@@ -345,7 +345,7 @@ class SettingsTab(QWidget):
             "scrollbar_handle_style", SCROLLBAR_HANDLE_STYLES, style_tip)
         self.scrollbar_style_combo.currentIndexChanged.disconnect()
         self.scrollbar_style_combo.currentIndexChanged.connect(self._on_scrollbar_look)
-        sb_tip = "The chart's and the Sleep table's scrollbars."
+        sb_tip = "The chart's and the Sleep log's scrollbars."
         self._titled_line(
             sb_layout, "Handle style", style_tip, self.scrollbar_style_combo, 12,
             "Handle", self._swatch("ui.scrollbar_handle", "Scrollbar handle", sb_tip + " Handle."),
@@ -365,7 +365,7 @@ class SettingsTab(QWidget):
             "used). 0 = off. Per theme.", self._on_scrollbar_look)
         self._color_row(sb_layout, "Marker color", [(None, "ui.scrollbar_marker")],
                         "The ticks in the scrollbars that mark the selected rows.")
-        sb_layout.addWidget(italic_note("Chart and Sleep table: a tick per selected row."))
+        sb_layout.addWidget(italic_note("Chart and Sleep log: a tick per selected row."))
 
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
@@ -813,7 +813,7 @@ class SettingsTab(QWidget):
             "Used by the stats, plots, day length and trend line."))
         self._sync_merge_enabled()
 
-        # Marked sleeps (Sleep table's Mark column): left out of fits/plots.
+        # Marked sleeps (Sleep log's Mark column): left out of fits/plots.
         marked_group = QGroupBox("")
         marked_layout = QVBoxLayout(marked_group)
         self.fit_marked_check = QCheckBox("Leave marked sleeps out of fits")
@@ -837,7 +837,7 @@ class SettingsTab(QWidget):
                         "Color of the hatching over marked sleeps on the chart: / Alarm, "
                         "\\ Delayed, x both.")
         marked_layout.addWidget(italic_note(
-            "Mark sleeps in the Sleep table (Mark column, or right-click rows). Marks are "
+            "Mark sleeps in the Sleep log (Mark column, or right-click rows). Marks are "
             "saved in .json logs only."))
 
         plot_grid_group = QGroupBox("")

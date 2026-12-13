@@ -11,11 +11,11 @@ stats_panel.py         -   163 - Statistics block of the Chart side panel (All |
 analysis.py            -  1491 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
 analysis_tab.py        -  2191 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -  1055 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
-data_tab.py            -   236 - Sleep table tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, Mark menu, selection and its right-click menu
+data_tab.py            -   236 - Sleep log tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, file name + Open / Save / Save as (right), Mark menu, selection and its right-click menu
 verify.py              -   202 - Verify log: verify_log (overlaps, long sleeps/wakes, short sleeps, DST gaps, missing wake-up) + VerifyDialog
 pdf_export.py          -   558 - Chart / Plots as PDF (vector, drawn for the paper): export_chart_pdf, export_plots_pdf, PdfExportDialog
-table_model.py         -   343 - Qt table model and delegates (date picker, multi-line notes) for the Sleep table tab
-save_load_tab.py       -   716 - Save / Load tab: .json default Open/Save (also .txt, Sleepmeter FE .csv), imports, exports (txt, csv, rows, PDFs), Messages
+table_model.py         -   343 - Qt table model and delegates (date picker, multi-line notes) for the Sleep log tab
+save_load_tab.py       -   716 - Import / Export tab: Open/Save code (buttons on the Sleep log tab; .json default, also .txt, Sleepmeter FE .csv), imports, exports (txt, csv, rows, PDFs), Messages
 data_model.py          -   428 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
 sleepmeter_import.py   -   387 - Sleepmeter FE (Android) .csv import parser + export_sleepmeter writer, offers the file's time zone
 settings_tab.py        -  1604 - Settings tab: sections, blocks, live apply, Save / Load Settings / Reload Defaults

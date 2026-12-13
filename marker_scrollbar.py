@@ -2,7 +2,7 @@
 Themed scrollbars with selection markers, ported from rar0n/DirComp's
 custom_widgets.py (_ThemedScrollBar / _SelectionMarkerScrollBar and their
 helpers, kept as close to the original as possible so fixes can move both
-ways). Used for the chart's and the Sleep table's vertical scrollbars: a
+ways). Used for the chart's and the Sleep log's vertical scrollbars: a
 thin tick in the selection color at every selected row, and a handle
 "magnifier" (Settings -> GUI -> Scrollbars: handle style plain / fisheye /
 circle) that spreads the markers under an oversized handle.

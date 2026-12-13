@@ -477,7 +477,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # rows); main-sleep onsets (display time, sorted) for the shift.
         self.row_stats_mode = "off"
         self.main_onsets: list[datetime] = []
-        self.marks: dict[int, str] = {}  # pair index -> mark (Sleep table Mark column)
+        self.marks: dict[int, str] = {}  # pair index -> mark (Sleep log Mark column)
         # Paper (pdf_export) sets these: the gap between rows, a color for
         # Sunday row labels, row labels shrunk to fit the rows instead of
         # thinned, and a left margin (None = chart_margins_px's).

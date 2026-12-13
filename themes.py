@@ -268,9 +268,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Table (alternate rows)", None, "ui.alternate_base",
                  "Background of every other row in tables that alternate row colors."),
         ColorRow("Scrollbar", "ui.scrollbar_handle", "ui.scrollbar_groove",
-                 "The chart's and the Sleep table's scrollbars: handle (Fg) and track (Bg)."),
+                 "The chart's and the Sleep log's scrollbars: handle (Fg) and track (Bg)."),
         ColorRow("Scrollbar marker", "ui.scrollbar_marker", None,
-                 "The ticks in the chart's and the Sleep table's scrollbars that mark the "
+                 "The ticks in the chart's and the Sleep log's scrollbars that mark the "
                  "selected rows."),
         ColorRow("Highlight", "ui.highlighted_text", "ui.highlight",
                  "Selected text, selected table rows and checked radio buttons."),
@@ -317,7 +317,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "The back-test line: the projection as it stood before the back-tested "
                  "onsets (Chart tab side panel)."),
         ColorRow("Marked sleeps", "chart.marked", None,
-                 "Hatching over sleeps marked in the Sleep table: / Alarm, \\ Delayed, x both."),
+                 "Hatching over sleeps marked in the Sleep log: / Alarm, \\ Delayed, x both."),
         ColorRow("Statistics text", "chart.stats_text", None,
                  "Text in the Chart tab's Statistics panel."),
         ColorRow("Statistics totals", "chart.stats_total", None,

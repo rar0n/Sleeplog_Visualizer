@@ -158,7 +158,7 @@ class SleepLog:
     `sleep_quality` (0..10) and `dreams` (Sleepmeter FE's dreams field,
     "TYPE:MOOD[:THEME...]|...", see parse_dreams; the mood -5..+5 is the
     dream quality) map a pair index to the ratings from Sleepmeter FE (on
-    a record's first pair) or the Sleep table. JSON only.
+    a record's first pair) or the Sleep log. JSON only.
     """
 
     timestamps: list[datetime] = field(default_factory=list)

@@ -1,6 +1,6 @@
 """
 MainWindow: holds the app state (settings, time zones, the SleepLog) and the
-tabs: Chart | Plots | Sleep table | Save / Load | Settings. The apply_* methods
+tabs: Chart | Plots | Sleep log | Import / Export | Settings. The apply_* methods
 are what a settings change calls to take effect at once (see
 settings_tab.py). analysis() gives the cached analysis.LogAnalysis of the
 log; on_log_changed() (every edit, load or import) invalidates it.
@@ -79,8 +79,8 @@ class MainWindow(QMainWindow):
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
         tabs.addTab(self.analysis_tab, "Plots")
-        tabs.addTab(self.data_tab, "Sleep table")
-        tabs.addTab(self.save_load_tab, "Save / Load")
+        tabs.addTab(self.data_tab, "Sleep log")
+        tabs.addTab(self.save_load_tab, "Import / Export")
         tabs.addTab(self.settings_tab, "Settings")
         self.tabs = tabs
         self.setCentralWidget(tabs)
@@ -117,7 +117,7 @@ class MainWindow(QMainWindow):
             self.settings_tab.apply_button_colors()
 
     def apply_scrollbars(self):
-        """The chart's and Sleep table's marker scrollbars: theme colors,
+        """The chart's and Sleep log's marker scrollbars: theme colors,
         look (handle style, opacities, luminance threshold) and markers."""
         s = self.settings
         apply_scrollbar_theme(
@@ -280,7 +280,7 @@ class MainWindow(QMainWindow):
         st._changed()
 
     def show_selection_in(self, selection, where: str, go: bool = False):
-        """Right-click menus: mark `selection` in the chart or the Sleep table
+        """Right-click menus: mark `selection` in the chart or the Sleep log
         ("chart" / "table") and scroll it into view; it becomes the current
         selection. `go` also switches to that tab."""
         selection = self._valid_selection(selection)

@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.25 Tabs renamed: Sleep table -> Sleep log, Save / Load -> Import / Export; Open / Save /
+  Save as + file name moved to the Sleep log tab (top row, right); Import: Sleepmeter FE first,
+  then Sleeplog (.txt) in its own sub-group
 - 2026.12.13.24 Moon phase histogram legend: bottom left or right, whichever side has taller bars
 - 2026.12.13.23 Moon phase histogram: legend at the bottom right (on the bars); its phase names at
   the Axis label font size (no longer a size smaller with all eight); moon rose legend at the

@@ -1,8 +1,6 @@
 """
-SaveLoadTab, in four groups: Sleep log file (Open / Save / Save as, for
-Sleeplog files: .json with notes, marks and ratings, or the original plain-text
-Sleeplog format, .txt), Import into the current log (Sleeplog file,
-Sleepmeter FE .csv), Export (selected Sleep table rows, Chart / Plots as
+SaveLoadTab (the "Import / Export" tab), in groups: Import into the
+current log (Sleepmeter FE .csv, Sleeplog .txt), Export (selected Sleep log rows, Chart / Plots as
 PDF, pdf_export.py), and a Messages box logging what each action did. The
 blocks sit side by side when there is room (settings_page.flow).
 
@@ -16,7 +14,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QFileDialog, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
     QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QVBoxLayout, QWidget,
@@ -73,37 +70,15 @@ class SaveLoadTab(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 8, 12, 12)
 
-        # --- Sleep log file ---
-        file_group = QGroupBox("")
-        fg = QVBoxLayout(file_group)
-        self.current_file_label = QLabel()
-        self.current_file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        self.current_file_label.setWordWrap(True)
-        fg.addWidget(self.current_file_label)
-        btn_row = QHBoxLayout()
-        load_btn = QPushButton("Open...")
-        save_btn = QPushButton("Save")
-        save_as_btn = QPushButton("Save as...")
-        load_btn.setToolTip("Open a log (.json or .txt). If data is already loaded, you can replace it "
-                            "or merge into it.")
-        save_btn.setToolTip("Save the log to its current file (asks for a name when it has none).")
-        save_as_btn.setToolTip("Save the log to a new file. JSON keeps notes, marks and ratings; .txt is the "
-                               "plain Sleeplog format, without them. The extension is added if you "
-                               "leave it out.")
-        load_btn.clicked.connect(self.on_load)
-        save_btn.clicked.connect(self.on_save_current)
-        save_as_btn.clicked.connect(self.on_save)
-        for b in (load_btn, save_btn, save_as_btn):
-            btn_row.addWidget(b)
-        btn_row.addStretch()
-        fg.addLayout(btn_row)
-        fg.addWidget(italic_note(
-            "Saves as Sleeplog Visualizer .json (keeps notes, marks and ratings). Open and Save as also "
-            "take Sleeplog .txt and Sleepmeter FE .csv."))
+        # (Open / Save / Save as and the current file's name are on the
+        # Sleep log tab, data_tab.py; they call on_load / on_save_current /
+        # on_save here.)
 
-        # --- Import (merge into the current log) ---
+        # --- Import (merge into the current log): Sleepmeter FE first ---
         import_group = QGroupBox("")
         ig = QVBoxLayout(import_group)
+        txt_group = QGroupBox("")
+        tg = QVBoxLayout(txt_group)
         import_row = QHBoxLayout()
         import_btn = QPushButton("Import Sleeplog (.txt)...")
         import_btn.setToolTip("Merge a Sleeplog plain-text file (or another .json log) into the "
@@ -111,7 +86,7 @@ class SaveLoadTab(QWidget):
         import_btn.clicked.connect(self.on_import)
         import_row.addWidget(import_btn)
         import_row.addStretch()
-        ig.addLayout(import_row)
+        tg.addLayout(import_row)
 
         sm_group = QGroupBox("")
         sg = QVBoxLayout(sm_group)
@@ -171,7 +146,8 @@ class SaveLoadTab(QWidget):
         self.sm_ratings_check.toggled.connect(self._remember_sm_options)
         self.sm_skip5_check.toggled.connect(self._remember_sm_options)
 
-        ig.addWidget(subgroup_block("Sleepmeter FE (Android)", sm_group, space_above=True))
+        ig.addWidget(subgroup_block("Sleepmeter FE (Android)", sm_group, space_above=False))
+        ig.addWidget(subgroup_block("Sleeplog (.txt)", txt_group))
 
         # --- Export ---
         export_group = QGroupBox("")
@@ -181,8 +157,8 @@ class SaveLoadTab(QWidget):
         txt_btn.setToolTip("Write the whole log as a Sleeplog plain-text file (no notes, "
                            "marks or ratings). The open log keeps its own file.")
         txt_btn.clicked.connect(lambda: self.export_copy(".txt"))
-        rows_btn = QPushButton("Selected Sleep table rows...")
-        rows_btn.setToolTip("Save the rows selected in the Sleep table as a new .json or .txt "
+        rows_btn = QPushButton("Selected Sleep log rows...")
+        rows_btn.setToolTip("Save the rows selected in the Sleep log as a new .json or .txt "
                             "file (also on the table's right-click menu).")
         rows_btn.clicked.connect(self.on_export_rows)
         chart_btn = QPushButton("Chart as PDF...")
@@ -213,7 +189,6 @@ class SaveLoadTab(QWidget):
                                  "progress shows at the bottom of this page."))
 
         blocks = flow(
-            group_block("Sleep log file", file_group, space_above=False),
             group_block("Import into the current log", import_group, space_above=False),
             group_block("Export", export_group, space_above=False),
             group_block("PDF export", pdf_group, space_above=False),
@@ -261,7 +236,7 @@ class SaveLoadTab(QWidget):
     def show_progress(self, text: str, done: int, total: int):
         """The bar at the bottom of this page (open, save, import, export,
         PDF), and the status bar, for work started from another tab (the
-        chart's menu, the Sleep table's). The work runs on this thread, so
+        chart's menu, the Sleep log's). The work runs on this thread, so
         both are repainted at once rather than through the event loop."""
         self.progress_label.setText(text)
         self.progress_bar.setRange(0, max(total, 1))
@@ -301,7 +276,9 @@ class SaveLoadTab(QWidget):
     def update_current_file(self):
         log = self.window.log
         src = str(log.source_path) if log.source_path else "(none)"
-        self.current_file_label.setText(f"Current file: {src}  \u2014  {log.entry_count} entries")
+        label = getattr(self.window, "data_tab", None)
+        if label is not None:
+            label.file_label.setText(f"{src}  \u2014  {log.entry_count} entries")
 
     def _start_dir(self) -> str:
         p = self.window.log.source_path or self.window.settings.last_log_path
@@ -359,7 +336,7 @@ class SaveLoadTab(QWidget):
         self._after_change()
 
     def _after_change(self):
-        self.show_progress("Updating the Sleep table", 0, 2)
+        self.show_progress("Updating the Sleep log", 0, 2)
         self.window.data_tab.reload()
         self.show_progress("Updating the chart and plots", 1, 2)
         self.window.on_log_changed()
@@ -576,8 +553,8 @@ class SaveLoadTab(QWidget):
         if not rows:
             QMessageBox.information(
                 self, "Export selected rows",
-                "Select rows in the Sleep table first (or a range in the chart, then its "
-                "right-click menu: Show selection in Sleep table).")
+                "Select rows in the Sleep log first (or a range in the chart, then its "
+                "right-click menu: Show selection in Sleep log).")
             return
         self.export_rows(rows)
 
@@ -716,7 +693,7 @@ class SaveLoadTab(QWidget):
         self.window.statusBar().showMessage(text, 10000)
 
     def export_rows(self, rows: list[int]):
-        """Save the Sleep table rows `rows` (pairs) as a new file; the
+        """Save the Sleep log rows `rows` (pairs) as a new file; the
         current log and its file stay as they are."""
         log = self.window.log.subset(rows)
         if not log.timestamps:

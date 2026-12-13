@@ -1,10 +1,10 @@
 """
-Verify log (Sleep table -> Verify log...): a check of the sleep log for
+Verify log (Sleep log -> Verify log...): a check of the sleep log for
 entries that are probably mistakes, after SuperMemo's SleepChart.
 
 verify_log() returns Issue items (table row, kind, text); VerifyDialog
 lists them, and a double-click (or Go to row) selects that row in the
-Sleep table. Checks, DST-aware through the Records (recording) zone:
+Sleep log. Checks, DST-aware through the Records (recording) zone:
   - order: an entry not after the one before it (sleeps overlap, or a
     wake-up before its own sleep)
   - long sleep: a sleep longer than the limit (default 22 h)
@@ -45,7 +45,7 @@ KIND_LABELS = {
 
 @dataclass(frozen=True)
 class Issue:
-    row: int    # Sleep table row (pair index)
+    row: int    # Sleep log row (pair index)
     kind: str   # KIND_LABELS key
     text: str
 
@@ -152,7 +152,7 @@ class VerifyDialog(QDialog):
         self.tree.itemDoubleClicked.connect(lambda item, _col: self._go(item))
         layout.addWidget(self.tree, 1)
         layout.addWidget(italic_note(
-            "Double-click a line (or Go to row) to select its row in the Sleep table. Fix it "
+            "Double-click a line (or Go to row) to select its row in the Sleep log. Fix it "
             "there, then Check again."))
         buttons = QDialogButtonBox()
         self.go_btn = buttons.addButton("Go to row", QDialogButtonBox.ActionRole)

@@ -17,7 +17,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QEvent, QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtGui import QAction, QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView, QHBoxLayout, QHeaderView, QMenu, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QMenu, QMessageBox, QPushButton, QTableView,
+    QVBoxLayout, QWidget,
 )
 
 from analysis import normalize_selection
@@ -64,6 +65,28 @@ class DataTab(QWidget):
         btn_row.addSpacing(24)  # apart from the everyday buttons
         btn_row.addWidget(clear_btn)
         btn_row.addStretch()
+        # The log file, right-aligned: its name (and entry count), then Open /
+        # Save / Save as (save_load_tab.SaveLoadTab does the work).
+        self.file_label = QLabel()
+        self.file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.file_label.setToolTip("The open sleep log file and its number of entries.")
+        btn_row.addWidget(self.file_label)
+        btn_row.addSpacing(8)
+        open_btn = QPushButton("Open...")
+        save_btn = QPushButton("Save")
+        save_as_btn = QPushButton("Save as...")
+        open_btn.setToolTip("Open a log (.json, .txt or Sleepmeter FE .csv). If data is already "
+                            "loaded, you can replace it or merge into it.")
+        save_btn.setToolTip("Save the log to its current file (asks for a name when it has none). "
+                            "Sleeplog Visualizer .json keeps notes, marks and ratings.")
+        save_as_btn.setToolTip("Save the log to a new file. JSON keeps notes, marks and ratings; "
+                               ".txt is the plain Sleeplog format, without them; .csv is Sleepmeter "
+                               "FE. The extension is added if you leave it out.")
+        open_btn.clicked.connect(lambda: self.window.save_load_tab.on_load())
+        save_btn.clicked.connect(lambda: self.window.save_load_tab.on_save_current())
+        save_as_btn.clicked.connect(lambda: self.window.save_load_tab.on_save())
+        for b in (open_btn, save_btn, save_as_btn):
+            btn_row.addWidget(b)
         layout.addLayout(btn_row)
 
         self.table = QTableView()

@@ -56,7 +56,7 @@ Mouse, in a plot:
     turns Y axis auto range off).
   - Right-drag pans (x, and y when Auto range is off). A right-click that
     moves no more than the Right-drag tolerance opens the menu on release:
-    Select in chart / Select in Sleep table (every sleep, wake or Non-24
+    Select in chart / Select in Sleep log (every sleep, wake or Non-24
     day behind the selected bars or points, as one or more block ranges;
     replaces the selection there and scrolls to the first; stays on this
     tab); Zoom to selection; Reset view; Clear plot selection.
@@ -144,7 +144,7 @@ PERIODOGRAM = "Periodogram"
 CIRCADIAN = "Circadian (hours since waking)"
 TWO_PROCESS = "Two-process model"
 NAP_COMP = "Nap compensation"
-# Ratings (Sleep table Sleep quality / Dream quality, from Sleepmeter FE):
+# Ratings (Sleep log Sleep quality / Dream quality, from Sleepmeter FE):
 # each rated sleep's rating (y) against something about that sleep (x).
 QUAL_LENGTH = "Quality vs. sleep length"
 QUAL_BRIEF = "Quality vs. short wakes"
@@ -1313,7 +1313,7 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
         empty = "No data in this range."
         if plot in QUALITY_PLOTS:
             empty = ("No " + " or ".join(KIND_NAMES[layer.kind].lower() for layer in layers)
-                     + " ratings in this range (Sleep table, or Sleepmeter FE import with "
+                     + " ratings in this range (Sleep log, or Sleepmeter FE import with "
                      "Ratings).")
         ax.text(0.5, 0.5, "\n".join(textwrap.wrap(empty, 48)), ha="center", va="center",
                 color=c["text"], transform=ax.transAxes, fontsize=label_pt)
@@ -2378,7 +2378,7 @@ class PlotCell(QWidget):
             "strongly the log repeats with each period (Settings -> Plots -> Periodogram); "
             "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
             "wakes cuts the ignored short wakes out as wake. The Quality plots put each rated "
-            "sleep's Sleep quality or Dream quality (Sleep table) against its length, short "
+            "sleep's Sleep quality or Dream quality (Sleep log) against its length, short "
             "wakes, time falling asleep, hours awake before, or the date. Time of day rose / "
             "circle: the Time of day histogram on a 24 h clock face (00:00 at the top, "
             "clockwise); the wheel raises the inner radius so small differences show (Ctrl: "
@@ -2407,9 +2407,9 @@ class PlotCell(QWidget):
                       "(sleeps and naps; ignored short wakes count as awake). Only on the "
                       "Time of day rose / circle; on the Moon phase rose / circle: hours "
                       "asleep per day at each moon phase.",
-            "sq": "Sleep quality ratings (0-10, Sleep table / Sleepmeter FE). Only the rated "
+            "sq": "Sleep quality ratings (0-10, Sleep log / Sleepmeter FE). Only the rated "
                   "sleeps are shown.",
-            "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep table / Sleepmeter "
+            "dq": "Dream quality ratings (the dreams' mood, -5 to +5, Sleep log / Sleepmeter "
                   "FE). Only sleeps with dreams are shown.",
         }
         if choice and choice[0] in PLOTS:
@@ -3532,7 +3532,7 @@ class PlotCell(QWidget):
         window = self.tab.window
         n = len(blocks) if blocks else 0
         for text, where in ((f"Select in chart ({n} range{'s' if n != 1 else ''})", "chart"),
-                            ("Select in Sleep table", "table")):
+                            ("Select in Sleep log", "table")):
             # Replaces the selection there and scrolls to its first range;
             # stays on this tab.
             act = QAction(text, menu)

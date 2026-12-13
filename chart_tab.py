@@ -621,7 +621,7 @@ class ChartTab(QWidget):
         menu = QMenu(self)
         menu.setToolTipsVisible(True)
         items = [
-            ("Show selection in Sleep table",
+            ("Show selection in Sleep log",
              lambda: w.show_selection_in(sel, "table", go=True)),
             ("Show selection in Plots", self._to_analysis),
         ]
@@ -636,7 +636,7 @@ class ChartTab(QWidget):
         menu.addSeparator()
         export = QAction("Export chart as PDF..." if sel is None
                          else "Export chart as PDF (selection)...", menu)
-        export.setToolTip("The Chart as PDF dialog (also on Save / Load), set to the selection "
+        export.setToolTip("The Chart as PDF dialog (also on Import / Export), set to the selection "
                           "when there is one.")
         export.setEnabled(bool(w.log.timestamps))
         export.triggered.connect(lambda: w.save_load_tab.on_export_pdf(

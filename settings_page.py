@@ -1,5 +1,5 @@
 """
-Building blocks for "page" layouts (the Settings tab, and the Save / Load
+Building blocks for "page" layouts (the Settings tab, and the Import / Export
 tab): titled blocks at three levels, FlowLayouts that put blocks side by
 side when there is room, the Level 2 width grid, and italic notes.
 Follows DirComp's Settings tab (docs/New-project-GUI-conventions.md, s. 3).
