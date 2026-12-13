@@ -568,9 +568,9 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     edge, a column = one 24 h day, a sleep at its clock time in its column
     and running on into the next one when it crosses midnight. Ragnar's
     rule: the next row starts in the column the sleep before was mostly in
-    (a sleep within its date: its own column), or the one before that if
-    this puts it nearer to where that sleep ended (an evening start). So
-    sleeps that stay within their date stack up in one column,
+    (a sleep within its date: its own column), or, after a sleep that
+    crossed midnight, the column that sleep started in if this puts it
+    nearer to where that sleep ended (an evening start). So sleeps that stay within their date stack up in one column,
     drifting right as they get later, and the staircase steps over as they
     move past midnight.
     Naps go on the first row whose dates (its sleep's start to end date)
@@ -591,15 +591,17 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
             col = 0
         else:
             # Ragnar's rule: this sleep starts in the column the sleep before
-            # was mostly in (the earlier one on a tie), whatever its date;
-            # or in the column before that when this puts its start nearer
-            # to where that sleep ended (an evening start after a sleep
-            # mostly past midnight; else each evening start would jump a
-            # whole day to the right).
+            # was mostly in (the earlier one on a tie), whatever its date. A
+            # sleep before that crossed midnight also offers the column it
+            # started in, taken when this start is nearer there to where
+            # that sleep ended (an evening start; else each evening start
+            # would jump a whole day to the right). Never left of where the
+            # sleep before started: a sleep within its date keeps its column.
             x0, x1 = prev
-            mostly = max(range(int(x0 // 24.0), int(x1 // 24.0) + 1),
+            first = int(x0 // 24.0)
+            mostly = max(range(first, int(x1 // 24.0) + 1),
                          key=lambda c: (min(x1, (c + 1) * 24.0) - max(x0, c * 24.0), -c))
-            col = min((c for c in (mostly, mostly - 1) if c >= 0),
+            col = min({mostly, first},
                       key=lambda c: (abs(c * 24.0 + clock - x1), -c))
         rows.append((col, p.start.date(), p.end.date()))
         prev = (col * 24.0 + clock, (col + days) * 24.0 + A.clock_hours(p.end))
@@ -1340,19 +1342,25 @@ def stair_color(o: "PlotOptions", hours: float, limits: tuple[float, float]) -> 
 
 
 class MidnightLines(LineCollection):
-    """The Date-crossing chart's midnight lines, left out at draw time while
-    they would stand closer than `min_px` (screen pixels, PDF points): at
-    that density they hide the sleeps (a grey area)."""
+    """The Date-crossing chart's midnight lines, thinned at draw time so
+    they stand at least `min_px` apart (screen pixels, PDF points): every
+    2nd line, then every 4th, 8th... (at full density they hide the sleeps
+    as a grey area). min_px 0 = every line."""
 
-    def __init__(self, *args, min_px: float = 6.0, **kwargs):
-        super().__init__(*args, **kwargs)
+    def __init__(self, cols: int, y0: float, y1: float, min_px: float = 6.0, **kwargs):
+        self.cols, self.y0, self.y1 = cols, y0, y1
+        super().__init__([], **kwargs)
         self.min_px = min_px
 
     def draw(self, renderer):
         ax = self.axes
         x0, x1 = ax.get_xlim()
-        if x1 != x0 and ax.bbox.width * 24.0 / abs(x1 - x0) < self.min_px:
-            return
+        per_day = ax.bbox.width * 24.0 / max(abs(x1 - x0), 1e-9)
+        step = 1
+        while step * per_day < self.min_px and step < self.cols:
+            step *= 2
+        self.set_segments([((c * 24.0, self.y0), (c * 24.0, self.y1))
+                           for c in range(0, self.cols + 1, step)])
         super().draw(renderer)
 
 
@@ -1389,8 +1397,7 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
         xmax = max([xmax] + [x + w for x, w in zip(layer.xs, layer.widths)])
     cols = max(int(meta["cols"]), math.ceil(xmax / 24.0 - 1e-9))
     ax.add_collection(MidnightLines(
-        [((x, -0.5), (x, n - 0.5)) for x in np.arange(cols + 1) * 24.0],
-        colors=c["stair_midnight"], linewidths=0.7, zorder=1,
+        cols, -0.5, n - 0.5, colors=c["stair_midnight"], linewidths=0.7, zorder=1,
         min_px=o.stair_line_min_px), autolim=False)
     ax.set_xlim(0.0, cols * 24.0)
     ax.set_ylim(-0.6, n - 0.4)

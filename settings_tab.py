@@ -1221,15 +1221,16 @@ class SettingsTab(QWidget):
             stair_layout.addLayout(line)
             spin.valueChanged.connect(self._on_clockface_stair)
             self.stair_spins[key] = spin
-        lines_tip = ("The midnight lines are left out while they would stand closer together "
-                     "than this (zoomed far out, or a long log in a PDF), so they don't cover "
-                     "the sleeps. Shared by all themes.")
+        lines_tip = ("The midnight lines are thinned (every 2nd, then every 4th, 8th...) "
+                     "while they would stand closer together than this (zoomed far out, or a "
+                     "long log in a PDF), so they don't cover the sleeps. 0 = every line. "
+                     "Shared by all themes.")
         self.stair_line_spin = SliderSpinBox()
         self.stair_line_spin.setRange(0, 50)
         self.stair_line_spin.setSuffix(" px")
         self.stair_line_spin.setValue(int(s.stair_line_min_px))
         self.stair_line_spin.setToolTip(lines_tip)
-        lines_label = QLabel("Hide lines closer than")
+        lines_label = QLabel("Lines at least")
         lines_label.setToolTip(lines_tip)
         line = QHBoxLayout()
         line.addWidget(spin_slider_inline(lines_label, self.stair_line_spin,
@@ -1246,9 +1247,9 @@ class SettingsTab(QWidget):
         self._sync_stair_enabled()
         stair_layout.addWidget(italic_note(
             "One row per main sleep, one column per 24 h day. Each sleep starts in the "
-            "column the sleep before was mostly in (an evening start: in the column before, "
-            "if that is nearer), so the chart steps right once sleeps are mostly past "
-            "midnight. Naps go on the first row whose "
+            "column the sleep before was mostly in (after a sleep that crossed midnight, an "
+            "evening start: in the column that sleep started in, if nearer), so the chart "
+            "steps right once sleeps are mostly past midnight. Naps go on the first row whose "
             "dates include them. Wheel zooms both ways, drag selects a rectangle."))
 
         pg_group = QGroupBox("")

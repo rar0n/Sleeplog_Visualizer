@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.4  Date-crossing chart: never back left of the previous sleep's start column (the
+                column-before option only after a sleep that crossed midnight); midnight lines
+                thinned to every 2nd/4th/8th... instead of hidden
 - 2026.12.13.3  Date-crossing chart: next row starts in the column the sleep before was mostly in
                 (or the one before, for an evening start nearer to that sleep's end)
 - 2026.12.13.2  Date-crossing chart: Ragnar's column rule (no new column after a sleep within its
