@@ -37,7 +37,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from PySide6.QtGui import QColor, QPalette
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QToolTip
 
 from constants import NOTE_OBJECT_NAME
 
@@ -273,6 +273,16 @@ OWN_BUTTONS: dict[str, tuple[str, str]] = {
     "set_range": ("Set range", "Plots tab: each plot's Set range."),
 }
 
+# Colors that follow another until set (not in BUILTIN_THEMES): ui key ->
+# the ui key it follows. The own button colors, and the drop-down lists'.
+FOLLOWS: dict[str, str] = {
+    **{f"{name}_button": "button" for name in OWN_BUTTONS},
+    **{f"{name}_button_text": "button_text" for name in OWN_BUTTONS},
+    "combo": "button", "combo_text": "button_text",            # the closed box
+    "combo_list": "base", "combo_list_text": "text",           # the open list
+    "combo_selected": "highlight", "combo_selected_text": "highlighted_text",
+}
+
 
 # Settings color tables: {table title: rows}. Each table is one block in
 # the Settings tab (see settings_tab.ColorTable).
@@ -290,6 +300,17 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         *[ColorRow(label, f"ui.{name}_button_text", f"ui.{name}_button",
                    f"Text and face of the {tip} Follows Buttons (general) until set.")
           for name, (label, tip) in OWN_BUTTONS.items()],
+    ],
+    "Drop-down lists": [
+        ColorRow("Box", "ui.combo_text", "ui.combo",
+                 "Text and face of the closed drop-down lists. Follows Buttons (general) until "
+                 "set."),
+        ColorRow("List", "ui.combo_list_text", "ui.combo_list",
+                 "Text and background of an open drop-down list. Follows Fields / tables until "
+                 "set."),
+        ColorRow("Item under the pointer", "ui.combo_selected_text", "ui.combo_selected",
+                 "The item under the pointer (or the current one) in an open drop-down list. "
+                 "Follows Highlight until set."),
     ],
     "GUI": [
         ColorRow("Window", "ui.window_text", "ui.window",
@@ -454,10 +475,8 @@ def theme_names() -> list[str]:
 def builtin_color(name: str, dotted: str) -> str | None:
     group, _, key = dotted.partition(".")
     theme = BUILTIN_THEMES.get(name) or BUILTIN_THEMES[DEFAULT_THEME]
-    own = key.removesuffix("_button_text") if key.endswith("_button_text") else (
-        key.removesuffix("_button"))
-    if group == "ui" and own != key and own in OWN_BUTTONS:
-        key = "button_text" if key.endswith("_text") else "button"
+    if group == "ui" and key in FOLLOWS:
+        key = FOLLOWS[key]
     return theme.get(group, {}).get(key)
 
 
@@ -472,11 +491,9 @@ def resolve_theme(name: str, overrides: dict[str, dict[str, str]] | None = None)
         if group in theme and key in theme[group] and QColor(value).isValid():
             theme[group][key] = value
     ui = theme["ui"]
-    for button in OWN_BUTTONS:  # set, or as Buttons (general) (after its override)
-        for key, general in ((f"{button}_button", "button"),
-                             (f"{button}_button_text", "button_text")):
-            value = mine.get(f"ui.{key}")
-            ui[key] = value if value and QColor(value).isValid() else ui[general]
+    for key, general in FOLLOWS.items():  # set, or as the one it follows (overridden)
+        value = mine.get(f"ui.{key}")
+        ui[key] = value if value and QColor(value).isValid() else ui[general]
     return theme
 
 
@@ -545,6 +562,22 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
     for role in _DISABLED_FADED:
         pal.setColor(QPalette.Disabled, role, fade(pal.color(QPalette.Active, role), window, _disabled_fade))
     app.setPalette(pal)
+    QToolTip.setPalette(pal)
+    # Drop-down lists: their own palette (box = Button roles, open list =
+    # Base / Text, item under the pointer = Highlight).
+    combo = QPalette(pal)
+    for role, key in ((QPalette.Button, "combo"), (QPalette.ButtonText, "combo_text"),
+                      (QPalette.Base, "combo_list"), (QPalette.Text, "combo_list_text"),
+                      (QPalette.Window, "combo_list"), (QPalette.WindowText, "combo_list_text"),
+                      (QPalette.Highlight, "combo_selected"),
+                      (QPalette.HighlightedText, "combo_selected_text")):
+        color = QColor(ui[key])
+        combo.setColor(QPalette.Active, role, color)
+        combo.setColor(QPalette.Inactive, role, color)
+        combo.setColor(QPalette.Disabled, role, fade(color, window, _disabled_fade))
+    app.setPalette(combo, "QComboBox")
+    app.setPalette(combo, "QComboBoxPrivateContainer")
+    app.setPalette(combo, "QComboBoxListView")
     # Group frames and italic notes (settings_page.italic_note sets the
     # object name). In the app stylesheet, so a theme change restyles
     # every one at once.
@@ -553,6 +586,16 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
         f"margin-top: 0px; padding-top: 2px; }}\n"
         f"QLabel#{NOTE_OBJECT_NAME} {{ color: {ui['note_text']}; font-style: italic; }}\n"
         f"QLabel#{NOTE_OBJECT_NAME}:disabled {{ color: {fade(ui['note_text'], window, _disabled_fade).name()}; }}\n"
+        # Every tooltip in the tooltip colors, also over widgets with a
+        # palette of their own (buttons, plots).
+        f"QToolTip {{ color: {ui['tooltip_text']}; background-color: {ui['tooltip_base']}; "
+        f"border: 1px solid {ui['group_border']}; }}\n"
+        # The open drop-down lists (the palette alone doesn't reach Fusion's
+        # popup items).
+        f"QComboBox QAbstractItemView {{ color: {ui['combo_list_text']}; "
+        f"background-color: {ui['combo_list']}; "
+        f"selection-color: {ui['combo_selected_text']}; "
+        f"selection-background-color: {ui['combo_selected']}; }}\n"
     )
 
 

@@ -370,6 +370,7 @@ class SettingsTab(QWidget):
         gui_frame, _ = frame_with_flow(
             grid.block("Colors", self._color_block("GUI"), "half"),
             grid.block("Button colors", self._color_block("Buttons"), "half"),
+            grid.block("Drop-down list colors", self._color_block("Drop-down lists"), "half"),
             grid.block("Disabled controls", disabled_group, "half"),
             grid.block("Scrollbars", sb_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
@@ -1423,7 +1424,7 @@ class SettingsTab(QWidget):
 
         # ---- further color tables, once in use ----
         for title, rows in COLOR_TABLES.items():
-            if title in ("Chart", "GUI", "Buttons", "Plots") or not any(r.in_use for r in rows):
+            if title in ("Chart", "GUI", "Buttons", "Drop-down lists", "Plots") or not any(r.in_use for r in rows):
                 continue
             frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
             layout.addWidget(section(title, frame))

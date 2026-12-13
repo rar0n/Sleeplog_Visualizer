@@ -147,15 +147,11 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime"
 
 
 def _general_button(dotted: str) -> str | None:
-    """"ui.button" / "ui.button_text" for an own button color (themes.
-    OWN_BUTTONS), which follows it until set; else None."""
-    from themes import OWN_BUTTONS
+    """The color an unset following color follows (themes.FOLLOWS: own
+    button colors, drop-down lists), as "ui.key"; else None."""
+    from themes import FOLLOWS
     group, _, key = dotted.partition(".")
-    text = key.endswith("_button_text")
-    name = key.removesuffix("_button_text") if text else key.removesuffix("_button")
-    if group != "ui" or name == key or name not in OWN_BUTTONS:
-        return None
-    return "ui.button_text" if text else "ui.button"
+    return f"ui.{FOLLOWS[key]}" if group == "ui" and key in FOLLOWS else None
 
 
 def _read_json(path: Path) -> dict | None:
