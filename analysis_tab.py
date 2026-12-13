@@ -562,9 +562,43 @@ def _asleep_layer(result: A.LogAnalysis, start, end) -> Layer:
     return Layer("asleep", [], [float(v) for v in per_minute], sleeps, model=days)
 
 
+# Date-crossing chart: where each sleep's middle goes (settings.stair_track).
+STAIR_TRACKS = {"actual": "Each sleep's own day", "mean": "Running mean",
+                "median": "Running median", "periodogram": "Periodogram peak"}
+
+
+def _smoothed_anchors(mains: list[A.Period], anchors: list[float], day_no: list[int],
+                      track: str, days: int, pg: tuple | None) -> list[float]:
+    """Each sleep's middle (x, hours) moved by whole days to lie nearest a
+    smoothed track through the actual ones (`anchors`, by day number):
+    their running mean or median over `days` days around it, or for the
+    Periodogram peak a line drifting by (peak - 24 h) per day, put through
+    the running median of the anchors less that drift (the peak of the
+    sleeps shown, from Settings -> Plots -> Periodogram; actual places
+    without one)."""
+    a = np.asarray(anchors, dtype=float)
+    d = np.asarray(day_no, dtype=float)
+    half = max(int(days), 1) / 2.0
+    slope = 0.0
+    if track == "periodogram":
+        peak = A.periodogram_peak(mains, pg) if pg is not None else None
+        if peak is None:
+            return anchors
+        slope = peak[0] - 24.0
+    resid = a - slope * d
+    out = []
+    for i in range(len(a)):
+        sel = np.abs(d - d[i]) <= half
+        level = np.mean(resid[sel]) if track == "mean" else np.median(resid[sel])
+        target = level + slope * d[i]
+        out.append(float(a[i] + 24.0 * round((target - a[i]) / 24.0)))
+    return out
+
+
 def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
                      oldest_top: bool = True,
-                     limits: tuple[float, float] = (12.0, 72.0)) -> list[Layer]:
+                     limits: tuple[float, float] = (12.0, 72.0), track: str = "actual",
+                     track_days: int = 7, pg: tuple | None = None) -> list[Layer]:
     """Date-crossing chart: one row per main sleep. x = hours from the left
     edge, a column = one 24 h day, a sleep drawn from its start to its end
     at its clock times, running on into the next column past midnight.
@@ -576,7 +610,10 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     Non-24 day limits). So the rows drift by (day length - 24 h) per day:
     a day over 24 h drifts right and steps one column right past
     midnight, under 24 h drifts left and steps left, and 24 h stays in its
-    column (or pair of columns). Columns are renumbered so the
+    column (or pair of columns). `track` other than "actual" (STAIR_TRACKS)
+    places each sleep instead at its clock time moved by whole days to lie
+    nearest a smoothed track (see _smoothed_anchors), so its own position
+    shows as a wiggle around the trend. Columns are renumbered so the
     leftmost is the first.
     Naps go on the first row whose dates (its sleep's start to end date)
     include the nap's date, at that date's column; short wakes on the row
@@ -592,7 +629,7 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
     # day it is one day however long, a split night stays in its day, and a
     # longer span is a gap of that many typical (median) days.
     day_no = [k for k, _h, _day in A.day_starts(mains, limits)]
-    x_starts = []
+    x_starts, anchors = [], []
     anchor = prev_mid = None
     for i, p in enumerate(mains):
         mid = p.start + (p.end - p.start) / 2
@@ -604,7 +641,12 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
             elapsed = (mid - prev_mid).total_seconds() / 3600.0
             anchor += elapsed - 24.0 * (day_no[i] - day_no[i - 1])
         prev_mid = mid
-        x_starts.append(anchor - (mid - p.start).total_seconds() / 3600.0)
+        anchors.append(anchor)
+    if track != "actual" and len(anchors) > 1:
+        anchors = _smoothed_anchors(mains, anchors, day_no, track, track_days, pg)
+    for p, a in zip(mains, anchors):
+        mid = p.start + (p.end - p.start) / 2
+        x_starts.append(a - (mid - p.start).total_seconds() / 3600.0)
     shift = 24.0 * math.floor(min(x_starts) / 24.0) if x_starts else 0.0
     rows = []  # (column, start date, end date) per sleep
     crossed = last_col = 0
@@ -704,7 +746,9 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
         if options is None:
             return staircase_layers(kinds, result, start, end, True, n24_limits)
         return staircase_layers(kinds, result, start, end, options.stair_oldest_top,
-                                options.n24_limits)
+                                options.n24_limits, options.stair_track,
+                                options.stair_track_days,
+                                (options.pg_method, *options.pg_range, options.n24_limits[1]))
     layers = []
     for kind in kinds:
         sleep = kind == "sleep"
@@ -827,6 +871,8 @@ class PlotOptions:
     stair_middle_mode: str = "fixed"                # STAIR_MIDDLE_MODES
     stair_middle_margin_hours: float = 1.0
     stair_line_min_px: int = 6                      # midnight lines thinned when closer
+    stair_track: str = "actual"                     # Date-crossing: STAIR_TRACKS
+    stair_track_days: int = 7
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -3382,7 +3428,9 @@ class AnalysisTab(QWidget):
             stair_long_hours=float(s.stair_long_hours),
             stair_middle_mode=str(s.stair_middle_mode),
             stair_middle_margin_hours=float(s.stair_middle_margin_hours),
-            stair_line_min_px=int(s.stair_line_min_px))
+            stair_line_min_px=int(s.stair_line_min_px),
+            stair_track=str(s.stair_track),
+            stair_track_days=int(s.stair_track_days))
 
     def _draw(self):
         w = self.window

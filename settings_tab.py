@@ -43,7 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from analysis import PERIODOGRAM_METHODS, PROJECTION_METHODS
-from analysis_tab import STAIR_MIDDLE_MODES
+from analysis_tab import STAIR_MIDDLE_MODES, STAIR_TRACKS
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
@@ -1167,6 +1167,37 @@ class SettingsTab(QWidget):
             "Chart tab. Off: the first sleep is at the bottom. Shared by all themes.")
         self.stair_top_check.toggled.connect(self._on_clockface_stair)
         stair_layout.addWidget(self.stair_top_check)
+        track_tip = ("Where each sleep goes. Each sleep's own day: its middle moves on from "
+                     "the one before by its real day length - 24 h. Running mean / median: "
+                     "the same, then each sleep is moved by whole days to lie nearest the "
+                     "running mean / median of those positions over Days, so a stray sleep "
+                     "wraps back next to the trend. Periodogram peak: nearest a line drifting "
+                     "by (peak - 24 h) per day (the peak of the sleeps shown, Settings -> "
+                     "Periodogram). Shared by all themes.")
+        self.stair_track_combo = QComboBox()
+        for value, label in STAIR_TRACKS.items():
+            self.stair_track_combo.addItem(label, value)
+        self.stair_track_combo.setCurrentIndex(
+            max(self.stair_track_combo.findData(s.stair_track), 0))
+        self.stair_track_combo.setToolTip(track_tip)
+        self.stair_track_combo.currentIndexChanged.connect(self._on_clockface_stair)
+        self._titled_line(stair_layout, "Track", track_tip, self.stair_track_combo)
+        self.stair_track_spin = SliderSpinBox()
+        self.stair_track_spin.setRange(2, 180)
+        self.stair_track_spin.setSuffix(" days")
+        self.stair_track_spin.setValue(int(s.stair_track_days))
+        self.stair_track_spin.setToolTip(track_tip)
+        track_days_label = QLabel("Days")
+        track_days_label.setToolTip(track_tip)
+        self.stair_track_spin.spin_title_label = track_days_label
+        track_line = QHBoxLayout()
+        track_line.addSpacing(20)
+        track_line.addWidget(spin_slider_inline(track_days_label, self.stair_track_spin,
+                                                SpinSlider(self.stair_track_spin, live=False),
+                                                indent=20))
+        track_line.addStretch(1)
+        stair_layout.addLayout(track_line)
+        self.stair_track_spin.valueChanged.connect(self._on_clockface_stair)
         self.stair_length_check = QCheckBox("Color sleeps by length")
         self.stair_length_check.setChecked(bool(s.stair_color_by_length))
         self.stair_length_check.setToolTip(
@@ -1729,6 +1760,8 @@ class SettingsTab(QWidget):
         s.stair_color_by_length = bool(self.stair_length_check.isChecked())
         s.stair_middle_mode = str(self.stair_mode_combo.currentData())
         s.stair_line_min_px = int(self.stair_line_spin.value())
+        s.stair_track = str(self.stair_track_combo.currentData())
+        s.stair_track_days = int(self.stair_track_spin.value())
         for key, spin in self.stair_spins.items():
             setattr(s, key, float(spin.value()))
         self._sync_stair_enabled()
@@ -1736,6 +1769,9 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _sync_stair_enabled(self):
+        smooth = self.stair_track_combo.currentData() in ("mean", "median", "periodogram")
+        self.stair_track_spin.setEnabled(smooth)
+        self.stair_track_spin.spin_title_label.setEnabled(smooth)
         on = self.stair_length_check.isChecked()
         fixed = self.stair_mode_combo.currentData() == "fixed"
         self.stair_mode_combo.setEnabled(on)
@@ -1907,10 +1943,15 @@ class SettingsTab(QWidget):
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
         for widget, value in ((self.circ_bin_spin, int(s.circ_bin_minutes)),
-                              (self.stair_line_spin, int(s.stair_line_min_px))):
+                              (self.stair_line_spin, int(s.stair_line_min_px)),
+                              (self.stair_track_spin, int(s.stair_track_days))):
             widget.blockSignals(True)
             widget.setValue(value)
             widget.blockSignals(False)
+        self.stair_track_combo.blockSignals(True)
+        self.stair_track_combo.setCurrentIndex(
+            max(self.stair_track_combo.findData(s.stair_track), 0))
+        self.stair_track_combo.blockSignals(False)
         self.stair_mode_combo.blockSignals(True)
         self.stair_mode_combo.setCurrentIndex(
             max(self.stair_mode_combo.findData(s.stair_middle_mode), 0))

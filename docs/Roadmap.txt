@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.11 Date-crossing chart Track option: each sleep's own day (default), running mean /
+                median (days), or periodogram peak; sleeps wrap to lie nearest the track
 - 2026.12.13.10 Date-crossing chart: day numbers from analysis.day_starts (as Cycle mean / tau:
                 split nights stay in their day, gaps in median days); running average setting
                 removed (no longer used)
