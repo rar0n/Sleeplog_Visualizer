@@ -2459,6 +2459,10 @@ class PlotCell(QWidget):
             "or Ctrl + wheel) turns this off.")
         self.auto_check.toggled.connect(self._on_auto)
         self.set_range_button = QPushButton("Set range")
+        from themes import color_button  # Settings -> GUI -> Button colors
+        ui = tab.window.theme["ui"]
+        color_button(self.reset_button, "reset_view", ui)
+        color_button(self.set_range_button, "set_range", ui)
         self.set_range_button.setToolTip("Fit the y axis to what's visible now (once).")
         self.set_range_button.clicked.connect(self._fit_y_now)
         self.info_label = QLabel("")

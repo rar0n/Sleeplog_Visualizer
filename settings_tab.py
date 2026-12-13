@@ -53,7 +53,7 @@ from custom_widgets import (
 )
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section, subgroup_block
-from themes import COLOR_TABLES, button_palette, theme_names
+from themes import COLOR_TABLES, color_button, theme_names
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
@@ -1452,10 +1452,9 @@ class SettingsTab(QWidget):
         reset_btn.clicked.connect(self.reload_defaults)
         for b in (save_btn, load_btn, reset_btn):
             bar.addWidget(b)
-        # Own colors (GUI -> Button colors), see apply_button_colors().
-        self._colored_buttons = ((save_btn, "save_button"), (load_btn, "load_button"),
-                                 (reset_btn, "defaults_button"))
-        self.apply_button_colors()
+        # Own colors (GUI -> Button colors), see MainWindow.apply_button_colors().
+        for b, name in ((save_btn, "save"), (load_btn, "load"), (reset_btn, "defaults")):
+            color_button(b, name, self.window.theme["ui"])
         # True while there are changes not written by Save Settings (asked
         # about on close, see MainWindow.closeEvent).
         self.dirty = False
@@ -1467,10 +1466,9 @@ class SettingsTab(QWidget):
         outer.addLayout(bar)
 
     def apply_button_colors(self):
-        """Save / Load / Reload Defaults in their own theme colors."""
-        ui = self.window.theme["ui"]
-        for button, key in getattr(self, "_colored_buttons", ()):
-            button.setPalette(button_palette(ui, key + "_text", key))
+        """(Kept for callers: every button with own colors is colored by
+        MainWindow.apply_button_colors.)"""
+        self.window.apply_button_colors()
 
     # ---------- building helpers ----------
 

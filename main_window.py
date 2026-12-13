@@ -82,6 +82,7 @@ class MainWindow(QMainWindow):
         tabs.addTab(self.data_tab, "Sleep log")
         tabs.addTab(self.save_load_tab, "Import / Export")
         tabs.addTab(self.settings_tab, "Settings")
+        self.apply_button_colors()  # the buttons made above (themes.color_button)
         self.tabs = tabs
         self.setCentralWidget(tabs)
 
@@ -113,8 +114,19 @@ class MainWindow(QMainWindow):
         apply_ui_theme(QApplication.instance(), self.theme, int(s.look_value("disabled_fade_pct")))
         self.apply_chart_colors()
         self.apply_plot_colors()
-        if hasattr(self, "settings_tab"):
-            self.settings_tab.apply_button_colors()
+        self.apply_button_colors()
+
+    def apply_button_colors(self):
+        """Every button tagged by themes.color_button in its own colors
+        (Settings -> GUI -> Button colors; unset ones follow Buttons
+        (general))."""
+        from PySide6.QtWidgets import QPushButton
+        from themes import button_palette
+        ui = self.theme["ui"]
+        for button in self.findChildren(QPushButton):
+            name = button.property("sl_button_colors")
+            if name:
+                button.setPalette(button_palette(ui, f"{name}_button_text", f"{name}_button"))
 
     def apply_scrollbars(self):
         """The chart's and Sleep log's marker scrollbars: theme colors,

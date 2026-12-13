@@ -143,6 +143,11 @@ class ChartTab(QWidget):
         self.clear_button.clicked.connect(lambda: self.window.set_selection(None))
         controls.addWidget(self.clear_button)
         layout.addLayout(controls)
+        from themes import color_button  # Settings -> GUI -> Button colors
+        for b, name in ((self.tau_measured_button, "tau_measured"),
+                        (self.tau_pg_button, "tau_periodogram"),
+                        (self.clear_button, "clear_selection")):
+            color_button(b, name)
 
         chart_row = QHBoxLayout()
         self.canvas = ActogramCanvas()

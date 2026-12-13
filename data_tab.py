@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from analysis import normalize_selection
+from themes import color_button
 from marker_scrollbar import MarkerScrollBar
 from data_model import MARKS
 from table_model import (SleepTableModel, NotesDelegate, DateDelegate, MarkDelegate,
@@ -88,6 +89,10 @@ class DataTab(QWidget):
         save_as_btn.clicked.connect(lambda: self.window.save_load_tab.on_save())
         for b in (open_btn, save_btn, save_as_btn):
             btn_row.addWidget(b)
+        for b, name in ((add_btn, "add_row"), (del_btn, "delete_rows"), (verify_btn, "verify_log"),
+                        (clear_btn, "clear_all"), (open_btn, "open_log"), (save_btn, "save_log"),
+                        (save_as_btn, "save_log_as")):
+            color_button(b, name)  # Settings -> GUI -> Button colors
         layout.addLayout(btn_row)
 
         self.table = QTableView()

@@ -246,6 +246,34 @@ class ColorRow:
     in_use: bool = True  # False: the feature isn't built yet; row hidden
 
 
+# Buttons with colors of their own (Settings -> GUI -> Button colors):
+# name -> (label, tooltip). Their colors are "ui.<name>_button" (face) and
+# "ui.<name>_button_text"; not in BUILTIN_THEMES: until set, each follows
+# Buttons (general) (resolve_theme / builtin_color). Buttons get them with
+# color_button().
+OWN_BUTTONS: dict[str, tuple[str, str]] = {
+    "open_log": ("Open...", "Sleep log tab: Open..."),
+    "save_log": ("Save", "Sleep log tab: Save."),
+    "save_log_as": ("Save as...", "Sleep log tab: Save as..."),
+    "add_row": ("Add Row", "Sleep log tab: Add Row."),
+    "delete_rows": ("Delete Selected Rows", "Sleep log tab: Delete Selected Rows."),
+    "verify_log": ("Verify log...", "Sleep log tab: Verify log..."),
+    "clear_all": ("Clear all", "Sleep log tab: Clear all."),
+    "import_sleepmeter": ("Import Sleepmeter FE", "Import / Export: Import Sleepmeter FE (.csv)..."),
+    "import_sleeplog": ("Import Sleeplog", "Import / Export: Import Sleeplog (.txt)..."),
+    "export_sleepmeter": ("Export Sleepmeter FE", "Import / Export: Export Sleepmeter FE (.csv)..."),
+    "export_rows": ("Selected Sleep log rows", "Import / Export: Selected Sleep log rows..."),
+    "export_sleeplog": ("Export Sleeplog", "Import / Export: Export Sleeplog (.txt)..."),
+    "pdf_chart": ("Chart as PDF", "Import / Export: Chart as PDF..."),
+    "pdf_plots": ("Plots as PDF", "Import / Export: Plots as PDF..."),
+    "tau_measured": ("Use measured", "Chart side panel: Use measured (day length)."),
+    "tau_periodogram": ("Use periodogram peak", "Chart side panel: Use periodogram peak."),
+    "clear_selection": ("Clear selection", "Chart side panel: Clear selection."),
+    "reset_view": ("Reset view", "Plots tab: each plot's Reset view."),
+    "set_range": ("Set range", "Plots tab: each plot's Set range."),
+}
+
+
 # Settings color tables: {table title: rows}. Each table is one block in
 # the Settings tab (see settings_tab.ColorTable).
 COLOR_TABLES: dict[str, list[ColorRow]] = {
@@ -259,6 +287,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "Text and face of the Settings tab's Load Settings button."),
         ColorRow("Reload Defaults", "ui.defaults_button_text", "ui.defaults_button",
                  "Text and face of the Settings tab's Reload Defaults button."),
+        *[ColorRow(label, f"ui.{name}_button_text", f"ui.{name}_button",
+                   f"Text and face of the {tip} Follows Buttons (general) until set.")
+          for name, (label, tip) in OWN_BUTTONS.items()],
     ],
     "GUI": [
         ColorRow("Window", "ui.window_text", "ui.window",
@@ -423,6 +454,10 @@ def theme_names() -> list[str]:
 def builtin_color(name: str, dotted: str) -> str | None:
     group, _, key = dotted.partition(".")
     theme = BUILTIN_THEMES.get(name) or BUILTIN_THEMES[DEFAULT_THEME]
+    own = key.removesuffix("_button_text") if key.endswith("_button_text") else (
+        key.removesuffix("_button"))
+    if group == "ui" and own != key and own in OWN_BUTTONS:
+        key = "button_text" if key.endswith("_text") else "button"
     return theme.get(group, {}).get(key)
 
 
@@ -431,10 +466,17 @@ def resolve_theme(name: str, overrides: dict[str, dict[str, str]] | None = None)
     any per-theme overrides ("group.key": "#rrggbb") applied. Unknown keys
     (e.g. from an older settings file) are ignored."""
     theme = deepcopy(BUILTIN_THEMES.get(name) or BUILTIN_THEMES[DEFAULT_THEME])
-    for dotted, value in ((overrides or {}).get(name) or {}).items():
+    mine = (overrides or {}).get(name) or {}
+    for dotted, value in mine.items():
         group, _, key = dotted.partition(".")
         if group in theme and key in theme[group] and QColor(value).isValid():
             theme[group][key] = value
+    ui = theme["ui"]
+    for button in OWN_BUTTONS:  # set, or as Buttons (general) (after its override)
+        for key, general in ((f"{button}_button", "button"),
+                             (f"{button}_button_text", "button_text")):
+            value = mine.get(f"ui.{key}")
+            ui[key] = value if value and QColor(value).isValid() else ui[general]
     return theme
 
 
@@ -512,6 +554,16 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
         f"QLabel#{NOTE_OBJECT_NAME} {{ color: {ui['note_text']}; font-style: italic; }}\n"
         f"QLabel#{NOTE_OBJECT_NAME}:disabled {{ color: {fade(ui['note_text'], window, _disabled_fade).name()}; }}\n"
     )
+
+
+def color_button(button, name: str, ui: dict[str, str] | None = None):
+    """Give `button` its own colors "ui.<name>_button(_text)" (OWN_BUTTONS,
+    or "save" etc. for the Settings tab's): tagged for MainWindow's
+    apply_button_colors, colored at once when `ui` (the theme's ui group)
+    is given."""
+    button.setProperty("sl_button_colors", name)
+    if ui is not None:
+        button.setPalette(button_palette(ui, f"{name}_button_text", f"{name}_button"))
 
 
 def button_palette(ui: dict[str, str], fg_key: str, bg_key: str) -> QPalette:

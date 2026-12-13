@@ -26,6 +26,7 @@ from sleepmeter_import import (
     SleepmeterImportError, count_mismatches, describe_offsets, export_sleepmeter,
     import_sleepmeter, suggest_timezone,
 )
+from themes import color_button
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
@@ -84,6 +85,7 @@ class SaveLoadTab(QWidget):
         import_btn.setToolTip("Merge a Sleeplog plain-text file (or another .json log) into the "
                               "current log. Where they overlap you choose which side wins.")
         import_btn.clicked.connect(self.on_import)
+        color_button(import_btn, "import_sleeplog")
         import_row.addWidget(import_btn)
         import_row.addStretch()
         tg.addLayout(import_row)
@@ -137,6 +139,7 @@ class SaveLoadTab(QWidget):
         sm_btn = QPushButton("Import Sleepmeter FE (.csv)...")
         sm_btn.setToolTip("Read a Sleepmeter FE .csv export and merge it into the current log.")
         sm_btn.clicked.connect(self.on_import_sleepmeter)
+        color_button(sm_btn, "import_sleepmeter")
         sm_btn_row.addWidget(sm_btn)
         sm_btn_row.addStretch()
         sg.addLayout(sm_btn_row)
@@ -169,6 +172,9 @@ class SaveLoadTab(QWidget):
         plots_btn = QPushButton("Plots as PDF...")
         plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
         plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
+        for b, name in ((txt_btn, "export_sleeplog"), (rows_btn, "export_rows"),
+                        (chart_btn, "pdf_chart"), (plots_btn, "pdf_plots")):
+            color_button(b, name)
         for b in (rows_btn, txt_btn):
             export_row.addWidget(b)
         export_row.addStretch()
@@ -639,6 +645,7 @@ class SaveLoadTab(QWidget):
         self.smx_merge_spin.valueChanged.connect(self._on_export_options)
         row = QHBoxLayout()
         btn = QPushButton("Export Sleepmeter FE (.csv)...")
+        color_button(btn, "export_sleepmeter")
         btn.setToolTip(
             "Write the whole log as a Sleepmeter FE .csv: one record per sleep (wakes under "
             "the Holes limit as its holes; naps as sleeps unless Ignore naps is on), times with their UTC offset in the "

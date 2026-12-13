@@ -146,6 +146,18 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime"
               "pdf_plots_rows", "pdf_plots_cols")
 
 
+def _general_button(dotted: str) -> str | None:
+    """"ui.button" / "ui.button_text" for an own button color (themes.
+    OWN_BUTTONS), which follows it until set; else None."""
+    from themes import OWN_BUTTONS
+    group, _, key = dotted.partition(".")
+    text = key.endswith("_button_text")
+    name = key.removesuffix("_button_text") if text else key.removesuffix("_button")
+    if group != "ui" or name == key or name not in OWN_BUTTONS:
+        return None
+    return "ui.button_text" if text else "ui.button"
+
+
 def _read_json(path: Path) -> dict | None:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -410,14 +422,20 @@ class AppSettings:
     def color(self, dotted: str) -> str:
         """The active theme's color "group.key" (override, else built-in)."""
         from themes import builtin_color
-        return self.look()["colors"].get(dotted) or builtin_color(self.theme, dotted) or "#000000"
+        mine = self.look()["colors"].get(dotted)
+        general = _general_button(dotted)
+        if not mine and general:  # an own button color not set: as Buttons (general)
+            return self.color(general)
+        return mine or builtin_color(self.theme, dotted) or "#000000"
 
     def set_color(self, dotted: str, value: str):
         """Set the active theme's color "group.key". A value equal to the
         built-in one drops the override, so the file only holds changes."""
         from themes import builtin_color
         colors = self.look()["colors"]
-        if value.lower() == (builtin_color(self.theme, dotted) or "").lower():
+        general = _general_button(dotted)
+        default = self.color(general) if general else builtin_color(self.theme, dotted)
+        if value.lower() == (default or "").lower():
             colors.pop(dotted, None)
         else:
             colors[dotted] = value.lower()
