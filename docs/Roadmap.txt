@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.2  Date-crossing chart: Ragnar's column rule (no new column after a sleep within its
+                date), middle length color fixed or centered on mean / median / time asleep
+                ± margin, midnight lines hidden when closer than N px (screen and PDF)
 - 2026.12.13.1  Plots: Time of day rose and Time of day circle (24 h clock face, Time asleep
                 layer, wheel = inner radius), Date-crossing chart (row per main sleep, column
                 per day, steps right past midnight; length colors, oldest on top or bottom)

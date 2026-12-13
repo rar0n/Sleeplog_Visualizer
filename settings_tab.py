@@ -43,6 +43,7 @@ from PySide6.QtWidgets import (
 )
 
 from analysis import PERIODOGRAM_METHODS, PROJECTION_METHODS
+from analysis_tab import STAIR_MIDDLE_MODES
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
 from marker_scrollbar import SCROLLBAR_HANDLE_STYLES
@@ -1173,14 +1174,38 @@ class SettingsTab(QWidget):
             "own color. Off: all in the Sleep color. Shared by all themes.")
         self.stair_length_check.toggled.connect(self._on_clockface_stair)
         stair_layout.addWidget(self.stair_length_check)
+        mode_tip = ("What the Middle color is centered on. Fixed limits: Short under / Long "
+                    "over. Mean sleep length, Median sleep length, Mean time asleep (short "
+                    "wakes left out): that statistic of the sleeps shown in the plot (as in the "
+                    "Statistics panel, for the plot's data range), plus and minus the Margin; "
+                    "shorter = Short, longer = Long. Shared by all themes.")
+        self.stair_mode_combo = QComboBox()
+        for value, label in STAIR_MIDDLE_MODES.items():
+            self.stair_mode_combo.addItem(label, value)
+        self.stair_mode_combo.setCurrentIndex(
+            max(self.stair_mode_combo.findData(s.stair_middle_mode), 0))
+        self.stair_mode_combo.setToolTip(mode_tip)
+        self.stair_mode_combo.currentIndexChanged.connect(self._on_clockface_stair)
+        mode_label = QLabel("Middle color")
+        mode_label.setToolTip(mode_tip)
+        self.stair_mode_label = mode_label
+        line = QHBoxLayout()
+        line.addSpacing(20)
+        line.addWidget(titled_row(mode_label, self.stair_mode_combo, indent=20))
+        line.addStretch(1)
+        stair_layout.addLayout(line)
         self.stair_spins: dict[str, SliderDoubleSpinBox] = {}
         for key, title, tip in (
                 ("stair_short_hours", "Short under",
-                 "Sleeps shorter than this get the Short color."),
+                 "Fixed limits: sleeps shorter than this get the Short color."),
                 ("stair_long_hours", "Long over",
-                 "Sleeps longer than this get the Long color; in between: the Middle color.")):
+                 "Fixed limits: sleeps longer than this get the Long color; in between: the "
+                 "Middle color."),
+                ("stair_middle_margin_hours", "Margin \u00b1",
+                 "Middle color centered on a statistic: sleeps within this much of it get "
+                 "the Middle color.")):
             spin = SliderDoubleSpinBox()
-            spin.setRange(0.5, 24.0)
+            spin.setRange(0.0 if key == "stair_middle_margin_hours" else 0.5, 24.0)
             spin.setSingleStep(0.25)
             spin.setDecimals(2)
             spin.setSuffix(" h")
@@ -1190,25 +1215,41 @@ class SettingsTab(QWidget):
             label.setToolTip(spin.toolTip())
             spin.spin_title_label = label
             line = QHBoxLayout()
-            line.addSpacing(20)
-            line.addWidget(titled_row(label, spin, indent=20))
+            line.addSpacing(40)
+            line.addWidget(titled_row(label, spin, indent=40))
             line.addStretch(1)
             stair_layout.addLayout(line)
             spin.valueChanged.connect(self._on_clockface_stair)
             self.stair_spins[key] = spin
+        lines_tip = ("The midnight lines are left out while they would stand closer together "
+                     "than this (zoomed far out, or a long log in a PDF), so they don't cover "
+                     "the sleeps. Shared by all themes.")
+        self.stair_line_spin = SliderSpinBox()
+        self.stair_line_spin.setRange(0, 50)
+        self.stair_line_spin.setSuffix(" px")
+        self.stair_line_spin.setValue(int(s.stair_line_min_px))
+        self.stair_line_spin.setToolTip(lines_tip)
+        lines_label = QLabel("Hide lines closer than")
+        lines_label.setToolTip(lines_tip)
+        line = QHBoxLayout()
+        line.addWidget(spin_slider_inline(lines_label, self.stair_line_spin,
+                                          SpinSlider(self.stair_line_spin, live=False)))
+        line.addStretch(1)
+        self.stair_line_spin.valueChanged.connect(self._on_clockface_stair)
         self._color_row(stair_layout, "Length colors",
                         [("Short", "plot.stair_short"), ("Middle", "plot.stair_mid"),
                          ("Long", "plot.stair_long")],
                         "Date-crossing chart: sleeps by length (Color sleeps by length).")
         self._color_row(stair_layout, "Midnight lines", [(None, "plot.stair_midnight")],
                         "Date-crossing chart: the vertical line at each column's midnight.")
+        stair_layout.addLayout(line)
         self._sync_stair_enabled()
         stair_layout.addWidget(italic_note(
-            "One row per main sleep, one column per 24 h day. A sleep starts in the column "
-            "that puts it nearest to where the sleep before ended: sleeps that stay within "
-            "their date stack up in one column, and the chart steps one column right as they "
-            "move past midnight. Naps go on the first row whose dates include them. Wheel "
-            "zooms both ways, drag selects a rectangle."))
+            "One row per main sleep, one column per 24 h day. After a sleep within its date "
+            "the next starts in the same column; after one that crossed midnight, in the "
+            "column it started in, unless the next starts after midnight and before that "
+            "sleep's wake-up time (then in the new column). Naps go on the first row whose "
+            "dates include them. Wheel zooms both ways, drag selects a rectangle."))
 
         pg_group = QGroupBox("")
         pg_layout = QVBoxLayout(pg_group)
@@ -1685,6 +1726,8 @@ class SettingsTab(QWidget):
         s.circ_bin_minutes = int(self.circ_bin_spin.value())
         s.stair_oldest_top = bool(self.stair_top_check.isChecked())
         s.stair_color_by_length = bool(self.stair_length_check.isChecked())
+        s.stair_middle_mode = str(self.stair_mode_combo.currentData())
+        s.stair_line_min_px = int(self.stair_line_spin.value())
         for key, spin in self.stair_spins.items():
             setattr(s, key, float(spin.value()))
         self._sync_stair_enabled()
@@ -1693,9 +1736,13 @@ class SettingsTab(QWidget):
 
     def _sync_stair_enabled(self):
         on = self.stair_length_check.isChecked()
-        for spin in self.stair_spins.values():
-            spin.setEnabled(on)
-            spin.spin_title_label.setEnabled(on)
+        fixed = self.stair_mode_combo.currentData() == "fixed"
+        self.stair_mode_combo.setEnabled(on)
+        self.stair_mode_label.setEnabled(on)
+        for key, spin in self.stair_spins.items():
+            use = on and (fixed != (key == "stair_middle_margin_hours"))
+            spin.setEnabled(use)
+            spin.spin_title_label.setEnabled(use)
 
     def _sync_phase_guides_enabled(self):
         on = self.phase_guide_check.isChecked()
@@ -1858,9 +1905,15 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
-        self.circ_bin_spin.blockSignals(True)
-        self.circ_bin_spin.setValue(int(s.circ_bin_minutes))
-        self.circ_bin_spin.blockSignals(False)
+        for widget, value in ((self.circ_bin_spin, int(s.circ_bin_minutes)),
+                              (self.stair_line_spin, int(s.stair_line_min_px))):
+            widget.blockSignals(True)
+            widget.setValue(value)
+            widget.blockSignals(False)
+        self.stair_mode_combo.blockSignals(True)
+        self.stair_mode_combo.setCurrentIndex(
+            max(self.stair_mode_combo.findData(s.stair_middle_mode), 0))
+        self.stair_mode_combo.blockSignals(False)
         for key, spin in self.stair_spins.items():
             spin.blockSignals(True)
             spin.setValue(float(getattr(s, key)))

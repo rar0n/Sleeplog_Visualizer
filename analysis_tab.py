@@ -89,7 +89,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.dates import AutoDateLocator, ConciseDateFormatter, date2num, num2date
-from matplotlib.collections import PathCollection, PolyCollection
+from matplotlib.collections import LineCollection, PathCollection, PolyCollection
 from matplotlib.colors import to_rgba
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
@@ -566,14 +566,15 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
                      oldest_top: bool = True) -> list[Layer]:
     """Date-crossing chart: one row per main sleep. x = hours from the left
     edge, a column = one 24 h day, a sleep at its clock time in its column
-    and running on into the next one when it crosses midnight. Each sleep
-    starts in the column (not left of where the sleep before started) that
-    puts it nearest to where the sleep before ended (Ragnar's rule: after a
-    sleep that crossed a date the next row starts in the previous column,
-    otherwise in the current one; a start just after midnight stays in the
-    new column). So sleeps that stay within their date stack up in one
-    column, drifting right as they get later, and the staircase steps over
-    as they move past midnight.
+    and running on into the next one when it crosses midnight. Ragnar's
+    rule: after a sleep that stayed within its date the next row starts in
+    the same column; after one that crossed a date, in the column it
+    started in (the previous column), except a start after midnight but
+    before that sleep's wake-up clock time, which stays in the new column
+    (as in his reference image; otherwise the chart could never step
+    right). So sleeps that stay within their date stack up in one column,
+    drifting right as they get later, and the staircase steps over as they
+    move past midnight.
     Naps go on the first row whose dates (its sleep's start to end date)
     include the nap's date, at that date's column; short wakes on the row
     of the sleep they are in. y = row; oldest_top puts the first sleep on
@@ -591,16 +592,15 @@ def staircase_layers(kinds: list[str], result: A.LogAnalysis, start, end,
         if prev is None:
             col = 0
         else:
-            # The column (not left of the one the sleep before started in)
-            # that puts this start nearest to where that sleep ended: after
-            # a sleep that crossed midnight, an evening start goes back to
-            # the column it started in, a start after midnight stays in the
-            # new one; sleeps within their date stay in their column.
-            first, end_x = prev
-            col = min(range(first, int(end_x // 24.0) + 2),
-                      key=lambda c: (abs(c * 24.0 + clock - end_x), c))
+            # Ragnar's rule. The sleep before stayed within its date: this one
+            # starts in the same column, whatever its date. It crossed
+            # midnight: this one starts in the column that sleep started in,
+            # unless it starts after midnight and before that sleep's
+            # wake-up time of day: then in the column that sleep ended in.
+            start_col, end_col, end_clock = prev
+            col = end_col if end_col > start_col and clock < end_clock else start_col
         rows.append((col, p.start.date(), p.end.date()))
-        prev = (col, (col + days) * 24.0 + A.clock_hours(p.end))
+        prev = (col, col + days, A.clock_hours(p.end))
         last_col = max(last_col, col + days)
         crossed += days > 0
 
@@ -811,6 +811,9 @@ class PlotOptions:
     stair_color_by_length: bool = True              # ... bars colored short / mid / long
     stair_short_hours: float = 7.0
     stair_long_hours: float = 9.0
+    stair_middle_mode: str = "fixed"                # STAIR_MIDDLE_MODES
+    stair_middle_margin_hours: float = 1.0
+    stair_line_min_px: int = 6                      # midnight lines hidden when closer
 
     def get(self, key, default):
         return self.look.get(key, default)
@@ -1302,13 +1305,53 @@ def _stair_x_text(ax, v: float) -> str:
     return f"{int(round(v % 24.0)) % 24:02d}"
 
 
-def stair_color(o: "PlotOptions", hours: float) -> str:
+# Date-crossing chart: what the middle length color is centered on
+# (settings.stair_middle_mode), besides "fixed" (Short under / Long over).
+STAIR_MIDDLE_MODES = {"fixed": "Fixed limits", "mean": "Mean sleep length",
+                      "median": "Median sleep length", "asleep": "Mean time asleep"}
+
+
+def stair_limits(o: "PlotOptions", sleeps: list[A.Period]) -> tuple[float, float, str]:
+    """(short under, long over, what the middle is) for the length colors:
+    the fixed limits, or a statistic of the sleeps shown +/- the margin
+    (the Statistics panel's per-sleep Mean / Median / Time asleep: mean)."""
+    mode = o.stair_middle_mode
+    if mode == "fixed" or not sleeps:
+        return o.stair_short_hours, o.stair_long_hours, ""
+    if mode == "median":
+        center = statistics.median(p.hours for p in sleeps)
+    elif mode == "asleep":
+        center = statistics.fmean(p.asleep_hours for p in sleeps)
+    else:
+        center = statistics.fmean(p.hours for p in sleeps)
+    m = o.stair_middle_margin_hours
+    return center - m, center + m, f"{STAIR_MIDDLE_MODES[mode].lower()} {A.fmt_hm(center)}"
+
+
+def stair_color(o: "PlotOptions", hours: float, limits: tuple[float, float]) -> str:
     c = o.colors
     if not o.stair_color_by_length:
         return c["sleep"]
-    if hours < o.stair_short_hours:
+    if hours < limits[0]:
         return c["stair_short"]
-    return c["stair_long"] if hours > o.stair_long_hours else c["stair_mid"]
+    return c["stair_long"] if hours > limits[1] else c["stair_mid"]
+
+
+class MidnightLines(LineCollection):
+    """The Date-crossing chart's midnight lines, left out at draw time while
+    they would stand closer than `min_px` (screen pixels, PDF points): at
+    that density they hide the sleeps (a grey area)."""
+
+    def __init__(self, *args, min_px: float = 6.0, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.min_px = min_px
+
+    def draw(self, renderer):
+        ax = self.axes
+        x0, x1 = ax.get_xlim()
+        if x1 != x0 and ax.bbox.width * 24.0 / abs(x1 - x0) < self.min_px:
+            return
+        super().draw(renderer)
 
 
 def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptions"):
@@ -1328,20 +1371,25 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
         return "No data in this range.", None
     heights = {"sleep": 0.72, "nap": 0.5, "brief": 0.72}
     xmax = 24.0
+    limits = (o.stair_short_hours, o.stair_long_hours, "")
+    if layers[0].kind == "sleep":
+        limits = stair_limits(o, layers[0].periods)
     for z, layer in enumerate(layers):
         h = heights[layer.kind] / 2.0
         verts = [((x, y - h), (x + w, y - h), (x + w, y + h), (x, y + h))
                  for x, w, y in zip(layer.xs, layer.widths, layer.ys)]
         if layer.kind == "sleep":
-            colors = [stair_color(o, p.hours) for p in layer.periods]
+            colors = [stair_color(o, p.hours, limits) for p in layer.periods]
         else:
             colors = c[layer.kind]
         ax.add_collection(PolyCollection(verts, facecolors=colors, edgecolors="none",
                                          zorder=2 + z))
         xmax = max([xmax] + [x + w for x, w in zip(layer.xs, layer.widths)])
     cols = max(int(meta["cols"]), math.ceil(xmax / 24.0 - 1e-9))
-    ax.vlines(np.arange(cols + 1) * 24.0, -0.5, n - 0.5, colors=c["stair_midnight"],
-              linewidth=0.7, zorder=1)
+    ax.add_collection(MidnightLines(
+        [((x, -0.5), (x, n - 0.5)) for x in np.arange(cols + 1) * 24.0],
+        colors=c["stair_midnight"], linewidths=0.7, zorder=1,
+        min_px=o.stair_line_min_px), autolim=False)
     ax.set_xlim(0.0, cols * 24.0)
     ax.set_ylim(-0.6, n - 0.4)
     ax.xaxis.set_major_locator(StairLocator())
@@ -1358,6 +1406,8 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
     ax.set_ylabel("Sleep start (one row per main sleep)", color=c["text"], fontsize=label_pt)
     ax.grid(False)
     infos = [f"{n} sleeps over {cols} columns, {meta['crossed']} crossed midnight"]
+    if limits[2] and o.stair_color_by_length:
+        infos.append(f"middle color: {limits[2]} \u00b1 {A.fmt_hm(o.stair_middle_margin_hours)}")
     for layer in layers[1:] if layers[0].kind == "sleep" else layers:
         word = "naps" if layer.kind == "nap" else "short wakes"
         infos.append(f"{len(layer.xs)} {word}")
@@ -1365,7 +1415,7 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
         handles = []
         if layers[0].kind == "sleep":
             if o.stair_color_by_length:
-                lo, hi = A.fmt_hm(o.stair_short_hours), A.fmt_hm(o.stair_long_hours)
+                lo, hi = A.fmt_hm(limits[0]), A.fmt_hm(limits[1])
                 handles += [Patch(color=c["stair_short"], label=f"Under {lo} h"),
                             Patch(color=c["stair_mid"], label=f"{lo} – {hi} h"),
                             Patch(color=c["stair_long"], label=f"Over {hi} h")]
@@ -3255,7 +3305,10 @@ class AnalysisTab(QWidget):
             stair_oldest_top=bool(s.stair_oldest_top),
             stair_color_by_length=bool(s.stair_color_by_length),
             stair_short_hours=float(s.stair_short_hours),
-            stair_long_hours=float(s.stair_long_hours))
+            stair_long_hours=float(s.stair_long_hours),
+            stair_middle_mode=str(s.stair_middle_mode),
+            stair_middle_margin_hours=float(s.stair_middle_margin_hours),
+            stair_line_min_px=int(s.stair_line_min_px))
 
     def _draw(self):
         w = self.window

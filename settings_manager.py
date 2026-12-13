@@ -271,6 +271,13 @@ class AppSettings:
     stair_color_by_length: bool = True
     stair_short_hours: float = 7.0
     stair_long_hours: float = 9.0
+    # The middle length color centered on a statistic of the sleeps shown
+    # ("mean", "median", "asleep" = mean time asleep) +/- the margin, or
+    # "fixed" (the two limits above). Midnight lines are left out while
+    # closer together than stair_line_min_px.
+    stair_middle_mode: str = "fixed"
+    stair_middle_margin_hours: float = 1.0
+    stair_line_min_px: int = 6
     # Analysis plots: a right-button drag pans; a right-click that moves no
     # more than this many pixels opens the menu instead.
     right_drag_tolerance_px: int = 2
