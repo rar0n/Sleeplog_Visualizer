@@ -602,3 +602,7 @@ All use main sleeps (naps left out when Ignore naps is on) and follow the Data r
 - Graphs tab bottom line (status_row.StatusRow, fixed height): last message, progress bar (plot drawing and PDF export), Export to PDF... at the right. Chart tab: Export to PDF... at the bottom right of the side panel (outside its scroll area) with a progress bar left of it. Button colors rows chart_pdf / graphs_pdf.
 - Sleep log tab: Open... / Save / Save as... moved to the bottom left, then the file name, then the status line and progress bar (keeps its room when hidden).
 - The window status bar is gone: QMainWindow.statusBar() made it on first use, which shrank every tab by its height (the jump Ragnar wanted gone). Its messages were copies of the Messages / status lines.
+
+## v2026.12.14.2 - Sunday / today dates, Date format in Display (Ragnar's asks)
+- Settings → GUI → Colors: "Sundays (dates)" (ui.sunday_text, Dark #ff5a5a, Light #d0201c) and "Today (date)" (ui.today_text, orange: Dark #ff9933, Light #e07000), Fg only. The chart's row dates use them (ActogramCanvas.sunday_color / today_color, set in apply_chart_colors). Today's row = the row up to the next row's start that holds today (display time); its date is always shown. The PDF keeps its own paper red for Sundays and no today mark.
+- Date format moved into the Display block (TimezoneBlock.add_row) and gets "System locale (set in the OS)" (dateformat.LOCALE: QLocale.system() short format, numbers only, 4-digit year). Its drop-down list follows the shared Settings row of Drop-down list colors.

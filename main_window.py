@@ -158,6 +158,9 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(s.theme, s.color_overrides())
         self.chart_tab.canvas.show_local_time = bool(s.crosshair_local_time)
         self.chart_tab.canvas.font_pt = float(s.look_value("chart_font_pt"))
+        # Settings -> GUI -> Colors: Sundays' and today's row dates.
+        self.chart_tab.canvas.sunday_color = self.theme["ui"]["sunday_text"]
+        self.chart_tab.canvas.today_color = self.theme["ui"]["today_text"]
         self.chart_tab.canvas.set_colors(
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,

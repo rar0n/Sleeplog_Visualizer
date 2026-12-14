@@ -5,7 +5,7 @@ room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left), Positions, Moon (the chart's Moon phases and the plots' Moon wave).
-  Time Zones:      Records (the sleep logs) | Display | Date format (fixed order).
+  Time Zones:      Records (the sleep logs) | Display, with its Date format (fixed order).
   GUI:             Colors (GUI color table), Disabled controls.
   Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
                    (Non-24) chart, Colors (chart color table).
@@ -34,7 +34,7 @@ themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
 
-from dateformat import DATE_FORMATS, qt_date
+from dateformat import DATE_FORMATS, LOCALE, LOCALE_LABEL, locale_example, qt_date
 
 from typing import TYPE_CHECKING
 
@@ -139,6 +139,7 @@ class TimezoneBlock(QGroupBox):
         dst_row.addWidget(self.dst_label)
         grid.addWidget(dst_cell, 2, 0)
         grid.addWidget(self.dst_combo, 2, 1, Qt.AlignLeft)
+        self._grid = grid
         layout.addLayout(boxed)
         layout.addWidget(italic_note(note))
 
@@ -147,6 +148,14 @@ class TimezoneBlock(QGroupBox):
         self.iana_combo.currentIndexChanged.connect(self._on_edit)
         self.offset_spin.valueChanged.connect(self._on_edit)
         self.dst_combo.currentIndexChanged.connect(self._on_edit)
+
+    def add_row(self, title: str, widget: QWidget, tip: str = ""):
+        """One more labelled row under the zone's (Display: Date format)."""
+        label = QLabel(title)
+        label.setToolTip(tip)
+        row = self._grid.rowCount()
+        self._grid.addWidget(label, row, 0)
+        self._grid.addWidget(widget, row, 1, Qt.AlignLeft)
 
     def _on_edit(self, *_):
         self._sync_enabled()
@@ -250,28 +259,25 @@ class SettingsTab(QWidget):
             "clock shifts an hour at DST changes. A zone with DST follows the local clock "
             "instead, but blocks across a change are drawn an hour too long or short.",
             "chart and table")
-        date_group = QGroupBox("")
-        date_layout = QHBoxLayout(date_group)
+        # Date format: a row of the Display block (what the program shows).
         date_tip = ("How dates are shown: the Sleep log table (and how dates typed there are "
                     "read), the chart's row dates, hover and crosshair texts, info lines, "
-                    "messages, PDF pages and the date pickers. Files keep their own formats. "
-                    "Shared by all themes.")
-        date_label = QLabel("Dates as")
-        date_label.setToolTip(date_tip)
+                    "messages, PDF pages and the date pickers. System locale: the short date "
+                    "format set in the operating system (with a 4-digit year). Files keep "
+                    "their own formats. Shared by all themes.")
         self.date_format_combo = QComboBox()
         for key, (text, _fmt, _qt) in DATE_FORMATS.items():
-            self.date_format_combo.addItem(text, key)
+            if key != LOCALE:
+                self.date_format_combo.addItem(text, key)
+        self.date_format_combo.addItem(f"{LOCALE_LABEL}: {locale_example()}", LOCALE)
         self.date_format_combo.setCurrentIndex(
             max(self.date_format_combo.findData(s.date_format), 0))
         self.date_format_combo.setToolTip(date_tip)
         self.date_format_combo.currentIndexChanged.connect(self._on_date_format)
-        date_layout.addWidget(date_label)
-        date_layout.addWidget(self.date_format_combo)
-        date_layout.addStretch(1)
+        self.display_block.add_row("Date format", self.date_format_combo, date_tip)
         tz_frame, _ = frame_with_flow(
             grid.block("Records (the sleep logs)", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
-            grid.block("Date format", date_group, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
 
@@ -1457,7 +1463,7 @@ class SettingsTab(QWidget):
                       self.display_block.iana_combo, self.display_block.dst_combo,
                       self.row_stats_combo, self.tau_tick_combo, self.proj_combo,
                       self.moon_combo, self.phase_line_combo, self.stair_track_combo,
-                      self.stair_mode_combo, self.pg_combo):
+                      self.stair_mode_combo, self.pg_combo, self.date_format_combo):
             color_combo(combo, "settings")  # one shared row for this tab
         align_spin_sliders(page)
         self.scroll.setWidget(page)

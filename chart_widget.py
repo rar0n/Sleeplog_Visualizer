@@ -61,7 +61,7 @@ from dateformat import D, DT
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import astuple, dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from matplotlib.colors import to_rgba
 from matplotlib.path import Path as MplPath
@@ -484,7 +484,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # Sunday row labels, row labels shrunk to fit the rows instead of
         # thinned, and a left margin (None = chart_margins_px's).
         self.row_gap_px = 1.5
-        self.sunday_color: str | None = None
+        self.sunday_color: str | None = None  # Sundays' row dates (None: text color)
+        self.today_color: str | None = None  # today's row date, always shown (None: as others)
         self.label_fit_rows = False
         self.moon_view = "north"  # MOON_VIEWS key
         self.label_max_pt: float | None = None  # paper: date label size (pt), at most
@@ -1052,6 +1053,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
         # collection (far cheaper to build and draw than one per row).
         bars_by_color: dict[str, list] = {}
         dst_tints: list = []
+        today_date = display_tz.from_utc(datetime.now(timezone.utc)).date()
+        # Rows overlap (double plot: each row starts a day after the one
+        # above): today's row is the one up to the next row's start.
+        row_step = rows[1][0] - rows[0][0] if len(rows) > 1 else timedelta(hours=total_hours)
         for row_i, (row_start, segments) in enumerate(rows):
             y = row_i
             y0, y1 = y - bar_half_height, y + bar_half_height
@@ -1065,18 +1070,24 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 segs_with_state.append((seg_start, seg_end, state))
             self._last_rows.append((row_start, segs_with_state))
 
+            # Today's row: the row (up to the next row's start) that holds today.
+            today = bool(self.today_color) and \
+                row_start.date() <= today_date < (row_start + row_step).date()
             if row_start.day == 1 or (row_i == 0 and self._row_label_shown(
                     row_start.replace(day=1), label_step, row_start)):
                 label = row_start.strftime(D())
-            elif self._row_label_shown(row_start, label_step):
+            elif self._row_label_shown(row_start, label_step) or today:
                 label = row_start.strftime("%d")
             else:
                 label = ""
             if label:
-                sunday = self.sunday_color and row_start.weekday() == 6
+                color = c["text"]
+                if self.sunday_color and row_start.weekday() == 6:
+                    color = self.sunday_color
+                if today:
+                    color = self.today_color
                 ax.text(0 if label_kw else -1, y, label, ha="right", va="center",
-                        color=self.sunday_color if sunday else c["text"], fontsize=label_pt,
-                        **label_kw)
+                        color=color, fontsize=label_pt, **label_kw)
 
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
