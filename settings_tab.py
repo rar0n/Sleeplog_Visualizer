@@ -53,7 +53,7 @@ from custom_widgets import (
 )
 from settings_manager import QUIET_KEYS, SETTINGS_PATH, AppSettings
 from settings_page import L2Grid, frame_with_flow, italic_note, section, subgroup_block
-from themes import COLOR_TABLES, OWN_COMBOS, color_button, color_combo, theme_names
+from themes import COLOR_TABLES, color_button, color_combo, theme_names
 from timezone_settings import DSTRule, TimezoneSettings, TZMode
 
 if TYPE_CHECKING:
@@ -1432,19 +1432,12 @@ class SettingsTab(QWidget):
         layout.addStretch(1)
         grid.apply(page)
         # Drop-down lists with colors of their own (GUI -> Drop-down list colors).
-        for combo, name in ((self.recording_block.iana_combo, "tz_records_zone"),
-                            (self.recording_block.dst_combo, "tz_records_dst"),
-                            (self.display_block.iana_combo, "tz_display_zone"),
-                            (self.display_block.dst_combo, "tz_display_dst"),
-                            (self.row_stats_combo, "row_stats"),
-                            (self.tau_tick_combo, "tau_ticks"),
-                            (self.proj_combo, "settings_projection"),
-                            (self.moon_combo, "moon_phases"),
-                            (self.phase_line_combo, "phase_lines"),
-                            (self.stair_track_combo, "stair_track"),
-                            (self.stair_mode_combo, "stair_middle"),
-                            (self.pg_combo, "periodogram")):
-            color_combo(combo, name)
+        for combo in (self.recording_block.iana_combo, self.recording_block.dst_combo,
+                      self.display_block.iana_combo, self.display_block.dst_combo,
+                      self.row_stats_combo, self.tau_tick_combo, self.proj_combo,
+                      self.moon_combo, self.phase_line_combo, self.stair_track_combo,
+                      self.stair_mode_combo, self.pg_combo):
+            color_combo(combo, "settings")  # one shared row for this tab
         align_spin_sliders(page)
         self.scroll.setWidget(page)
         outer.addWidget(self.scroll, stretch=1)
@@ -1532,9 +1525,7 @@ class SettingsTab(QWidget):
         index = combo.findData(self.window.settings.look_value(key))
         combo.setCurrentIndex(max(index, 0))
         combo.setToolTip(tooltip)
-        name = "ma_style" if key.startswith("ma_") and key.endswith("_style") else key
-        if name in OWN_COMBOS:
-            color_combo(combo, name)
+        color_combo(combo, "settings")  # GUI -> Drop-down list colors, shared
         combo.currentIndexChanged.connect(handler or self._on_plot_look)
         self.look_combos[key] = combo
         return combo
