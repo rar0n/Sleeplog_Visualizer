@@ -597,6 +597,22 @@ def install_wrapped_tooltips():
     app.installEventFilter(_tooltip_filter)
 
 
+# Long work on the GUI thread (the FlowLayout order search, startup steps)
+# calls busy_tick() now and then; while the startup splash is up it moves
+# its bar and answers Cancel (splash.StartupSplash.tick). None: nothing.
+_busy_hook = None
+
+
+def set_busy_hook(fn) -> None:
+    global _busy_hook
+    _busy_hook = fn
+
+
+def busy_tick() -> None:
+    if _busy_hook is not None:
+        _busy_hook()
+
+
 class FlowLayout(QLayout):
     """The Settings tab's one layout engine ("Tetris" packer), used at
     every level -- a section's Level 2 blocks, and a Level 2 block's
@@ -652,6 +668,38 @@ class FlowLayout(QLayout):
     # Above this many items the breakpoint shortcut (_breakpoints) is off.
     _MAX_BREAKPOINT_ITEMS = 12
 
+    # Searched orders kept between runs: repr(signature) -> item indexes in
+    # order. load_order_cache() at start, save_order_cache() at the end; the
+    # signature holds every size, so a changed font or block gets a new search.
+    _disk_orders: dict = {}
+    _disk_dirty = False
+
+    @classmethod
+    def load_order_cache(cls, path) -> None:
+        import json
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                cls._disk_orders = {k: v for k, v in data.items() if isinstance(v, list)}
+        except (OSError, ValueError):
+            cls._disk_orders = {}
+        cls._disk_dirty = False
+
+    @classmethod
+    def save_order_cache(cls, path, limit: int = 400) -> None:
+        """Writes the orders if any are new (at most `limit`, newest kept)."""
+        import json
+        if not cls._disk_dirty:
+            return
+        items = list(cls._disk_orders.items())[-limit:]
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(dict(items), f)
+            cls._disk_dirty = False
+        except OSError:
+            pass
+
     def __init__(
         self, parent=None, h_spacing: int = 16, v_spacing: int = 0, reorder: bool = True,
         pin_first: bool = True,
@@ -668,6 +716,12 @@ class FlowLayout(QLayout):
         # changing -- Qt propagates that up to here).
         self._arrange_cache = {}
         self._height_cache = {}
+        # Searched arrangements that outlive invalidate(): (width, the items'
+        # sizes) -> the order found. Qt invalidates the layout many times
+        # while a page is first shown and scrolled (polish, fonts, size
+        # hints settling) mostly with nothing really changed; without this
+        # each time meant a new order search (seconds on the Settings tab).
+        self._order_cache = {}
         self.setContentsMargins(0, 0, 0, 0)
 
     def addItem(self, item):
@@ -761,6 +815,8 @@ class FlowLayout(QLayout):
             # width -- heightForWidth is the one Qt keeps consistent.
             height = self._items[index].heightForWidth(width)
             self._height_cache[key] = height
+            if _busy_hook is not None:
+                _busy_hook()
         return height
 
     def _place(self, entry, placed, avail: int):
@@ -900,6 +956,8 @@ class FlowLayout(QLayout):
         def dfs(placed, remaining, total, right, inversions, sum_y, sum_x, height_only):
             if perf_counter() > deadline:
                 return
+            if _busy_hook is not None:
+                _busy_hook()  # the splash: bar and Cancel (throttled there)
             if not remaining:
                 consider(list(placed), total)
                 return
@@ -982,10 +1040,27 @@ class FlowLayout(QLayout):
                 self._arrange_cache[avail] = cached
                 return cached
         if self._reorder and 1 < len(entries) <= self._MAX_REORDER_ITEMS:
-            # A search per width is only affordable where widths between
-            # breakpoints share one result (bucketed); otherwise stay brief.
-            budget = self._SEARCH_BUDGET_BUCKETED if bucket is not None else self._SEARCH_BUDGET
-            best = self._search(entries, avail, budget)
+            # Same items, same sizes, same width (or bucket) as a search
+            # before: pack that order again (cheap) instead of searching.
+            sig = (bucket if bucket is not None else avail, entries,
+                   tuple(self._item_height(e, e[1]) for e in entries))
+            order = self._order_cache.get(sig)
+            if order is None:  # found in an earlier run (order_cache_file)?
+                saved = FlowLayout._disk_orders.get(repr(sig))
+                by_index = {e[0]: e for e in entries}
+                if saved is not None and all(i in by_index for i in saved):
+                    order = tuple(by_index[i] for i in saved)
+            best = self._pack(list(order), avail) if order is not None else None
+            if best is None:
+                # A search per width is only affordable where widths between
+                # breakpoints share one result (bucketed); otherwise stay brief.
+                budget = self._SEARCH_BUDGET_BUCKETED if bucket is not None else self._SEARCH_BUDGET
+                best = self._search(entries, avail, budget)
+                if len(self._order_cache) > 256:
+                    self._order_cache.clear()
+                self._order_cache[sig] = tuple(e for e, *_rest in best[0])
+                FlowLayout._disk_orders[repr(sig)] = [e[0] for e, *_rest in best[0]]
+                FlowLayout._disk_dirty = True
         else:
             result = self._pack(list(entries), avail)
             best = result if result is not None else ([], 0)

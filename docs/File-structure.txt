@@ -30,6 +30,7 @@ dateformat.py          -    50 - Settings -> Time Zones -> Date format: D() / DT
 status_row.py          -    60 - StatusRow: a tab's bottom line (status text, progress bar, optional button), keeps its height
 default_settings.json  -   n/a - shipped defaults (tracked); same format as the user's file
 sleeplog_settings.json -   n/a - your saved settings (next to main.py, gitignored)
+sleeplog_layout_cache.json - n/a - Settings block arrangements found before (FlowLayout order cache, gitignored, safe to delete)
 run_sleeplog.sh        -   n/a - launcher, uses ./venv if present
 requirements.txt       -   n/a - Python packages
 

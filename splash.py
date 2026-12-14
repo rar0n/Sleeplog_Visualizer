@@ -2,7 +2,9 @@
 StartupSplash: the small window shown while the app starts -- the app's
 name, author and version, what is being done right now, and a progress bar
 that moves one step per startup stage (MainWindow._startup_step, called
-from main.py and MainWindow.__init__). Copied from DirComp (splash.py).
+from main.py and MainWindow.__init__), and creeps on inside a stage while
+long work calls custom_widgets.busy_tick() (tick(): also answers Cancel).
+Copied from DirComp (splash.py).
 
 Drawn in the saved theme's colors (startup_colors below: GUI text and
 background, group border, progress bar = highlight).
@@ -23,6 +25,7 @@ polish events and Qt's own queued calls (checked with a long log: combo box
 lists, scroll areas, the table), which would run at the first pass anyway.
 """
 
+import math
 import sys
 import time
 
@@ -38,7 +41,12 @@ class _HoldBack(QObject):
     and layout-request events meant for anything but the splash (see the
     module docstring), lets the rest (the Cancel click) through."""
 
-    _HELD = (QEvent.Timer, QEvent.LayoutRequest)
+    # Timers and layout passes of the half-built window, and any input to it
+    # (a click on the main window while it is still being set up would run
+    # its handlers in the middle of a step).
+    _HELD = (QEvent.Timer, QEvent.LayoutRequest, QEvent.MouseButtonPress,
+             QEvent.MouseButtonRelease, QEvent.MouseButtonDblClick, QEvent.MouseMove,
+             QEvent.Wheel, QEvent.KeyPress, QEvent.KeyRelease, QEvent.ShortcutOverride)
 
     def __init__(self, splash: "StartupSplash"):
         super().__init__()
@@ -78,6 +86,14 @@ class StartupSplash(QWidget):
     # Shortest time it stays up, counted from when it was first painted, so
     # it is seen even when startup is quick (see wait_min_visible).
     MIN_VISIBLE = 0.6
+
+    # The bar has this many units per step, so tick() can move it inside a
+    # step; and tick() does its work at most this often (seconds).
+    _UNITS = 100
+    _TICK_EVERY = 0.04
+    # Within a step the bar creeps toward the next step's start (never
+    # reaching it): this many seconds to cover about 63% of the way.
+    _CREEP_S = 0.8
 
     def __init__(self, title: str, subtitle: str, steps: int, colors: dict):
         """`steps`: how many step() calls to expect -- the bar is full after
@@ -129,8 +145,11 @@ class StartupSplash(QWidget):
         layout.addWidget(self._status)
         self._bar = QProgressBar()
         self._bar.setTextVisible(False)
-        self._bar.setRange(0, max(1, steps))
+        self._bar.setRange(0, max(1, steps) * self._UNITS)
         self._bar.setValue(0)
+        self._step_no = 0
+        self._step_started = time.monotonic()
+        self._last_tick = 0.0
         layout.addWidget(self._bar)
         # Fixed (so a long status line can't stretch it mid-start), but at
         # least as wide as the title needs at this font size.
@@ -195,14 +214,36 @@ class StartupSplash(QWidget):
         self._check_cancel()
 
     def step(self, text: str):
-        """One startup stage begins: `text` is what is being done now."""
-        value = self._bar.value() + 1
-        if value > self._bar.maximum():
-            self._bar.setMaximum(value)
+        """One startup stage begins: `text` is what is being done now. The
+        bar shows the stages before it as done; tick() moves it on inside
+        this one."""
+        self._step_no += 1
+        value = (self._step_no - 1) * self._UNITS
+        if value + self._UNITS > self._bar.maximum():
+            self._bar.setMaximum(value + self._UNITS)
         self._bar.setValue(value)
+        self._step_started = time.monotonic()
         self._status.setText(text)
         self.repaint()
         self._poll()
+        self._last_tick = time.monotonic()
+
+    def tick(self):
+        """Called often from long work inside a step (custom_widgets.busy_tick,
+        set up by main.py): at most every _TICK_EVERY seconds, the bar creeps
+        on within the step and Cancel is answered."""
+        now = time.monotonic()
+        if now - self._last_tick < self._TICK_EVERY:
+            return
+        self._last_tick = now
+        share = 1.0 - math.exp(-(now - self._step_started) / self._CREEP_S)
+        base = max(self._step_no - 1, 0) * self._UNITS
+        value = base + int(share * 0.95 * self._UNITS)
+        if value != self._bar.value():
+            self._bar.setValue(value)
+            self._bar.repaint()
+        self._poll()
+        self._last_tick = time.monotonic()
 
     def wait_min_visible(self):
         """Holds startup until it has been up for MIN_VISIBLE seconds (with
@@ -225,5 +266,7 @@ class StartupSplash(QWidget):
 
     def finish(self):
         """Gone -- once the main window is up."""
+        from custom_widgets import set_busy_hook
+        set_busy_hook(None)
         self.close()
         self.deleteLater()

@@ -34,6 +34,7 @@ themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
 
+from custom_widgets import busy_tick
 from dateformat import DATE_FORMATS, RECORD_FORMATS, LOCALE, LOCALE_LABEL, locale_example, qt_date
 
 from typing import TYPE_CHECKING
@@ -244,6 +245,7 @@ class SettingsTab(QWidget):
         global_frame, self._global_flow = frame_with_flow(grid.block("Theme", theme_group, "third"),
                                           grid.block("Positions", positions_group, "third"))
         layout.addWidget(section("Global Settings", global_frame, space_above=False))
+        busy_tick()  # startup splash: bar, Cancel
 
         # ---- Time Zones ----
         self.recording_block = TimezoneBlock(
@@ -295,6 +297,7 @@ class SettingsTab(QWidget):
             grid.block("Display", self.display_block, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
+        busy_tick()  # startup splash: bar, Cancel
 
         # ---- PDF export ----
         pdf_text_group = QGroupBox("")
@@ -353,6 +356,7 @@ class SettingsTab(QWidget):
         pdf_frame, _ = frame_with_flow(grid.block("Text and lines", pdf_text_group, "half"),
                                        grid.block("Chart rows", pdf_rows_group, "half"))
         layout.addWidget(section("PDF export", pdf_frame))
+        busy_tick()  # startup splash: bar, Cancel
         self.recording_block.changed.connect(self._on_time_zones)
         self.display_block.changed.connect(self._on_time_zones)
 
@@ -416,6 +420,7 @@ class SettingsTab(QWidget):
             grid.block("Disabled controls", disabled_group, "half"),
             grid.block("Scrollbars", sb_group, "half"))
         layout.addWidget(section("GUI", gui_frame))
+        busy_tick()  # startup splash: bar, Cancel
 
         # ---- Chart ----
         rows_group = QGroupBox("")
@@ -1462,6 +1467,7 @@ class SettingsTab(QWidget):
             analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
         layout.addWidget(section("Graphs", analysis_frame))
+        busy_tick()  # startup splash: bar, Cancel
 
 
         # ---- further color tables, once in use ----
@@ -1470,6 +1476,7 @@ class SettingsTab(QWidget):
                 continue
             frame, _ = frame_with_flow(grid.block("Colors", self._color_block(title), "half"))
             layout.addWidget(section(title, frame))
+            busy_tick()  # startup splash: bar, Cancel
 
         layout.addStretch(1)
         grid.apply(page)

@@ -116,6 +116,7 @@ from PySide6.QtWidgets import (
 )
 
 import analysis as A
+from custom_widgets import busy_tick
 
 if TYPE_CHECKING:
     from main_window import MainWindow
@@ -4013,6 +4014,7 @@ class AnalysisTab(QWidget):
         for i, cell in enumerate(self.cells):
             cell._sync_n24_enabled()  # Naps follows Ignore naps
             cell.draw(result, start, end, range_text, options)
+            busy_tick()  # startup splash: bar, Cancel
             if i + 1 < n and time.monotonic() - began > PROGRESS_DELAY_S:
                 bar.setFormat("Drawing plots: %v of %m")
                 bar.setRange(0, n)

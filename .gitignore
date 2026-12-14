@@ -7,4 +7,5 @@ dist/
 *.egg-info/
 # per-user files the program writes:
 sleeplog_settings.json
+sleeplog_layout_cache.json
 settings.json

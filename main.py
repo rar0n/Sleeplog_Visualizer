@@ -11,6 +11,7 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 from custom_widgets import install_spinbox_wheel_guard, install_wrapped_tooltips
+from custom_widgets import set_busy_hook
 from constants import APP_AUTHOR, APP_NAME, APP_VERSION
 from main_window import STARTUP_STEPS, MainWindow
 from settings_manager import AppSettings
@@ -32,11 +33,14 @@ def main():
     splash = StartupSplash(APP_NAME, f"(C) {APP_AUTHOR}  {APP_VERSION}", STARTUP_STEPS,
                            startup_colors(theme))
     splash.show_centered()
+    set_busy_hook(splash.tick)  # long work inside a step moves the bar, answers Cancel
     win = MainWindow(settings, splash)
     splash.step("Opening window")
     splash.wait_min_visible()
     win.show_as_saved()
     app.processEvents()  # the window's first layout and paint, still under the splash
+    splash.step("Laying out the settings")
+    win.prepare_settings_page()
     win.end_startup()
     splash.finish()
     sys.exit(app.exec())

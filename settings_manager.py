@@ -61,6 +61,9 @@ from timezone_settings import TimezoneSettings, TZMode, DSTRule
 
 APP_DIR = Path(__file__).resolve().parent
 SETTINGS_PATH = APP_DIR / "sleeplog_settings.json"
+# Settings page block arrangements found in earlier runs (custom_widgets.
+# FlowLayout order cache), so the slow search runs once per size, not per start.
+LAYOUT_CACHE_PATH = APP_DIR / "sleeplog_layout_cache.json"
 DEFAULTS_PATH = APP_DIR / "default_settings.json"
 LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 

@@ -610,7 +610,7 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
     # Group frames and italic notes (settings_page.italic_note sets the
     # object name). In the app stylesheet, so a theme change restyles
     # every one at once.
-    app.setStyleSheet(
+    sheet = (
         f"QGroupBox {{ border: 1px solid {ui['group_border']}; border-radius: 4px; "
         f"margin-top: 0px; padding-top: 2px; }}\n"
         f"QLabel#{NOTE_OBJECT_NAME} {{ color: {ui['note_text']}; font-style: italic; }}\n"
@@ -626,6 +626,11 @@ def apply_ui_theme(app: QApplication, theme: dict[str, dict[str, str]], disabled
         f"selection-color: {ui['combo_selected_text']}; "
         f"selection-background-color: {ui['combo_selected']}; }}\n"
     )
+    # Only when it changed: setting the app stylesheet re-polishes every
+    # widget (about 2 s with a long log at startup, where main.py has
+    # already set the same sheet before the window was built).
+    if app.styleSheet() != sheet:
+        app.setStyleSheet(sheet)
 
 
 def color_button(button, name: str, ui: dict[str, str] | None = None):

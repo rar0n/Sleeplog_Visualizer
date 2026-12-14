@@ -137,3 +137,10 @@ Also: restore the scroll position after a rebuild (`scroll_value` captured befor
 - `statistics_ops.py`: `_on_tree_expand_collapse_for_timeline` skips work when recursive, or when `_tree_rebuild_pending` or `_bulk_expand_pending` is set. `_maybe_refresh_pane_timeline_throttled` (0.2 s) is used inside bulk walks, with one unthrottled refresh at the end. `_sync_timeline_selection` skips under `_bulk_select_guard` and during rebuilds. `_scroll_tree_to_first_selected` uses `_iter_visible_items`. `QTreeWidgetItemIterator` crashed reliably when a tree was rebuilt right after the search. `scrollToItem` silently expands collapsed ancestors, so only scroll to rows that are already visible.
 - `binning.py`: pure-float bin-axis strategies with no file or Qt knowledge, so it is reusable. Bins snap to calendar or decade grids so panning never changes bin width. It has a log mode for size.
 - `panes.py`: a plain state bag per pane (no Qt parent tree). Keep per-pane state there, so a cosmetic UI rebuild doesn't lose it.
+
+## 6. Sleeplog Visualizer additions (2026-12-15)
+- **A layout cache that dies with invalidate() isn't a cache at first show.** Qt invalidates a layout many times while a page is polished, first shown and scrolled. A costly heightForWidth (FlowLayout's order search) must keep its results by the inputs that decide them (width, item sizes), not until the next invalidate. Saving them to disk makes later starts skip the search entirely.
+- **Lay out hidden tabs under the splash.** A hidden widget gets no resize events; resize the scroll area's page yourself to the width it will get and activate() its layout.
+- **Setting the same app stylesheet again still re-polishes every widget.** Compare with app.styleSheet() first.
+- **QHeaderView.ResizeToContents on one column of a big model** reads every row of it on each section resize of any column. Fit fixed widths from a sample text instead.
+- **Splash responsiveness:** a time-throttled tick hook (bar + processEvents with a hold-back filter) called from inside long loops; also hold back input events to the half-built window.

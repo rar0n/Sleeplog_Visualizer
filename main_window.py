@@ -21,7 +21,8 @@ from constants import WINDOW_TITLE
 from data_model import SleepLog, SleepLogError
 from data_tab import DataTab
 from save_load_tab import SaveLoadTab
-from settings_manager import AppSettings
+from custom_widgets import FlowLayout, busy_tick
+from settings_manager import LAYOUT_CACHE_PATH, AppSettings
 from settings_tab import SettingsTab
 from marker_scrollbar import apply_scrollbar_theme
 from themes import apply_ui_theme, resolve_theme
@@ -29,7 +30,7 @@ from themes import apply_ui_theme, resolve_theme
 
 # Steps the startup splash's bar is sized for (_startup_step calls, plus
 # main.py's "Opening window").
-STARTUP_STEPS = 9
+STARTUP_STEPS = 10
 
 
 class MainWindow(QMainWindow):
@@ -43,6 +44,7 @@ class MainWindow(QMainWindow):
         self.setMinimumWidth(800)
 
         self.settings = settings or AppSettings.load()
+        FlowLayout.load_order_cache(LAYOUT_CACHE_PATH)
         self.apply_window_size()
         # The active theme, resolved (built-in colors + overrides); see apply_theme().
         self.theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
@@ -107,6 +109,7 @@ class MainWindow(QMainWindow):
         """Startup is over: the splash is gone, redraws go on as usual."""
         self._splash = None
         self._starting = False
+        FlowLayout.save_order_cache(LAYOUT_CACHE_PATH)  # what startup searched
 
     # ---------- applying settings ----------
 
@@ -193,6 +196,21 @@ class MainWindow(QMainWindow):
             self.showMaximized()
         else:
             self.showNormal()
+
+    def prepare_settings_page(self):
+        """Under the splash, once the window has its size: lay out the
+        (hidden) Settings page at the width it will get, so its block
+        arrangements are searched now (or found in the layout cache)
+        rather than on the first visit to the tab."""
+        from PySide6.QtWidgets import QStyle
+        scroll = self.settings_tab.scroll
+        page = scroll.widget()
+        size = self.tabs.currentWidget().size()
+        bar = scroll.style().pixelMetric(QStyle.PM_ScrollBarExtent)
+        width = max(size.width() - bar, 100)
+        page.resize(width, max(page.heightForWidth(width), 1))
+        if page.layout() is not None:
+            page.layout().activate()
 
     def capture_window_size(self):
         """Store the window's size in the settings (Save Settings). When
@@ -364,6 +382,7 @@ class MainWindow(QMainWindow):
     def on_log_changed(self):
         self.log_revision += 1
         self.chart_tab.refresh()
+        busy_tick()  # startup splash: bar, Cancel
         if self.selection is not None and (len(self.log.timestamps) != self._selection_entry_count
                                            or id(self.log) != self._selection_log_id):
             # Another log, or entries added or removed: the indices no
@@ -371,7 +390,9 @@ class MainWindow(QMainWindow):
             self.set_selection(None)
         else:
             self.chart_tab.show_selection(self.chart_tab.canvas.selection)
+        busy_tick()
         self.chart_tab.refresh_stats()
+        busy_tick()
         self.analysis_tab.refresh()
 
     def showEvent(self, event):
@@ -415,4 +436,5 @@ class MainWindow(QMainWindow):
         # positions) is always kept; unsaved settings only if saved above.
         self._record_view_positions()
         self.settings.save_quiet()
+        FlowLayout.save_order_cache(LAYOUT_CACHE_PATH)
         super().closeEvent(event)

@@ -97,7 +97,8 @@ class DataTab(QWidget):
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setItemDelegateForColumn(NOTES_COL, NotesDelegate(self.table))
         self.table.setItemDelegateForColumn(COL_MARK, MarkDelegate(self.table))
-        self.table.horizontalHeader().setSectionResizeMode(COL_MARK, QHeaderView.ResizeToContents)
+        # Mark: fixed, fitted in fit_columns. (ResizeToContents read every
+        # row's Mark on each column resize: about 1 s at start with a long log.)
         for col in DATE_COLS:
             self.table.setItemDelegateForColumn(col, DateDelegate(self.table))
         for col in RATING_COLS:
@@ -151,7 +152,9 @@ class DataTab(QWidget):
         digit = max(fm.horizontalAdvance(str(d)) for d in range(10))
         pad = 2 * fm.horizontalAdvance(" ") + 8  # two spaces + the cell's own margins
         header = self.table.horizontalHeader()
-        for col, sample in FIT_SAMPLES.items():
+        samples = dict(FIT_SAMPLES)
+        samples[COL_MARK] = max(MARKS.values(), key=fm.horizontalAdvance)
+        for col, sample in samples.items():
             text = sum(digit if ch == "0" else fm.horizontalAdvance(ch) for ch in sample)
             title = str(self.model.headerData(col, Qt.Horizontal) or "")
             head = max(hfm.horizontalAdvance(line) for line in title.split("\n")) + 16

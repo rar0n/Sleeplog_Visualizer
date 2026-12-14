@@ -1,6 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.15.1  Speed: FlowLayout order cache (in memory + sleeplog_layout_cache.json), Settings
+  laid out under the splash, no second app stylesheet at start, fixed Mark column; splash bar
+  moves and Cancel answers inside each step
 - 2026.12.14.3  Records date format (Auto-detect / year / day / month first) for Sleeplog .txt
   files; table dates read in any format, shown as Display's
 - 2026.12.14.2  Chart: Sundays' dates red, today's orange (Settings -> GUI -> Colors); Date format
