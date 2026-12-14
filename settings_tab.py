@@ -34,7 +34,7 @@ themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
 
-from dateformat import DATE_FORMATS, LOCALE, LOCALE_LABEL, locale_example, qt_date
+from dateformat import DATE_FORMATS, RECORD_FORMATS, LOCALE, LOCALE_LABEL, locale_example, qt_date
 
 from typing import TYPE_CHECKING
 
@@ -275,6 +275,21 @@ class SettingsTab(QWidget):
         self.date_format_combo.setToolTip(date_tip)
         self.date_format_combo.currentIndexChanged.connect(self._on_date_format)
         self.display_block.add_row("Date format", self.date_format_combo, date_tip)
+        rec_tip = ("How the dates in Sleeplog text files (.txt) are read, on Open and Import: "
+                   "the order of day, month and year (any of . - / between them). "
+                   "Auto-detect: year first when it has 4 digits first; else a number over 12 "
+                   "tells day from month; when every one is 12 or less, the Display format's "
+                   "order (and a message says so). Saving always writes the standard Sleeplog "
+                   "format (yyyy.MM.dd HH:mm). JSON and Sleepmeter FE files have their own "
+                   "fixed formats. Takes effect on the next Open / Import. Shared by all themes.")
+        self.records_date_combo = QComboBox()
+        for key, text in RECORD_FORMATS.items():
+            self.records_date_combo.addItem(text, key)
+        self.records_date_combo.setCurrentIndex(
+            max(self.records_date_combo.findData(s.records_date_format), 0))
+        self.records_date_combo.setToolTip(rec_tip)
+        self.records_date_combo.currentIndexChanged.connect(self._on_records_date_format)
+        self.recording_block.add_row("Date format", self.records_date_combo, rec_tip)
         tz_frame, _ = frame_with_flow(
             grid.block("Records (the sleep logs)", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
@@ -1463,7 +1478,8 @@ class SettingsTab(QWidget):
                       self.display_block.iana_combo, self.display_block.dst_combo,
                       self.row_stats_combo, self.tau_tick_combo, self.proj_combo,
                       self.moon_combo, self.phase_line_combo, self.stair_track_combo,
-                      self.stair_mode_combo, self.pg_combo, self.date_format_combo):
+                      self.stair_mode_combo, self.pg_combo, self.date_format_combo,
+                      self.records_date_combo):
             color_combo(combo, "settings")  # one shared row for this tab
         align_spin_sliders(page)
         self.scroll.setWidget(page)
@@ -1774,6 +1790,10 @@ class SettingsTab(QWidget):
         self.window.chart_tab.refresh()
         self.window.analysis_tab.refresh()
         self._changed()
+
+    def _on_records_date_format(self, *_):
+        self.window.settings.records_date_format = self.records_date_combo.currentData()
+        self._changed()  # used on the next Open / Import
 
     def _on_date_format(self, *_):
         self.window.settings.date_format = self.date_format_combo.currentData()
@@ -2113,6 +2133,10 @@ class SettingsTab(QWidget):
         self.date_format_combo.setCurrentIndex(
             max(self.date_format_combo.findData(s.date_format), 0))
         self.date_format_combo.blockSignals(False)
+        self.records_date_combo.blockSignals(True)
+        self.records_date_combo.setCurrentIndex(
+            max(self.records_date_combo.findData(s.records_date_format), 0))
+        self.records_date_combo.blockSignals(False)
         for box, on in ((self.trend_sel_check, s.trend_fit_selection),
                         (self.fourier_day_check, s.fourier_keep_day),
                         (self.proj_naps_check, s.projection_use_naps),

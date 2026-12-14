@@ -394,7 +394,7 @@ class SaveLoadTab(QWidget):
     def _read_sleeplog(self, path: str):
         self.show_progress(f"Reading {Path(path).name}", 0, 1)
         try:
-            return SleepLog.load(path)
+            log, result = SleepLog.load(path, self.window.settings.records_date_format)
         except (SleepLogError, ValueError, OSError) as e:
             self.progress_done()
             QMessageBox.critical(self, "Read error", f"{Path(path).name}: {e}")
@@ -402,6 +402,15 @@ class SaveLoadTab(QWidget):
             return None, None
         finally:
             self.progress_done()
+        if result is not None and result.date_order_guessed and result.timestamps:
+            # Auto-detect couldn't tell day and month apart (all 12 or less).
+            from dateformat import RECORD_FORMATS
+            self.log_message(f"{Path(path).name}: every day and month in it is 12 or less, so "
+                             f"its dates were read as "
+                             f"{RECORD_FORMATS[result.date_order].split(' (')[0].lower()} (as "
+                             f"Settings \u2192 Time Zones \u2192 Display). If that's wrong, pick "
+                             f"the order under Records and open it again.")
+        return log, result
 
     @staticmethod
     def _tz_text(tz: TimezoneSettings) -> str:

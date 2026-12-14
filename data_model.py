@@ -25,7 +25,9 @@ from datetime import datetime
 from pathlib import Path
 
 
-LOG_LINE_RE = re.compile(r"^(\d{4}\.\d{2}\.\d{2} \d{2}:\d{2})(?:\s+.*)?$")
+# Any date order and separator (Settings -> Time Zones -> Records -> Date
+# format): date, space(s) or T, H:MM or HH:MM, then anything.
+ANY_LINE_RE = re.compile(r"^(\d{1,4})[./\-](\d{1,2})[./\-](\d{1,4})[ T]+(\d{1,2}):(\d{2})(?:\s+.*)?$")
 DATE_FMT = "%Y.%m.%d %H:%M"
 
 # Sleep marks (SleepLog.marks values) and their table labels.
@@ -132,6 +134,11 @@ class ParseResult:
     total_lines: int
     skipped_lines: int  # blank/comment
     group_breaks: set[int] = field(default_factory=set)  # entry index after which a blank line followed
+    # How the dates were read (dateformat.YMD / DMY / MDY), and whether the
+    # numbers left it open (every day and month 12 or less: Auto-detect
+    # then used the Display format's order).
+    date_order: str = "ymd"
+    date_order_guessed: bool = False
 
 
 @dataclass
@@ -187,38 +194,51 @@ class SleepLog:
     # ---------- parsing (plaintext) ----------
 
     @staticmethod
-    def parse_lines(lines: list[str]) -> ParseResult:
+    def parse_lines(lines: list[str], date_order: str = "auto") -> ParseResult:
+        """Sleeplog text lines -> timestamps. date_order: dateformat.YMD /
+        DMY / MDY, or "auto": found from all the file's dates
+        (dateformat.guess_order). Any of . - / between the date's numbers."""
+        from dateformat import RECORD_AUTO, guess_order, make_date
         timestamps: list[datetime] = []
         non_ascending: list[int] = []
         group_breaks: set[int] = set()
         skipped = 0
         pending_blank = False
-
+        # First pass: each entry line's numbers (dates are read after, once
+        # the order is known).
+        entries: list[tuple[int, tuple[str, str, str], int, int, bool]] = []
         for lineno, raw in enumerate(lines, start=1):
             line = raw.strip()
             if not line:
-                if timestamps:
+                if entries:
                     pending_blank = True
                 skipped += 1
                 continue
             if line.startswith("#"):
                 skipped += 1
                 continue
-            match = LOG_LINE_RE.match(line)
+            match = ANY_LINE_RE.match(line)
             if not match:
                 raise SleepLogError(
-                    f"Line {lineno}: '{line}' doesn't start with the expected "
-                    f"format 'yyyy.MM.dd HH:mm'"
+                    f"Line {lineno}: '{line}' doesn't start with a date and time "
+                    f"(like 'yyyy.MM.dd HH:mm')"
                 )
+            a, b, c, hh, mm = match.groups()
+            entries.append((lineno, (a, b, c), int(hh), int(mm), pending_blank))
+            pending_blank = False
+        guessed = False
+        if date_order == RECORD_AUTO:
+            sure = guess_order([e[1] for e in entries], fallback="?")
+            guessed = sure == "?"
+            date_order = guess_order([e[1] for e in entries]) if guessed else sure
+        for lineno, parts, hh, mm, blank_before in entries:
             try:
-                dt = datetime.strptime(match.group(1), DATE_FMT)
+                day = make_date(parts, date_order)
+                dt = datetime(day.year, day.month, day.day, hh, mm)
             except ValueError as e:
                 raise SleepLogError(f"Line {lineno}: {e}") from e
-
-            if pending_blank and timestamps:
+            if blank_before and timestamps:
                 group_breaks.add(len(timestamps) - 1)
-            pending_blank = False
-
             if timestamps and dt <= timestamps[-1]:
                 non_ascending.append(lineno)
             timestamps.append(dt)
@@ -229,18 +249,20 @@ class SleepLog:
             total_lines=len(lines),
             skipped_lines=skipped,
             group_breaks=group_breaks,
+            date_order=date_order,
+            date_order_guessed=guessed,
         )
 
     # ---------- load / save (plaintext) ----------
 
     @classmethod
-    def load(cls, path: str | Path) -> tuple["SleepLog", ParseResult]:
+    def load(cls, path: str | Path, date_order: str = "auto") -> tuple["SleepLog", ParseResult]:
         path = Path(path)
         if path.suffix.lower() == ".json":
             return cls.load_json(path)
         text = path.read_text(encoding="utf-8")
         lines = text.splitlines()
-        result = cls.parse_lines(lines)
+        result = cls.parse_lines(lines, date_order)
         return cls(timestamps=result.timestamps, group_breaks=result.group_breaks, source_path=path), result
 
     def save(self, path: str | Path | None = None) -> Path:
@@ -318,7 +340,7 @@ class SleepLog:
 
     # ---------- import ----------
 
-    def import_and_append(self, path: str | Path) -> ParseResult:
+    def import_and_append(self, path: str | Path, date_order: str = "auto") -> ParseResult:
         """
         Import entries from another file and append them to this log.
         Entries being appended must (as a whole) sort after the current
@@ -330,7 +352,7 @@ class SleepLog:
             other, result = self.load_json(new_path)
         else:
             lines = new_path.read_text(encoding="utf-8").splitlines()
-            result = self.parse_lines(lines)
+            result = self.parse_lines(lines, date_order)
             other = None
 
         if self.timestamps and result.timestamps:

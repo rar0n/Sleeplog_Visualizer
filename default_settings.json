@@ -175,6 +175,7 @@
   "tau_anchor_date": "",
   "tau_anchor_time": "00:00",
   "date_format": "yyyy.mm.dd",
+  "records_date_format": "auto",
   "rec_tz_mode": "iana",
   "rec_iana_name": "Europe/Oslo",
   "rec_manual_utc_offset_hours": 1,

@@ -243,6 +243,9 @@ class AppSettings:
     # How dates are shown everywhere (dateformat.DATE_FORMATS key; files keep
     # their own formats). Settings -> Time Zones -> Date format, global.
     date_format: str = "yyyy.mm.dd"
+    # How dates in Sleeplog text files are read (dateformat.RECORD_FORMATS:
+    # "auto", "ymd", "dmy", "mdy"). Settings -> Time Zones -> Records, global.
+    records_date_format: str = "auto"
     # Verify log (Sleep log): list sleeps over / wakes over / sleeps under
     # these limits (0 = that check off). Remembered by the dialog.
     verify_long_sleep_hours: int = 22

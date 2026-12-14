@@ -64,7 +64,8 @@ class MainWindow(QMainWindow):
         if self.settings.last_log_path:
             self._startup_step("Reading the sleep log")
             try:
-                self.log, _ = SleepLog.load(self.settings.last_log_path)
+                self.log, _ = SleepLog.load(self.settings.last_log_path,
+                                           self.settings.records_date_format)
             except (SleepLogError, ValueError, OSError):
                 self.log = SleepLog()
         else:

@@ -32,7 +32,7 @@ from data_model import (
     DATE_FMT, DREAM_MOOD_RANGE, MARKS, PAIR_FIELDS, SLEEP_QUALITY_RANGE, SleepLog, dream_quality,
     dream_text, set_dream_mood,
 )
-from dateformat import D, qt_date
+from dateformat import D, parse_date, qt_date
 from timezone_settings import TimezoneSettings
 
 TIME_ONLY_FMT = "%H:%M"
@@ -146,7 +146,7 @@ class DateDelegate(QStyledItemDelegate):
     def setEditorData(self, editor, index):
         text = index.data(Qt.EditRole) or ""
         try:
-            d = datetime.strptime(text, D()).date()
+            d = parse_date(text)
             editor.setDate(QDate(d.year, d.month, d.day))
         except ValueError:
             editor.setDate(QDate.currentDate())
@@ -233,9 +233,14 @@ class SleepTableModel(QAbstractTableModel):
 
         if self._is_pending(row):
             p = self.pending_rows[row - self.row_count_pairs()]
+            def shown(day: str) -> str:  # stored as the file format, shown as Display's
+                try:
+                    return datetime.strptime(day, DATE_FMT.split(" ")[0]).strftime(D())
+                except ValueError:
+                    return day
             return {
-                COL_SLEEP_DATE: p["sleep_date"], COL_SLEEP_TIME: p["sleep_time"],
-                COL_WAKE_DATE: p["wake_date"], COL_WAKE_TIME: p["wake_time"],
+                COL_SLEEP_DATE: shown(p["sleep_date"]), COL_SLEEP_TIME: p["sleep_time"],
+                COL_WAKE_DATE: shown(p["wake_date"]), COL_WAKE_TIME: p["wake_time"],
                 COL_DURATION: "", COL_NOTES: p["notes"],
             }.get(col, "")
 
@@ -313,8 +318,8 @@ class SleepTableModel(QAbstractTableModel):
         sleep_idx, wake_idx = row * 2, row * 2 + 1
         ts = self.log.timestamps
         if col in DATE_COLS:
-            try:
-                datetime.strptime(value, D())
+            try:  # any date format (dateformat.parse_date); shown as Display's
+                parse_date(value)
             except ValueError:
                 return False
         elif col in TIME_COLS:
@@ -328,7 +333,7 @@ class SleepTableModel(QAbstractTableModel):
             return False  # existing rows only; use Add Row to create new ones
         existing = ts[entry_idx]
         if col in (COL_SLEEP_DATE, COL_WAKE_DATE):
-            d = datetime.strptime(value, D()).date()
+            d = parse_date(value)
             ts[entry_idx] = datetime.combine(d, existing.time())
         else:
             t = datetime.strptime(value, TIME_ONLY_FMT).time()
@@ -360,8 +365,8 @@ class SleepTableModel(QAbstractTableModel):
         if key is None:
             return False
         if key in ("sleep_date", "wake_date"):
-            try:
-                datetime.strptime(value, D())
+            try:  # kept as the file format (DATE_FMT's date), shown as Display's
+                value = parse_date(value).strftime(DATE_FMT.split(" ")[0])
             except ValueError:
                 return False
         elif key in ("sleep_time", "wake_time"):
