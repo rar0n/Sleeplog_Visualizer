@@ -474,6 +474,8 @@ class PdfExportDialog(QDialog):
         row = 0
 
         self.paper = QComboBox()
+        from themes import color_combo  # Settings -> GUI -> Drop-down list colors
+        color_combo(self.paper, "pdf_paper", window.theme["ui"])
         self.paper.addItems(list(PAPER_INCHES))
         self.paper.setCurrentText(s.pdf_paper if s.pdf_paper in PAPER_INCHES else "A4")
         self.landscape = QCheckBox("Landscape")

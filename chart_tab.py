@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 import analysis as A
+from themes import color_button, color_combo  # Settings -> GUI -> Button / Drop-down list colors
 
 
 class _Worker:
@@ -143,7 +144,7 @@ class ChartTab(QWidget):
         self.clear_button.clicked.connect(lambda: self.window.set_selection(None))
         controls.addWidget(self.clear_button)
         layout.addLayout(controls)
-        from themes import color_button  # Settings -> GUI -> Button colors
+        color_combo(self.planet_combo, "planet")
         for b, name in ((self.tau_measured_button, "tau_measured"),
                         (self.tau_pg_button, "tau_periodogram"),
                         (self.clear_button, "clear_selection")):
@@ -276,6 +277,7 @@ class ChartTab(QWidget):
         box.addWidget(self.backtest_check)
         box.addWidget(self.moon_check)
         self.proj_combo = QComboBox()
+        color_combo(self.proj_combo, "chart_projection")  # GUI -> Drop-down list colors
         for value, label in A.PROJECTION_METHODS.items():
             self.proj_combo.addItem(label, value)
         self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))

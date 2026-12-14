@@ -120,13 +120,17 @@ class MainWindow(QMainWindow):
         """Every button tagged by themes.color_button in its own colors
         (Settings -> GUI -> Button colors; unset ones follow Buttons
         (general))."""
-        from PySide6.QtWidgets import QPushButton
-        from themes import button_palette
+        from PySide6.QtWidgets import QComboBox, QPushButton
+        from themes import button_palette, combo_palette
         ui = self.theme["ui"]
         for button in self.findChildren(QPushButton):
             name = button.property("sl_button_colors")
             if name:
                 button.setPalette(button_palette(ui, f"{name}_button_text", f"{name}_button"))
+        for combo in self.findChildren(QComboBox):  # Drop-down list colors
+            name = combo.property("sl_combo_colors")
+            if name:
+                combo.setPalette(combo_palette(combo, ui, name))
 
     def apply_scrollbars(self):
         """The chart's and Sleep log's marker scrollbars: theme colors,

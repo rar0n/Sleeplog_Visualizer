@@ -2366,6 +2366,8 @@ class PlotCell(QWidget):
         layout.setSpacing(2)
         row = QHBoxLayout()
         self.plot_combo = QComboBox()
+        from themes import color_combo  # Settings -> GUI -> Drop-down list colors
+        color_combo(self.plot_combo, "plot_type", tab.window.theme["ui"])
         self.plot_combo.addItems(PLOTS)
         self.plot_combo.setToolTip(
             "Which analysis this plot shows. The scatter plots put the clock time of falling "
@@ -3568,6 +3570,8 @@ class AnalysisTab(QWidget):
         controls = QHBoxLayout()
         controls.addWidget(QLabel("Data:"))
         self.range_combo = QComboBox()
+        from themes import color_combo
+        color_combo(self.range_combo, "data_range")
         self.range_combo.addItems([RANGE_ALL, RANGE_SELECTION, RANGE_LAST])
         self.range_combo.setToolTip(
             "For every plot: all data, the current selection (made in the chart or the Sleep "

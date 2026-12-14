@@ -273,6 +273,39 @@ OWN_BUTTONS: dict[str, tuple[str, str]] = {
     "set_range": ("Set range", "Plots tab: each plot's Set range."),
 }
 
+# Drop-down lists with box colors of their own (Settings -> GUI -> Drop-down
+# list colors): name -> (label, tooltip); colors "ui.combo_<name>" and
+# "ui.combo_<name>_text", following Box until set. color_combo() tags them.
+OWN_COMBOS: dict[str, tuple[str, str]] = {
+    "plot_type": ("Plot type (every plot)", "Plots tab: each plot's analysis list."),
+    "data_range": ("Data range", "Plots tab: Data (All / Selection / Last N days)."),
+    "planet": ("Planet", "Chart side panel: the planet's day length."),
+    "chart_projection": ("Projection method (chart)", "Chart side panel: projection method."),
+    "pdf_paper": ("PDF paper", "Chart / Plots as PDF dialog: Paper."),
+    "tz_records_zone": ("Records zone", "Settings: Records (the sleep logs) zone."),
+    "tz_records_dst": ("Records DST rule", "Settings: Records DST rule (manual)."),
+    "tz_display_zone": ("Display zone", "Settings: Display zone."),
+    "tz_display_dst": ("Display DST rule", "Settings: Display DST rule (manual)."),
+    "row_stats": ("Row stats", "Settings -> Chart: the normalized chart's row stats."),
+    "tau_ticks": ("Normalized chart ticks", "Settings -> Chart: the normalized chart's ticks."),
+    "trend_line_style": ("Trend line style", "Settings -> Chart: Trend line style."),
+    "settings_projection": ("Projection method (settings)",
+                            "Settings -> Chart: Trend line and prediction method."),
+    "moon_phases": ("Moon phases", "Settings -> Global Settings -> Moon: Moon phases."),
+    "phase_lines": ("Phase shift lines", "Settings -> Plots -> Phase shift: Lines."),
+    "stair_track": ("Date-crossing track", "Settings -> Plots -> Date-crossing chart: Track."),
+    "stair_middle": ("Date-crossing middle color",
+                     "Settings -> Plots -> Date-crossing chart: middle length color mode."),
+    "periodogram": ("Periodogram method", "Settings -> Plots -> Periodogram: Method."),
+    "hist_overlap": ("Histograms: several kinds",
+                     "Settings -> Plots -> Histograms: Several kinds."),
+    "ma_style": ("Moving average line styles",
+                 "Settings -> Plots -> Average and trend lines: each line's style."),
+    "scrollbar_handle_style": ("Scrollbar handle style",
+                               "Settings -> GUI -> Scrollbars: Handle style."),
+}
+
+
 # Colors that follow another until set (not in BUILTIN_THEMES): ui key ->
 # the ui key it follows. The own button colors, and the drop-down lists'.
 FOLLOWS: dict[str, str] = {
@@ -281,6 +314,9 @@ FOLLOWS: dict[str, str] = {
     "combo": "button", "combo_text": "button_text",            # the closed box
     "combo_list": "base", "combo_list_text": "text",           # the open list
     "combo_selected": "highlight", "combo_selected_text": "highlighted_text",
+    # (after "combo": resolve_theme fills them in this order)
+    **{f"combo_{name}": "combo" for name in OWN_COMBOS},
+    **{f"combo_{name}_text": "combo_text" for name in OWN_COMBOS},
 }
 
 
@@ -311,6 +347,9 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Item under the pointer", "ui.combo_selected_text", "ui.combo_selected",
                  "The item under the pointer (or the current one) in an open drop-down list. "
                  "Follows Highlight until set."),
+        *[ColorRow(label, f"ui.combo_{name}_text", f"ui.combo_{name}",
+                   f"Text and face of the {tip} Follows Box until set.")
+          for name, (label, tip) in OWN_COMBOS.items()],
     ],
     "GUI": [
         ColorRow("Window", "ui.window_text", "ui.window",
@@ -607,6 +646,28 @@ def color_button(button, name: str, ui: dict[str, str] | None = None):
     button.setProperty("sl_button_colors", name)
     if ui is not None:
         button.setPalette(button_palette(ui, f"{name}_button_text", f"{name}_button"))
+
+
+def color_combo(combo, name: str, ui: dict[str, str] | None = None):
+    """Give drop-down list `combo` its own box colors "ui.combo_<name>(_text)"
+    (OWN_COMBOS): tagged for MainWindow.apply_button_colors, colored at once
+    when `ui` is given."""
+    combo.setProperty("sl_combo_colors", name)
+    if ui is not None:
+        combo.setPalette(combo_palette(combo, ui, name))
+
+
+def combo_palette(combo, ui: dict[str, str], name: str) -> QPalette:
+    """The drop-down lists' palette with this one's box colors."""
+    pal = QPalette(QApplication.palette(combo))
+    window = ui["window"]
+    for role, key in ((QPalette.Button, f"combo_{name}"),
+                      (QPalette.ButtonText, f"combo_{name}_text")):
+        color = QColor(ui[key])
+        pal.setColor(QPalette.Active, role, color)
+        pal.setColor(QPalette.Inactive, role, color)
+        pal.setColor(QPalette.Disabled, role, fade(color, window, _disabled_fade))
+    return pal
 
 
 def button_palette(ui: dict[str, str], fg_key: str, bg_key: str) -> QPalette:

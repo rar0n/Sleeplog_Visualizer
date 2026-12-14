@@ -1,6 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.30 Drop-down list colors: a Fg / Bg row per drop-down list (plot type shared by all
+  plots, moving average styles shared), following Box until set (themes.OWN_COMBOS)
 - 2026.12.13.29 Every tooltip in the Tooltips colors (app stylesheet); Settings -> GUI -> Drop-down
   list colors (Box, List, Item under the pointer; follow Buttons / Fields / Highlight until set)
 - 2026.12.13.28 Settings -> GUI -> Button colors: Fg / Bg for every button (Sleep log, Import /
