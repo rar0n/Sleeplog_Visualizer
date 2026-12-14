@@ -1,5 +1,5 @@
 """
-AnalysisTab: a grid of analysis plots (rows x columns from Settings ->
+AnalysisTab (the Graphs tab): a grid of analysis plots (rows x columns from Settings ->
 Analysis -> Plot grid, 1x1 up to 8x8). The Data range (All / Selection /
 Last N days) and a "Link x axes" checkbox (a copy of the setting) on top
 are shared by every plot; each plot cell (PlotCell) has its own Plot and
@@ -22,6 +22,9 @@ Plots (plot_layers + draw_plot):
   - Moon phase rose / circle: the same on a lunar month (new moon at the
     top, clockwise, full moon at the bottom): the moon phase when falling
     asleep / waking up; Time asleep = hours asleep per day at each phase.
+  - Length vs. time falling asleep / waking up rose / circle: the 24 h
+    clock face; radius = mean length of the sleeps (wakes, naps...) that
+    start / end in each bin; the circle also has a point per sleep.
   - Date-crossing chart: one row per main sleep, one column per 24 h day;
     the column steps right as sleeps move past midnight (staircase_layers
     has the rule). Naps and short wakes on the rows; the wheel zooms both
@@ -81,6 +84,8 @@ saved.
 """
 from __future__ import annotations
 
+from dateformat import D, DT
+
 import math
 import statistics
 import textwrap
@@ -128,8 +133,16 @@ CIRCLE_CLOCK = "Time of day circle"
 ROSE_MOON = "Moon phase rose"
 CIRCLE_MOON = "Moon phase circle"
 MOON_POLAR = {ROSE_MOON, CIRCLE_MOON}
-ROSE_PLOTS = {ROSE_CLOCK, ROSE_MOON}
-POLAR_PLOTS = {ROSE_CLOCK, CIRCLE_CLOCK, ROSE_MOON, CIRCLE_MOON}
+# Length vs. time falling asleep / waking up on the 24 h clock face: the
+# mean length of the sleeps (wakes...) that start / end in each bin, as
+# petals (rose) or an outline (circle, which also has a point per sleep).
+ROSE_LEN_ASLEEP = "Length vs. time falling asleep rose"
+CIRCLE_LEN_ASLEEP = "Length vs. time falling asleep circle"
+ROSE_LEN_WAKING = "Length vs. time waking up rose"
+CIRCLE_LEN_WAKING = "Length vs. time waking up circle"
+LENGTH_POLAR = {ROSE_LEN_ASLEEP, CIRCLE_LEN_ASLEEP, ROSE_LEN_WAKING, CIRCLE_LEN_WAKING}
+ROSE_PLOTS = {ROSE_CLOCK, ROSE_MOON, ROSE_LEN_ASLEEP, ROSE_LEN_WAKING}
+POLAR_PLOTS = {ROSE_CLOCK, CIRCLE_CLOCK, ROSE_MOON, CIRCLE_MOON, *LENGTH_POLAR}
 # One row per main sleep; the column (a 24 h day) moves one to the right
 # each time a sleep crosses midnight (see staircase_layers).
 STAIRCASE = "Date-crossing chart"
@@ -152,8 +165,20 @@ QUAL_ONSET = "Quality vs. time falling asleep"
 QUAL_AWAKE = "Quality vs. hours awake before"
 QUAL_DATES = "Quality over dates"
 QUALITY_PLOTS = [QUAL_LENGTH, QUAL_BRIEF, QUAL_ONSET, QUAL_AWAKE, QUAL_DATES]
-PLOTS = [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, ROSE_CLOCK, CIRCLE_CLOCK, SCATTER_ASLEEP,
-         SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES, STAIRCASE, HIST_COUNT, SCATTER_MOON, HIST_MOON, ROSE_MOON, CIRCLE_MOON, PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP, *QUALITY_PLOTS]
+# The plot list's menu (PlotTypeCombo): group -> runs of plots (a line
+# between runs). PLOTS is the same, flat (saved choices use these names).
+PLOT_MENU = [
+    ("Orthogonal (X-Y)", [
+        [HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT],
+        [SCATTER_ASLEEP, SCATTER_WAKING, SCATTER_PHASE, SCATTER_DATES],
+        [SCATTER_MOON, HIST_MOON],
+        [PERIODOGRAM, CIRCADIAN, TWO_PROCESS, NAP_COMP],
+        QUALITY_PLOTS]),
+    ("Circle plots", [[CIRCLE_CLOCK, CIRCLE_LEN_ASLEEP, CIRCLE_LEN_WAKING], [CIRCLE_MOON]]),
+    ("Rose plots", [[ROSE_CLOCK, ROSE_LEN_ASLEEP, ROSE_LEN_WAKING], [ROSE_MOON]]),
+    ("Other", [[STAIRCASE]]),
+]
+PLOTS = [p for _, runs in PLOT_MENU for run in runs for p in run]
 HISTOGRAMS = {HIST_DURATION, HIST_LOGLEN, HIST_CLOCK, HIST_COUNT, HIST_MOON}
 # Duration histogram (log scale): x = log10(minutes), bins this many per
 # tenfold (2.3% wide: about 1 min at 45 min, 10 min at 7 h), so rounding
@@ -173,6 +198,7 @@ X_KIND = {HIST_DURATION: "length", HIST_LOGLEN: "loglength", HIST_CLOCK: "clock"
           QUAL_LENGTH: "length", QUAL_BRIEF: "count", QUAL_ONSET: "clock", QUAL_AWAKE: "awake",
           QUAL_DATES: "date", ROSE_CLOCK: "polar", CIRCLE_CLOCK: "polar",
           ROSE_MOON: "moonpolar", CIRCLE_MOON: "moonpolar",
+          **{p: "polar" for p in LENGTH_POLAR},
           STAIRCASE: "staircase"}
 # What a plot shows (checkboxes, any combination): layer kind -> checkbox text.
 KIND_NAMES = {"sleep": "Sleep", "nap": "Naps", "wake": "Wake", "brief": "Short wakes",
@@ -194,6 +220,8 @@ def kind_fits(kind: str, plot: str, ignore_naps: bool, merge_wakes: bool) -> boo
         return False
     if plot in QUALITY_PLOTS:
         return True
+    if plot in LENGTH_POLAR:  # as the Length vs. time scatter plots
+        plot = SCATTER_ASLEEP
     if plot in POLAR_PLOTS or plot == STAIRCASE:
         # Clock faces: as the Time of day histogram, plus Time asleep.
         # Date-crossing chart: sleeps, naps and short wakes on the rows.
@@ -648,7 +676,7 @@ def _smoothed_anchors(mains: list[A.Period], anchors: list[float], day_no: list[
     exponential average with a time constant of `days` days, or for the
     Periodogram peak a line drifting by (peak - 24 h) per day, put through
     the running median of the anchors less that drift (the peak of the
-    sleeps shown, from Settings -> Plots -> Periodogram; actual places
+    sleeps shown, from Settings -> Graphs -> Periodogram; actual places
     without one)."""
     a = np.asarray(anchors, dtype=float)
     d = np.asarray(day_no, dtype=float)
@@ -842,15 +870,15 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
                                        for p in mains], periods=mains))
         elif plot == HIST_COUNT:
             layers.append(_count_per_cycle(result, kind, start, end, n24_limits))
-        elif plot == HIST_CLOCK or plot in POLAR_PLOTS:
+        elif plot == HIST_CLOCK or (plot in POLAR_PLOTS and plot not in LENGTH_POLAR):
             pool = {"nap": result.naps, "brief": result.brief}.get(kind, result.main_sleeps)
             mains = [p for p in pool if A.in_range(p.start, start, end)]
             onset = kind != "wake"
             layers.append(Layer(kind, [A.clock_hours(p.start if onset else p.end) for p in mains],
                                 periods=mains))
-        elif plot in (SCATTER_ASLEEP, SCATTER_WAKING):
-            layers.append(_clock_vs_duration(result, kind, plot == SCATTER_ASLEEP, start, end,
-                                             n24_limits))
+        elif plot in (SCATTER_ASLEEP, SCATTER_WAKING) or plot in LENGTH_POLAR:
+            onset = plot in (SCATTER_ASLEEP, ROSE_LEN_ASLEEP, CIRCLE_LEN_ASLEEP)
+            layers.append(_clock_vs_duration(result, kind, onset, start, end, n24_limits))
         elif plot == CIRCADIAN:
             layers.append(_since_waking(result, kind, start, end, n24_limits[1]))
         elif plot == NAP_COMP:
@@ -870,7 +898,7 @@ def plot_layers(plot: str, kinds: list[str], result: A.LogAnalysis, start, end,
             elif plot == SCATTER_PHASE:
                 # Each period's start (x) and end (y) clock time. Wakes with
                 # Swap off: flipped, so every kind is x = falling asleep,
-                # y = waking up (Settings -> Plots -> Phase shift).
+                # y = waking up (Settings -> Graphs -> Phase shift).
                 # Non-24 days: falling asleep (x) against falling asleep the
                 # next time (y), never flipped.
                 swap = options is None or options.phase_swap_wake
@@ -969,7 +997,7 @@ class PlotOptions:
         return self.look.get(key, default)
 
     def font_sizes(self) -> tuple[float, float, float]:
-        """(title, axis title, tick label) sizes in points: Settings -> Plots
+        """(title, axis title, tick label) sizes in points: Settings -> Graphs
         -> Plots font sizes (at a 1x1 grid; axis titles 1 pt under the
         title), stepped down for crowded grids."""
         title = float(self.get("plot_title_pt", 10))
@@ -1201,7 +1229,8 @@ def draw_plot(fig: Figure, ax, plot: str, layers: list[Layer] | None, range_text
                            label=label(layer))
             r = A.circular_linear_corr([x / A.SYNODIC_DAYS * 360.0 for x in layer.xs], layer.ys)
             infos.append(f"{len(layer.xs)} {_layer_name(layer, plot)}"
-                         + (f": r = {r[0]:.2f}, p = {_p_text(r[1])}" if r else ""))
+                         + (f": r = {r[0]:.2f}, p = {_p_text(r[1])}" if r else "")
+                         + (_moon_trend(ax, layer, c, o) if o.trend_enabled else ""))
         _moon_axis(ax, o)
         ax.set_xlabel("Moon phase at the start", color=c["text"], fontsize=label_pt)
         ax.set_ylabel("Length, hours", color=c["text"], fontsize=label_pt)
@@ -1359,16 +1388,28 @@ MOON_PHASE_NAMES = ["New", "Waxing crescent", "First quarter", "Waxing gibbous",
                     "Waning gibbous", "Last quarter", "Waning crescent"]
 
 
-def polar_values(layers: list[Layer], bin_minutes: int) -> tuple[np.ndarray, list[np.ndarray]]:
+def polar_values(layers: list[Layer], bin_minutes: int,
+                 mean_ys: bool = False) -> tuple[np.ndarray, list[np.ndarray]]:
     """Clock faces: (bin edges in hours, values per layer): counts per bin,
-    or for Time asleep the days asleep in that bin (its minutes averaged)."""
+    or for Time asleep the days asleep in that bin (its minutes averaged);
+    mean_ys (Length vs. time rose / circle): the mean length (ys) of the
+    points in each bin (0 where there are none)."""
     step = max(1, min(int(bin_minutes), 720))
     edges = np.arange(0, 1440 + 1e-9, step, dtype=float)
     if edges[-1] < 1440:
         edges = np.append(edges, 1440.0)
     values = []
     for layer in layers:
-        if layer.kind == "asleep":
+        if mean_ys:
+            xs = np.asarray(layer.xs, dtype=float)
+            ys = np.asarray(layer.ys, dtype=float)
+            sums = np.histogram(xs, bins=edges / 60.0, weights=ys)[0] if xs.size else \
+                np.zeros(len(edges) - 1)
+            counts = np.histogram(xs, bins=edges / 60.0)[0] if xs.size else \
+                np.zeros(len(edges) - 1)
+            values.append(np.divide(sums, counts, out=np.zeros_like(sums, dtype=float),
+                                    where=counts > 0))
+        elif layer.kind == "asleep":
             per = np.asarray(layer.ys, dtype=float) if layer.ys else np.zeros(1440)
             values.append(np.array([per[int(a):int(b)].mean()
                                     for a, b in zip(edges[:-1], edges[1:])]))
@@ -1388,11 +1429,12 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     ax.set_theta_zero_location("N")
     ax.set_theta_direction(-1)
     moon = plot in MOON_POLAR
+    length = plot in LENGTH_POLAR
     if moon:
         edges, values = moon_polar_values(layers, o.moon_rose_bins)
         theta = np.radians(edges)
     else:
-        edges, values = polar_values(layers, o.circ_bin_minutes)
+        edges, values = polar_values(layers, o.circ_bin_minutes, mean_ys=length)
         theta = edges / 24.0 * 2.0 * math.pi
 
     def where(a: float, b: float) -> str:  # a bin as text
@@ -1405,10 +1447,16 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     has = any(v.sum() > 0 for v in values)
 
     def name(layer: Layer) -> str:
-        if layer.kind in ("nap", "brief", "asleep"):
+        if layer.kind in ("nap", "brief", "asleep", "n24") or length:
             return KIND_NAMES[layer.kind]
         return _layer_name(layer, HIST_CLOCK).capitalize()
 
+    points = length and plot not in ROSE_PLOTS  # circle: a point per sleep too
+    if points:
+        for layer in layers:  # the Scatter points look
+            ax.scatter(np.asarray(layer.xs, dtype=float) / 24.0 * 2.0 * math.pi,
+                       layer.ys, s=o.get("scatter_size", 12), color=c[layer.kind],
+                       alpha=o.get("scatter_opacity_pct", 60) / 100.0, linewidths=0, zorder=4)
     if has and plot in ROSE_PLOTS:
         bar_kw = dict(align="edge", edgecolor=c["background"], linewidth=0.5)
         if not both:
@@ -1473,8 +1521,12 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     ax.tick_params(axis="x", pad=0)
     ax.tick_params(axis="y", labelsize=tick_pt * 0.85)
     top = max((float(v.max()) for v in values if v.size), default=0.0)
+    if points:
+        top = max([top] + [float(max(layer.ys)) for layer in layers if layer.ys])
     ax.set_ylim(0.0, top * 1.05 if top > 0 else 1.0)
     ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=top >= 4))
+    if length:
+        ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _pos: f"{v:g} h"))
     ax.set_rlabel_position(67.5 if moon else 52.5)  # clear of the labels
     ax.yaxis.set_zorder(10)  # the radius rings and numbers over the petals
     ax.grid(True, color=c["grid"], linewidth=0.5, alpha=0.6)
@@ -1484,11 +1536,19 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     joined = ", ".join(names[:-1]) + " and " + names[-1] if both else names[0]
     # Moon: room for the New label (and icon) drawn above the circle.
     title_pad = 12 + ((_icon_size(o) + 4 if o.moon_icons else tick_pt * 1.4 + 4) if moon else 0)
-    ax.set_title(f"{joined}: {'moon phase' if moon else 'time of day'} ({range_text})",
+    if length:
+        at = "time falling asleep" if plot in (ROSE_LEN_ASLEEP, CIRCLE_LEN_ASLEEP) \
+            else "time waking up"
+        subject = f"{joined} length vs. {at}"
+    else:
+        subject = f"{joined}: {'moon phase' if moon else 'time of day'}"
+    ax.set_title(f"{subject} ({range_text})",
                  color=c["text"], fontsize=title_pt, pad=title_pad)
     # For the crosshair (PlotCell._paint_polar_crosshair): each bin's angles,
     # its text and each layer's value there.
     def value_text(layer: Layer, v: float) -> str:
+        if length:
+            return f"mean {A.fmt_hm(v)}" if v > 0 else "none"
         if layer.kind != "asleep":
             return f"{v:.0f}"
         if moon:
@@ -1510,6 +1570,14 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
     for layer, v in zip(layers, values):
         k = int(np.argmax(v))
         peak = where(edges[k], edges[k + 1])
+        if length:
+            if layer.ys:
+                scatter = SCATTER_ASLEEP if plot in (ROSE_LEN_ASLEEP, CIRCLE_LEN_ASLEEP) \
+                    else SCATTER_WAKING
+                infos.append(f"{len(layer.xs)} {_layer_name(layer, scatter)}, mean "
+                             f"{A.fmt_hm(statistics.fmean(layer.ys))}; longest on average at "
+                             f"{peak} ({A.fmt_hm(v[k])})")
+            continue
         if layer.kind == "asleep" and moon:
             j = int(np.argmin(v))
             infos.append(f"Time asleep over {float(layer.model or 0.0):.0f} days: most at "
@@ -1528,6 +1596,10 @@ def _draw_polar(fig, ax, plot: str, layers: list[Layer], range_text: str, o: "Pl
             if moon:
                 text += _rayleigh_text([x / 360.0 * A.SYNODIC_DAYS for x in layer.xs])
             infos.append(text)
+    if length:
+        infos.append("radius = mean length of those starting in each bin"
+                     if plot in (ROSE_LEN_ASLEEP, CIRCLE_LEN_ASLEEP)
+                     else "radius = mean length of those ending in each bin")
     if any(layer.kind == "asleep" for layer in layers):
         infos.append("Time asleep: radius = hours asleep per day at that moon phase" if moon
                      else "Time asleep: radius = days asleep at that time of day")
@@ -1715,7 +1787,7 @@ def _draw_staircase(fig, ax, layers: list[Layer], range_text: str, o: "PlotOptio
 
     def row_text(v, _pos):
         i = int(round(v))
-        return f"{rows[i]:%Y-%m-%d %H:%M}" if 0 <= i < n and rows[i] is not None else ""
+        return f"{rows[i]:{DT()}}" if 0 <= i < n and rows[i] is not None else ""
 
     ax.yaxis.set_major_formatter(FuncFormatter(row_text))
     ax.set_xlabel("Day (column)",
@@ -1789,6 +1861,37 @@ def crosshair_value(plot: str, y: float) -> str:
     if plot == NAP_COMP:
         return f"{y:.0f} min"
     return A.fmt_hm(y)
+
+
+def crosshair_x_text(plot: str, ax, x: float, y: float | None) -> str:
+    """Where the crosshair is along x, as text in the plot's x units (the
+    date and time on the timelines, the clock time, the length...); on the
+    Date-crossing chart also the row's sleep."""
+    kind = X_KIND.get(plot, "")
+    if kind == "date":
+        try:
+            return f"{num2date(x).replace(tzinfo=None):{DT()}}"
+        except (ValueError, OverflowError):
+            return ""
+    if kind == "clock":
+        return _hhmm(x % 24.0)
+    if kind in ("length", "awake"):
+        return f"{A.fmt_hm(max(x, 0.0))} h"
+    if kind == "loglength":
+        return f"{A.fmt_hm(10 ** x / 60.0)} h"
+    if kind == "moon":
+        name = MOON_PHASE_NAMES[int(x / A.SYNODIC_DAYS * 8.0 + 0.5) % 8].lower()
+        return f"moon day {x % A.SYNODIC_DAYS:.1f} ({name})"
+    if kind == "period":
+        return f"period {A.fmt_hm(x)} h"
+    if kind == "count":
+        return f"{x:.1f}"
+    if plot == STAIRCASE:
+        text = f"day {int(math.floor(x / 24.0)) + 1}, {_hhmm(x % 24.0)}"
+        fmt = ax.yaxis.get_major_formatter()
+        row = fmt(y, None) if y is not None else ""
+        return f"{text} \u00b7 {row}" if row else text
+    return ""
 
 
 class InfoBox:
@@ -1946,6 +2049,36 @@ def _clock_trend(ax, x, y, style) -> str:
             f"{A.fmt_hm(ys[hi])} at {clock(xs[hi])})")
 
 
+def _moon_trend(ax, layer: Layer, c: dict, o: PlotOptions) -> str:
+    """Length vs. moon phase trend line: the lunar month is a circle like the
+    clock, so it is clock_trend_fit on the moon age scaled to 24 "hours" (a
+    curve that meets itself at new moon over half a month or more of data,
+    else a straight line over the days with data), in the moving average
+    look. Returns the info note: shortest and longest on the line, and when."""
+    if len(layer.xs) < 3:
+        return ""
+    scale = 24.0 / A.SYNODIC_DAYS
+    x = np.asarray(layer.xs, dtype=float) * scale
+    y = np.asarray(layer.ys, dtype=float)
+    if np.ptp(x) <= 0:
+        return ""
+    f, start, span = clock_trend_fit(x, y)
+    if f is None:
+        return ""
+    kind = layer.kind
+    t = start + np.linspace(0.0, span, max(int(span * 20), 2))
+    ys = f(t % 24.0)
+    xs = (t % 24.0) / scale
+    jumps = np.where(np.diff(xs) < 0)[0]
+    ax.plot(np.insert(xs, jumps + 1, np.nan), np.insert(ys, jumps + 1, np.nan),
+            color=c[f"ma_{kind}"], linewidth=o.get(f"ma_{kind}_width", 1.5),
+            linestyle=DASHES.get(o.get(f"ma_{kind}_style", "solid"), "-"), zorder=4,
+            label=f"{KIND_NAMES.get(kind, kind.capitalize())}: trend", gid=TRACK_GID)
+    lo, hi = int(np.argmin(ys)), int(np.argmax(ys))
+    return (f" (trend: {A.fmt_hm(ys[lo])} at day {xs[lo]:.1f} to "
+            f"{A.fmt_hm(ys[hi])} at day {xs[hi]:.1f})")
+
+
 def _draw_quality(ax, plot, layers, c, o: PlotOptions, color, label, infos, what,
                   label_pt) -> str:
     """The Quality plots: rated sleeps as points, per kind a trend line
@@ -2010,7 +2143,7 @@ def _draw_quality(ax, plot, layers, c, o: PlotOptions, color, label, infos, what
         ax.set_xlabel("Short wakes in the sleep", color=c["text"], fontsize=label_pt)
         subject = "short wakes"
         if not o.merge_wakes:
-            infos.append("short wakes are counted only with Settings → Plots → Ignore "
+            infos.append("short wakes are counted only with Settings → Sleep / wake handling → Ignore "
                          "short wakes on (every sleep shows 0 now)")
     elif plot == QUAL_ONSET:
         _clock_axis(ax)
@@ -2353,6 +2486,33 @@ def _clock_axis(ax):
     ax.set_xticklabels([f"{h:02d}" for h in range(0, 25, 3)])
 
 
+class PlotTypeCombo(QComboBox):
+    """The plot list as a menu with submenus (PLOT_MENU: Orthogonal, Circle,
+    Rose, Other) instead of one long list. Still a QComboBox (PLOTS as its
+    items, currentText / currentIndexChanged, its colors, the keyboard);
+    only the popup is the menu."""
+
+    def showPopup(self):
+        menu = QMenu(self)
+        current = self.currentText()
+        for title, runs in PLOT_MENU:
+            sub = menu.addMenu(title)
+            if any(current in run for run in runs):
+                sub.setTitle(f"{title}  \u2190")  # where the current plot is
+            for i, run in enumerate(runs):
+                if i:
+                    sub.addSeparator()
+                for plot in run:
+                    act = sub.addAction(plot)
+                    act.setCheckable(True)
+                    act.setChecked(plot == current)
+                    act.triggered.connect(lambda _=False, p=plot: self.setCurrentText(p))
+        menu.exec(self.mapToGlobal(self.rect().bottomLeft()))
+
+    def hidePopup(self):
+        pass  # the menu closes itself
+
+
 class PlotCell(QWidget):
     """One plot of the grid: pickers and Reset view, the canvas (mouse: see
     the module docstring), Y axis auto range / Auto range and the stats line."""
@@ -2365,19 +2525,20 @@ class PlotCell(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(2)
         row = QHBoxLayout()
-        self.plot_combo = QComboBox()
+        self.plot_combo = PlotTypeCombo()
         from themes import color_combo  # Settings -> GUI -> Drop-down list colors
         color_combo(self.plot_combo, "plot_type", tab.window.theme["ui"])
         self.plot_combo.addItems(PLOTS)
         self.plot_combo.setToolTip(
-            "Which analysis this plot shows. The scatter plots put the clock time of falling "
+            "Which analysis this plot shows, in groups: Orthogonal (X-Y) plots, Circle plots, "
+            "Rose plots, Other. The scatter plots put the clock time of falling "
             "asleep or waking up against the length of that sleep, or (Wake) of the time "
             "awake right before falling asleep / right after waking up. In the plot: drag to "
             "select, wheel to zoom, right-drag to pan, right-click for the menu. Phase shift: the "
             "clock time of falling asleep against the clock time of waking up (Wake: waking "
             "up against falling asleep again); on a Non-24 log the points march around the "
             "clock. Periodogram: how "
-            "strongly the log repeats with each period (Settings -> Plots -> Periodogram); "
+            "strongly the log repeats with each period (Settings -> Graphs -> Periodogram); "
             "its peak is the measured day length. Naps adds the ignored naps as sleep, Short "
             "wakes cuts the ignored short wakes out as wake. The Quality plots put each rated "
             "sleep's Sleep quality or Dream quality (Sleep log) against its length, short "
@@ -2385,16 +2546,19 @@ class PlotCell(QWidget):
             "circle: the Time of day histogram on a 24 h clock face (00:00 at the top, "
             "clockwise); the wheel raises the inner radius so small differences show (Ctrl: "
             "the outer edge). Moon phase rose / circle: the same on a lunar month (new moon "
-            "at the top, clockwise, full moon at the bottom). Date-crossing chart: one row per main sleep, one column per "
+            "at the top, clockwise, full moon at the bottom). Length vs. time falling asleep / "
+            "waking up rose / circle: on the clock face, the mean length of the sleeps (or "
+            "wakes...) that start / end at each time of day; the circle also has a point for "
+            "each. Date-crossing chart: one row per main sleep, one column per "
             "24 h day; the next column is used when a sleep crosses midnight (wheel zooms "
-            "both ways, drag selects a rectangle; Settings -> Plots -> Date-crossing chart).")
+            "both ways, drag selects a rectangle; Settings -> Graphs -> Date-crossing chart).")
         tips = {
             "sleep": "Sleeps (main sleeps when naps are ignored).",
             "nap": "Naps: sleeps shorter than the nap limit, when Ignore naps is on (Settings "
                    "-> Sleep / wake handling -> Naps; otherwise they are ordinary sleeps and this is greyed out).",
             "wake": "The times awake between main sleeps (ignored naps count as awake).",
             "moon": "The Moon's phase as a wave along the top of the plot: crest = full "
-                    "moon, bottom = new moon (height: Settings -> Plots -> Moon wave). "
+                    "moon, bottom = new moon (height: Settings -> Global Settings -> Moon). "
                     "Only on Length over dates; "
                     "the Moon phase plots put any kind against the moon phase.",
             "brief": "Short wakes: wakes shorter than the limit inside a sleep, when Ignore "
@@ -2975,7 +3139,17 @@ class PlotCell(QWidget):
                 text.set_figure(self.fig)
                 text.axes = ax
                 texts.append(text)
-            self._xh = dict(vline=vline, hline=hline_y, parts=parts, size=size,
+            # Where the pointer is along x (date / time, length...), first
+            # in the column of values, in the text color.
+            xtext = Annotation(
+                "", xy=(0.98, 0.97), xycoords="axes fraction", xytext=(0, 0),
+                textcoords="offset points", ha="right", va="top", fontsize=size,
+                color=c["text"], zorder=8, animated=True, annotation_clip=False,
+                bbox=dict(boxstyle="round,pad=0.2", facecolor=c["background"],
+                          edgecolor="none", alpha=opacity))
+            xtext.set_figure(self.fig)
+            xtext.axes = ax
+            self._xh = dict(vline=vline, hline=hline_y, parts=parts, size=size, xtext=xtext,
                             radial=radial, polar=polar, polar_texts=texts)
         return self._xh
 
@@ -3103,6 +3277,10 @@ class PlotCell(QWidget):
             name = "" if name.startswith("_") else f"{name} = "
             text.set_text(name + crosshair_value(self.plot, y))
             texts.append(text)
+        where = crosshair_x_text(self._drawn_plot, ax, x, y_ptr)
+        if where:
+            art["xtext"].set_text(where)
+            texts.insert(0, art["xtext"])
         legend = ax.get_legend()
         if legend is not None and legend.get_visible():
             ax.draw_artist(legend)
@@ -3454,7 +3632,7 @@ class PlotCell(QWidget):
             return (f"Selected {A.fmt_hms(x0)} \u2013 {A.fmt_hms(x1)} h: highest at "
                     f"{A.fmt_hms(layer.xs[k])} (power {layer.ys[k]:.1f})")
         if self.plot in TIMELINE_PLOTS:
-            rng = f"{self._x_value(x0):%Y.%m.%d} \u2013 {self._x_value(x1):%Y.%m.%d}"
+            rng = f"{self._x_value(x0):{D()}} \u2013 {self._x_value(x1):{D()}}"
         elif self.plot == HIST_DURATION:
             rng = f"{A.fmt_hm(x0)} \u2013 {A.fmt_hm(x1)} h"
         elif self.plot == HIST_LOGLEN:
@@ -3484,7 +3662,7 @@ class PlotCell(QWidget):
                 word = {"sleep": "sleeps", "nap": "naps", "brief": "short wakes"}[layer.kind]
                 parts.append(f"{len(idx)} {word}"
                              + (f", mean length {A.fmt_hm(sp.mean)}" if sp.n else ""))
-            when = (f" {min(firsts):%Y.%m.%d} – {max(firsts):%Y.%m.%d}" if firsts else "")
+            when = (f" {min(firsts):{D()}} – {max(firsts):{D()}}" if firsts else "")
             return f"Selected{when}: " + "; ".join(parts)
         if self.yspan is not None and self.plot == SCATTER_PHASE:
             rng += f", ending {A.fmt_hm(self.yspan[0])} \u2013 {A.fmt_hm(self.yspan[1])}"
@@ -3589,7 +3767,7 @@ class AnalysisTab(QWidget):
         self.link_x_check.setToolTip(
             "Zooming or panning along x in one plot does the same in every other plot with "
             "the same kind of x axis (dates, time of day, or length). Same setting as in "
-            "Settings → Plots.")
+            "Settings → Graphs.")
         self.link_x_check.toggled.connect(window.set_link_x_axes)
         controls.addWidget(self.link_x_check)
         controls.addSpacing(16)
@@ -3597,17 +3775,18 @@ class AnalysisTab(QWidget):
         self.ma_check.setChecked(bool(window.settings.moving_average_enabled))
         self.ma_check.setToolTip(
             "Moving average lines on the Length over dates plots. Same setting as in "
-            "Settings \u2192 Plots \u2192 Average and trend lines (days, line looks).")
+            "Settings \u2192 Graphs \u2192 Average and trend lines (days, line looks).")
         self.ma_check.toggled.connect(lambda on: window.set_plot_lines(moving_average=on))
         controls.addWidget(self.ma_check)
         self.trend_check = QCheckBox("Trend lines")
         self.trend_check.setChecked(bool(window.settings.plot_trend_lines))
         self.trend_check.setToolTip(
             "Least-squares trend lines on the X-Y scatter plots (Length vs. time falling "
-            "asleep / waking up, Phase shift). On the Length vs. time plots the line goes "
+            "asleep / waking up, Length vs. moon phase, Phase shift). On Length vs. moon "
+            "phase the line goes round the lunar month the same way. On the Length vs. time plots the line goes "
             "round the clock and meets itself at midnight (a curve when the points cover "
             "12 h or more of the day, else a straight line over the hours they cover). "
-            "Same setting as in Settings \u2192 Plots \u2192 Average and trend lines.")
+            "Same setting as in Settings \u2192 Graphs \u2192 Average and trend lines.")
         self.trend_check.toggled.connect(lambda on: window.set_plot_lines(trend=on))
         controls.addWidget(self.trend_check)
         self.legend_check = QCheckBox("Plot legends")
@@ -3623,7 +3802,7 @@ class AnalysisTab(QWidget):
             "average line, a line runs from there to the y axis, and that line's value is "
             "written at the top right in the line's color. Rose / circle plots: a line from "
             "the center to the pointer, and the values of the bin under it at the bottom "
-            "right. Color: Settings \u2192 Plots "
+            "right. Color: Settings \u2192 Graphs "
             "\u2192 Crosshair.")
         self.crosshair_check.toggled.connect(self._on_crosshair)
         controls.addWidget(self.crosshair_check)
@@ -3637,13 +3816,19 @@ class AnalysisTab(QWidget):
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setSpacing(8)
         layout.addWidget(self.grid_host, stretch=1)
-        # Shown at the bottom while a slow redraw runs (big logs, big grids):
-        # one step per plot, appearing once the redraw has taken PROGRESS_DELAY_S.
-        self.progress = QProgressBar()
-        self.progress.setFormat("Drawing plots: %v of %m")
-        self.progress.setMaximumHeight(16)
-        self.progress.hide()
-        layout.addWidget(self.progress)
+        # Bottom line (status_row.StatusRow, keeps its height): status text and
+        # progress bar, Export to PDF at the right. The bar shows while a slow
+        # redraw runs (big logs, big grids): one step per plot, appearing once
+        # the redraw has taken PROGRESS_DELAY_S; and while a PDF is written.
+        from status_row import StatusRow
+        from themes import color_button
+        pdf_btn = QPushButton("Export to PDF...")
+        pdf_btn.setToolTip("The plots of this tab as a PDF: the grid on one page, or one plot "
+                           "per page (also on Import / Export).")
+        pdf_btn.clicked.connect(lambda: window.save_load_tab.on_export_pdf("plots"))
+        color_button(pdf_btn, "graphs_pdf")  # Settings -> GUI -> Button colors
+        self.status_row = StatusRow(pdf_btn)
+        layout.addWidget(self.status_row)
         self.cells: list[PlotCell] = []
         self._rows = self._cols = 1
 
@@ -3677,7 +3862,7 @@ class AnalysisTab(QWidget):
         for col in range(GRID_MAX):
             self.grid.setColumnStretch(col, 1 if col < cols else 0)
         self._rows, self._cols = rows, cols
-        self.grid_note.setText(f"Grid {rows} × {cols} (Settings → Plots)")
+        self.grid_note.setText(f"Grid {rows} × {cols} (Settings → Graphs)")
         self.refresh()
 
     def cell_choice_changed(self, cell: PlotCell):
@@ -3756,8 +3941,8 @@ class AnalysisTab(QWidget):
             times = self.window.selected_times
             if times:
                 n = len(times.spans)
-                text = (f"selection {times.first:%Y.%m.%d} – {times.last:%Y.%m.%d}" if n == 1
-                        else f"selection, {n} ranges {times.first:%Y.%m.%d} – {times.last:%Y.%m.%d}")
+                text = (f"selection {times.first:{D()}} – {times.last:{D()}}" if n == 1
+                        else f"selection, {n} ranges {times.first:{D()}} – {times.last:{D()}}")
                 return times, None, text  # a TimeRanges works as `start` (analysis.in_range)
             return None, None, "all data, nothing selected"
         if choice == RANGE_LAST and result.sleeps:
@@ -3823,14 +4008,15 @@ class AnalysisTab(QWidget):
         options = self.plot_options(result, start, end, w.theme["plot"],
                                     max(self._rows, self._cols))
         began = time.monotonic()
-        self.progress.setRange(0, len(self.cells))
+        bar = self.status_row.bar
+        n = len(self.cells)
         for i, cell in enumerate(self.cells):
             cell._sync_n24_enabled()  # Naps follows Ignore naps
             cell.draw(result, start, end, range_text, options)
-            if i + 1 < len(self.cells) and time.monotonic() - began > PROGRESS_DELAY_S:
-                self.progress.setValue(i + 1)
-                if not self.progress.isVisible():
-                    self.progress.show()
-                    self.layout().activate()
-                self.progress.repaint()  # paint now, without running other events
-        self.progress.hide()
+            if i + 1 < n and time.monotonic() - began > PROGRESS_DELAY_S:
+                bar.setFormat("Drawing plots: %v of %m")
+                bar.setRange(0, n)
+                bar.setValue(i + 1)
+                bar.show()  # keeps its room when hidden: nothing moves
+                bar.repaint()  # paint now, without running other events
+        bar.hide()

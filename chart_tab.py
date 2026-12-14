@@ -10,6 +10,8 @@ it is given.
 """
 from __future__ import annotations
 
+from dateformat import D, DT
+
 from datetime import date, datetime, time, timedelta
 import queue
 import threading
@@ -129,7 +131,7 @@ class ChartTab(QWidget):
         controls.addWidget(self.tau_measured_button)
         self.tau_pg_button = QPushButton("Use periodogram peak")
         self.tau_pg_button.setToolTip(
-            "Fill in the strongest period of the main sleeps' periodogram (Settings → Plots → "
+            "Fill in the strongest period of the main sleeps' periodogram (Settings → Graphs → "
             "Periodogram: method Lomb-Scargle or chi-square, and its period range): of the "
             "selection (from its first to its last day) if there is one, else of all data. "
             "The same peak as a Periodogram plot of Sleep over that range.")
@@ -183,7 +185,7 @@ class ChartTab(QWidget):
         panel_layout.setContentsMargins(12, 0, 12, 6)  # same room left and right of the groups
         self.stats_panel = StatsPanel()
         panel_layout.addWidget(group_block("Statistics", self.stats_panel, space_above=False))
-        # Quick options: copies of Settings -> Plots -> Ignore naps / short wakes.
+        # Quick options: copies of Settings -> Sleep / wake handling -> Ignore naps / short wakes.
         quick = QGroupBox("")
         quick_layout = QVBoxLayout(quick)
         self.naps_copy = QCheckBox()
@@ -201,7 +203,25 @@ class ChartTab(QWidget):
         self.side_panel.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.side_panel.setWidget(panel_page)
         self.side_panel.setMinimumWidth(SIDE_PANEL_MIN_WIDTH)
-        self.splitter.addWidget(self.side_panel)
+        # Below the scrolling panel, always visible: Export to PDF at the
+        # bottom right, a progress bar left of it while a PDF is written.
+        from status_row import StatusRow
+        pdf_btn = QPushButton("Export to PDF...")
+        pdf_btn.setToolTip("The sleep chart as a PDF, drawn for the paper: whole log, chart "
+                           "selection, the rows on screen or a date range (also on Import / "
+                           "Export).")
+        pdf_btn.clicked.connect(lambda: window.save_load_tab.on_export_pdf("chart"))
+        color_button(pdf_btn, "chart_pdf")  # Settings -> GUI -> Button colors
+        self.status_row = StatusRow(pdf_btn, text_stretch=0)
+        self.status_row.label.hide()  # no text here: it would widen the panel
+        self.status_row.layout().setContentsMargins(12, 2, 12, 6)
+        side_host = QWidget()
+        side_layout = QVBoxLayout(side_host)
+        side_layout.setContentsMargins(0, 0, 0, 0)
+        side_layout.setSpacing(0)
+        side_layout.addWidget(self.side_panel, 1)
+        side_layout.addWidget(self.status_row)
+        self.splitter.addWidget(side_host)
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setCollapsible(0, False)
@@ -213,17 +233,17 @@ class ChartTab(QWidget):
         s = self.window.settings
         for check, on, text, tip in (
                 (self.naps_copy, s.ignore_naps, f"Ignore naps (under {s.nap_max_minutes} min)",
-                 "Copy of Settings → Plots → Ignore naps: sleeps shorter than the limit are "
+                 "Copy of Settings → Sleep / wake handling → Ignore naps: sleeps shorter than the limit are "
                  "naps, left out of the main-sleep stats; their time counts as awake."),
                 (self.merge_copy, s.merge_wakes,
                  f"Ignore short wakes (under {s.merge_max_minutes} min)",
-                 "Copy of Settings → Plots → Ignore short wakes: sleeps with only a short wake "
+                 "Copy of Settings → Sleep / wake handling → Ignore short wakes: sleeps with only a short wake "
                  "between them count as one sleep, the short wakes as sleep.")):
             check.blockSignals(True)
             check.setChecked(bool(on))
             check.blockSignals(False)
             check.setText(text)
-            check.setToolTip(tip + " The limit is set in Settings → Plots. Shared by all themes.")
+            check.setToolTip(tip + " The limit is set in Settings → Graphs. Shared by all themes.")
 
     def _on_analysis_copy(self, *_):
         """Drives the Settings tab's checkboxes, whose handlers apply the
@@ -378,7 +398,7 @@ class ChartTab(QWidget):
             if last is not None:
                 nxt = next((t for t in (trend.onset(k) for k in range(0, 400)) if t > last), None)
                 if nxt is not None:
-                    text += f" Next onset ≈ {nxt:%Y.%m.%d %H:%M}."
+                    text += f" Next onset ≈ {nxt:{DT()}}."
         self._bt_trend = None
         tests = int(s.backtest_onsets)
         if s.chart_backtest_line and tests > 0 and len(a.main_sleeps) > tests:
@@ -630,7 +650,7 @@ class ChartTab(QWidget):
         items = [
             ("Show selection in Sleep log",
              lambda: w.show_selection_in(sel, "table", go=True)),
-            ("Show selection in Plots", self._to_analysis),
+            ("Show selection in Graphs", self._to_analysis),
         ]
         for item in items:
             if item is None:
@@ -743,8 +763,8 @@ class ChartTab(QWidget):
         blocks = A.selection_blocks(selection)
         sleeps = sum(1 for a, b in selection for k in range(a, b + 1) if k % 2 == 0)
         ranges = len(selection)
-        where = (f"{times.first:%Y.%m.%d %H:%M} \u2192 {times.last:%Y.%m.%d %H:%M}" if ranges == 1
-                 else f"{ranges} ranges, {times.first:%Y.%m.%d} \u2192 {times.last:%Y.%m.%d}")
+        where = (f"{times.first:{DT()}} \u2192 {times.last:{DT()}}" if ranges == 1
+                 else f"{ranges} ranges, {times.first:{D()}} \u2192 {times.last:{D()}}")
         self.selection_label.setText(
             f"Selected: {where}  "
             f"({blocks} block{'s' if blocks != 1 else ''}, {sleeps} sleep{'s' if sleeps != 1 else ''})")

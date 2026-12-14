@@ -18,6 +18,8 @@ The limits are remembered (quiet keys verify_*).
 """
 from __future__ import annotations
 
+from dateformat import DT
+
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -65,7 +67,7 @@ def verify_log(log, recording_tz, long_sleep_hours: float = 22.0,
         return []
     utc = [recording_tz.to_utc(t) for t in ts]
     issues: list[Issue] = []
-    fmt = "%Y.%m.%d %H:%M"
+    fmt = DT()  # Settings -> Time Zones -> Date format
     for i in range(len(ts)):
         row = i // 2
         what = "sleep" if i % 2 == 0 else "wake-up"

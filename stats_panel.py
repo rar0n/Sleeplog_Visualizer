@@ -54,7 +54,7 @@ ROWS = [
     ("moon", "Moon ↔ sleep length",
      "Circular-linear correlation r (0 = none, 1 = fully tied) between the main sleeps' "
      "lengths and the moon phase at their onsets. Hover the value for its p value: under "
-     "0.05 is usually taken as more than chance. More in the Plots tab: Length vs. moon "
+     "0.05 is usually taken as more than chance. More in the Graphs tab: Length vs. moon "
      "phase and Moon phase histogram."),
     ("tau", "Day length (τ)",
      "Estimated day length: a straight line fitted through the times you fell asleep "
@@ -62,7 +62,7 @@ ROWS = [
      "limits counted as one day. Over 24 h means a drift later each day."),
     ("pg", "Periodogram peak",
      "The strongest period of the main sleeps' asleep/awake rhythm, by the method and period "
-     "range in Settings → Plots → Periodogram (the Chart's Use periodogram peak, and a "
+     "range in Settings → Graphs → Periodogram (the Chart's Use periodogram peak, and a "
      "Periodogram plot of Sleep)."),
 ]
 

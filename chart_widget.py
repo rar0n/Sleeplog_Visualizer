@@ -56,6 +56,8 @@ Built on matplotlib's `broken_barh`, which takes exactly this kind of
 
 from __future__ import annotations
 
+from dateformat import D, DT
+
 import math
 from bisect import bisect_left, bisect_right
 from dataclasses import astuple, dataclass, field
@@ -712,14 +714,14 @@ class ActogramCanvas(FigureCanvasQTAgg):
         included."""
         disp, local = self._display_tz, self._local_tz
         if disp is None:
-            return f"{t:%Y-%m-%d %H:%M}"
+            return f"{t:{DT()}}"
         try:
             if self.show_local_time and local is not None:
                 lt = local.from_utc(disp.to_utc(t))
-                return f"{lt:%Y-%m-%d %H:%M} {self._offset_text(local, lt)}"
-            return f"{t:%Y-%m-%d %H:%M} {self._offset_text(disp, t)}"
+                return f"{lt:{DT()}} {self._offset_text(local, lt)}"
+            return f"{t:{DT()}} {self._offset_text(disp, t)}"
         except Exception:  # an odd zone setting must not break hovering
-            return f"{t:%Y-%m-%d %H:%M}"
+            return f"{t:{DT()}}"
 
     def _local_dst(self, start: datetime, end: datetime):
         """For the display-time span start..end: the sub-spans where the
@@ -880,8 +882,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         h, m = divmod(total_min, 60)
         label = {"asleep": "Asleep", "awake": "Awake", "unlogged": "Unlogged"}.get(state, state)
         self._click_callback(
-            f"{label}: {seg_start.strftime('%Y-%m-%d %H:%M')} \u2192 "
-            f"{seg_end.strftime('%Y-%m-%d %H:%M')}  (duration {h}:{m:02d})"
+            f"{label}: {seg_start.strftime(DT())} \u2192 "
+            f"{seg_end.strftime(DT())}  (duration {h}:{m:02d})"
         )
 
     def _on_release(self, event):
@@ -1065,7 +1067,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
             if row_start.day == 1 or (row_i == 0 and self._row_label_shown(
                     row_start.replace(day=1), label_step, row_start)):
-                label = row_start.strftime("%Y.%m.%d")
+                label = row_start.strftime(D())
             elif self._row_label_shown(row_start, label_step):
                 label = row_start.strftime("%d")
             else:

@@ -9,11 +9,11 @@ constants.py           -    28 - app name/version/window title, Settings page ti
 chart_tab.py           -   935 - Chart tab: days per line, chart canvas, scrolling, Ctrl+wheel zoom, selection, side panel
 stats_panel.py         -   163 - Statistics block of the Chart side panel (All | Selection), table_rows for the PDF stats page
 analysis.py            -  1491 - analysis math (no Qt): periods, naps, cycles, stats, day length estimate, projections (incl. Fourier), moon, periodogram, formatting
-analysis_tab.py        -  2191 - Plots tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
+analysis_tab.py        -  2191 - Graphs tab: data range, grid of plots (each with its own picker), histograms, scatter plots, overlay, range selection, zoom/pan, linked x axes, rectangle selection, linked selections, bar hover/selection info
 chart_widget.py        -  1055 - the actogram chart (matplotlib canvas), row building, block selection, blitted overlays
-data_tab.py            -   236 - Sleep log tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all, file name + Open / Save / Save as (right), Mark menu, selection and its right-click menu
+data_tab.py            -   236 - Sleep log tab: editable table with Add Row / Delete Selected Row / Verify log / Clear all; bottom line: Open / Save / Save as, file name, status line + progress bar, Mark menu, selection and its right-click menu
 verify.py              -   202 - Verify log: verify_log (overlaps, long sleeps/wakes, short sleeps, DST gaps, missing wake-up) + VerifyDialog
-pdf_export.py          -   558 - Chart / Plots as PDF (vector, drawn for the paper): export_chart_pdf, export_plots_pdf, PdfExportDialog
+pdf_export.py          -   558 - Chart / Graphs as PDF (vector, drawn for the paper): export_chart_pdf, export_plots_pdf, PdfExportDialog
 table_model.py         -   343 - Qt table model and delegates (date picker, multi-line notes) for the Sleep log tab
 save_load_tab.py       -   716 - Import / Export tab: Open/Save code (buttons on the Sleep log tab; .json default, also .txt, Sleepmeter FE .csv), imports, exports (txt, csv, rows, PDFs), Messages
 data_model.py          -   428 - SleepLog: parse/save the Sleeplog text format and JSON, merge with overlap handling
@@ -26,6 +26,8 @@ custom_widgets.py      -   988 - from DirComp: SliderSpinBox + SpinSlider, wheel
 marker_scrollbar.py    -   762 - from DirComp: themed scrollbar with handle styles and selection markers on the track
 themes.py              -   468 - built-in themes, color table rows, overrides, palette + disabled fade, app stylesheet
 timezone_settings.py   -   159 - TimezoneSettings: IANA zone or manual UTC offset + DST rule
+dateformat.py          -    50 - Settings -> Time Zones -> Date format: D() / DT() / qt_date() for every date shown
+status_row.py          -    60 - StatusRow: a tab's bottom line (status text, progress bar, optional button), keeps its height
 default_settings.json  -   n/a - shipped defaults (tracked); same format as the user's file
 sleeplog_settings.json -   n/a - your saved settings (next to main.py, gitignored)
 run_sleeplog.sh        -   n/a - launcher, uses ./venv if present

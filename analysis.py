@@ -37,6 +37,8 @@ line of onset time over day number (onset_trend); its slope is tau.
 """
 from __future__ import annotations
 
+from dateformat import D, DT
+
 import math
 import statistics
 import threading
@@ -1710,5 +1712,5 @@ def parse_day_length(text: str) -> float | None:
 def fmt_span(start: datetime | None, end: datetime | None) -> str:
     if start is None or end is None:
         return "–"
-    return f"{start:%Y.%m.%d} – {end:%Y.%m.%d}"
+    return f"{start:{D()}} – {end:{D()}}"
 

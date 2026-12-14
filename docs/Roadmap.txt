@@ -1,6 +1,14 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.14.1  GUI streamlining (Ragnar's list): Plots tab and Settings section renamed Graphs
+  (the "Plots" sub-group stays); plot list as a menu (Orthogonal (X-Y) / Circle / Rose /
+  Other); Length vs. time falling asleep / waking up rose and circle; Length vs. moon phase
+  trend lines; crosshair shows the x position (date and time, clock, length...); Settings ->
+  Time Zones -> Date format (dateformat.py); Export to PDF... on the Chart (side panel, bottom
+  right) and Graphs tabs (bottom right) with progress bars there (status_row.py); Sleep log
+  Open / Save / Save as + file name on the bottom line; no window status bar (it made the tabs
+  jump on first use)
 - 2026.12.13.32 Plots: "Set range" button renamed "Auto range" (and its Button colors row)
 - 2026.12.13.31 Drop-down list colors: own rows only outside the Settings tab (Plot type, Data
   range, Planet, Projection method, PDF paper) + one shared row for all Settings tab lists

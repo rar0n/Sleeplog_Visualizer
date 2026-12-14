@@ -67,13 +67,11 @@ class DataTab(QWidget):
         btn_row.addSpacing(24)  # apart from the everyday buttons
         btn_row.addWidget(clear_btn)
         btn_row.addStretch()
-        # The log file, right-aligned: its name (and entry count), then Open /
-        # Save / Save as (save_load_tab.SaveLoadTab does the work).
+        # The log file, at the bottom left: Open / Save / Save as, then its
+        # name (and entry count) (save_load_tab.SaveLoadTab does the work).
         self.file_label = QLabel()
         self.file_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.file_label.setToolTip("The open sleep log file and its number of entries.")
-        btn_row.addWidget(self.file_label)
-        btn_row.addSpacing(8)
         open_btn = QPushButton("Open...")
         save_btn = QPushButton("Save")
         save_as_btn = QPushButton("Save as...")
@@ -87,8 +85,6 @@ class DataTab(QWidget):
         open_btn.clicked.connect(lambda: self.window.save_load_tab.on_load())
         save_btn.clicked.connect(lambda: self.window.save_load_tab.on_save_current())
         save_as_btn.clicked.connect(lambda: self.window.save_load_tab.on_save())
-        for b in (open_btn, save_btn, save_as_btn):
-            btn_row.addWidget(b)
         for b, name in ((add_btn, "add_row"), (del_btn, "delete_rows"), (verify_btn, "verify_log"),
                         (clear_btn, "clear_all"), (open_btn, "open_log"), (save_btn, "save_log"),
                         (save_as_btn, "save_log_as")):
@@ -119,17 +115,26 @@ class DataTab(QWidget):
         self.table.customContextMenuRequested.connect(self._context_menu)
         layout.addWidget(self.table)
 
-        # Status line at the bottom: the last message (open, save, import...)
-        # and, while working, a progress bar (SaveLoadTab.show_progress puts
+        # Bottom line: Open / Save / Save as, the file name, then the status
+        # line: the last message (open, save, import...) and, while working,
+        # a progress bar (SaveLoadTab.show_progress puts
         # it here when this tab is the one showing).
         status_row = QHBoxLayout()
         status_row.setContentsMargins(0, 2, 0, 0)
+        for b in (open_btn, save_btn, save_as_btn):
+            status_row.addWidget(b)
+        status_row.addSpacing(8)
+        status_row.addWidget(self.file_label)
+        status_row.addSpacing(16)
         self.status_label = QLabel("")
         self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.status_label.setToolTip("The last thing done to the log file (all of them: "
                                      "Import / Export \u2192 Messages).")
         self.progress_bar = QProgressBar()
         self.progress_bar.setTextVisible(True)
+        policy = self.progress_bar.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # the line doesn't jump when it shows
+        self.progress_bar.setSizePolicy(policy)
         self.progress_bar.hide()
         status_row.addWidget(self.status_label, 1)
         status_row.addWidget(self.progress_bar, 1)
@@ -202,7 +207,7 @@ class DataTab(QWidget):
             text = f"Mark as {label}" if mark else "Clear mark"
             act = QAction(text, menu)
             act.setEnabled(bool(rows))
-            act.setToolTip("Marked sleeps can be left out of fits and plots (Settings → Plots → "
+            act.setToolTip("Marked sleeps can be left out of fits and plots (Settings → Sleep / wake handling → "
                            "Marked sleeps).")
             act.triggered.connect(lambda _=False, m=mark: self.model.set_marks(rows, m))
             menu.addAction(act)

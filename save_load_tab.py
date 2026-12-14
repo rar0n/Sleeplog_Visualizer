@@ -10,6 +10,8 @@ overwrite the existing entries or skip the overlapping incoming ones.
 """
 from __future__ import annotations
 
+from dateformat import D, DT
+
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -169,8 +171,8 @@ class SaveLoadTab(QWidget):
                              "selection, the rows on screen or a date range, over as many pages "
                              "as it takes.")
         chart_btn.clicked.connect(lambda: self.on_export_pdf("chart"))
-        plots_btn = QPushButton("Plots as PDF...")
-        plots_btn.setToolTip("The Plots tab as a PDF: its grid on one page, or one plot per page.")
+        plots_btn = QPushButton("Graphs as PDF...")
+        plots_btn.setToolTip("The Graphs tab as a PDF: its grid on one page, or one plot per page.")
         plots_btn.clicked.connect(lambda: self.on_export_pdf("plots"))
         for b, name in ((txt_btn, "export_sleeplog"), (rows_btn, "export_rows"),
                         (chart_btn, "pdf_chart"), (plots_btn, "pdf_plots")):
@@ -223,6 +225,9 @@ class SaveLoadTab(QWidget):
         self.progress_widget = QWidget()
         self.progress_widget.setLayout(progress_row)
         progress_row.setContentsMargins(0, 4, 0, 0)
+        policy = self.progress_widget.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)  # the page doesn't jump when it shows
+        self.progress_widget.setSizePolicy(policy)
         self.progress_widget.hide()
         layout.addWidget(self.progress_widget)
 
@@ -244,12 +249,22 @@ class SaveLoadTab(QWidget):
         self.show_progress(f"Exporting PDF: page {min(done + 1, total)} of {total}", done, total)
 
     def show_progress(self, text: str, done: int, total: int):
-        """The bar at the bottom of this page (open, save, import, export,
-        PDF), and the status bar, for work started from another tab (the
-        chart's menu, the Sleep log's). The work runs on this thread, so
-        both are repainted at once rather than through the event loop."""
+        """The progress bar at the bottom of the tab that's showing: the
+        Graphs or Chart tab's (their Export to PDF), the Sleep log's (Open /
+        Save), else this page's (open, save, import, export, PDF). No window
+        status bar: it appeared on first use and made every tab jump. The
+        work runs on this thread, so the bar is repainted at once rather
+        than through the event loop."""
         data = getattr(self.window, "data_tab", None)
-        if data is not None and data.isVisible():
+        row = next((t.status_row for t in (getattr(self.window, "analysis_tab", None),
+                                           getattr(self.window, "chart_tab", None))
+                    if t is not None and t.isVisible()), None)
+        if row is not None:
+            # Working from the Graphs or Chart tab (Export to PDF): its own bottom line.
+            # (the Chart's has no text, only the bar: the text goes in the bar, short)
+            short = text.replace("Exporting PDF: ", "PDF ")
+            row.show_progress(text, done, total, None if row.label.isVisible() else short)
+        elif data is not None and data.isVisible():
             # Working from the Sleep log tab (Open / Save): its own status line.
             data.status_label.setText(text)
             data.progress_bar.setRange(0, max(total, 1))
@@ -261,20 +276,18 @@ class SaveLoadTab(QWidget):
             self.progress_label.setText(text)
             self.progress_bar.setRange(0, max(total, 1))
             self.progress_bar.setValue(done)
-            if not self.progress_widget.isVisible():
-                self.progress_widget.show()
-                self.layout().activate()
+            self.progress_widget.show()
             self.progress_widget.repaint()
-        bar = self.window.statusBar()
-        bar.showMessage(text)
-        bar.repaint()
 
     def progress_done(self):
         self.progress_widget.hide()
         data = getattr(self.window, "data_tab", None)
         if data is not None:
             data.progress_bar.hide()
-        self.window.statusBar().clearMessage()
+        for tab in (getattr(self.window, "analysis_tab", None),
+                    getattr(self.window, "chart_tab", None)):
+            if tab is not None:
+                tab.status_row.hide_progress()
 
     pdf_progress_done = progress_done
 
@@ -298,6 +311,9 @@ class SaveLoadTab(QWidget):
         data = getattr(self.window, "data_tab", None)
         if data is not None:  # the latest also on the Sleep log tab's status line
             data.status_label.setText(f"[{stamp}] {text}")
+        graphs = getattr(self.window, "analysis_tab", None)
+        if graphs is not None:  # and on the Graphs tab's
+            graphs.status_row.set_text(f"[{stamp}] {text}")
 
     def update_current_file(self):
         log = self.window.log
@@ -322,7 +338,7 @@ class SaveLoadTab(QWidget):
         box.setWindowTitle("Overlapping data")
         box.setText(
             f"{n_in} sleep period(s) in {what} overlap {n_mine} existing period(s) "
-            f"between {lo.strftime('%Y.%m.%d')} and {hi.strftime('%Y.%m.%d')}.")
+            f"between {lo.strftime(D())} and {hi.strftime(D())}.")
         box.setInformativeText(
             "Overwrite: remove the overlapping existing entries and use the imported ones.\n"
             "Skip: keep the existing entries and leave out the overlapping imported ones.\n"
@@ -572,7 +588,6 @@ class SaveLoadTab(QWidget):
             return
         self.update_current_file()
         self.log_message(f"Saved {log.entry_count} entries to {path}")
-        self.window.statusBar().showMessage(f"Saved {path}", 6000)
 
     def on_export_rows(self):
         rows = self.window.data_tab.selected_rows()
@@ -592,7 +607,7 @@ class SaveLoadTab(QWidget):
         PdfExportDialog(self.window, what, self, chart_range).exec()
 
     def _sm_export_group(self) -> QGroupBox:
-        """Export Sleepmeter FE: copies of Settings → Plots' Ignore naps and
+        """Export Sleepmeter FE: copies of Settings → Graphs' Ignore naps and
         Ignore short wakes (the same settings, kept in step both ways) and
         the export button."""
         s = self.window.settings
@@ -602,7 +617,7 @@ class SaveLoadTab(QWidget):
         self.smx_naps_check.setToolTip(
             "On: sleeps shorter than the limit are naps and are left out of the export (they "
             "count as awake, as in the stats). Off: every sleep is a record. The same setting "
-            "as Settings → Plots → Ignore naps.")
+            "as Settings → Sleep / wake handling → Ignore naps.")
         self.smx_nap_spin = SliderSpinBox()
         self.smx_nap_spin.setRange(5, 600)
         self.smx_nap_spin.setSingleStep(5)
@@ -697,7 +712,6 @@ class SaveLoadTab(QWidget):
         n = out[0]
         text = f"Exported {n} Sleepmeter FE record{'s' if n != 1 else ''} to {path}"
         self.log_message(text)
-        self.window.statusBar().showMessage(text, 10000)
 
     def export_copy(self, ext: str):
         """The whole log as a Sleeplog .txt or a Sleepmeter FE .csv; the open
@@ -722,7 +736,6 @@ class SaveLoadTab(QWidget):
             return
         text = f"Exported {copy.entry_count} entries to {path}"
         self.log_message(text)
-        self.window.statusBar().showMessage(text, 10000)
 
     def export_rows(self, rows: list[int]):
         """Save the Sleep log rows `rows` (pairs) as a new file; the
@@ -745,7 +758,6 @@ class SaveLoadTab(QWidget):
         n = (len(log.timestamps) + 1) // 2
         text = f"Exported {n} row{'s' if n != 1 else ''} ({log.entry_count} entries) to {path}"
         self.log_message(text)
-        self.window.statusBar().showMessage(text, 10000)
 
     def on_import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import Sleeplog file", self._start_dir(),

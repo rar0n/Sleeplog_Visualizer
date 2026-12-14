@@ -5,13 +5,13 @@ room and stack when there isn't (settings_page / custom_widgets.FlowLayout).
 Level 2 blocks use the width grid (settings_page.L2Grid).
 
   Global Settings: Theme (first, always top-left), Positions, Moon (the chart's Moon phases and the plots' Moon wave).
-  Time Zones:      Records (the sleep logs) | Display (fixed order).
+  Time Zones:      Records (the sleep logs) | Display | Date format (fixed order).
   GUI:             Colors (GUI color table), Disabled controls.
   Chart:           Rows, Selection, Crosshair, Summer time (DST), Normalized
                    (Non-24) chart, Colors (chart color table).
   Sleep / wake handling: Naps, Short wakes (ignore, limit, add to the sleep
                    before / wake after), Marked sleeps (shared).
-  Plots:           Moving average, Plot grid, Mouse, Crosshair (shared); Moving
+  Graphs:          Moving average, Plot grid, Mouse, Crosshair (shared); Moving
                    average lines, Histograms, Scatter points, Text, Plot legends and
                    hover info, Colors (per theme).
   (A section per further themes.COLOR_TABLES entry once it has rows in use.)
@@ -33,6 +33,8 @@ spin box made with _look_spin() needs only its handler. A color is a key in
 themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
+
+from dateformat import DATE_FORMATS, qt_date
 
 from typing import TYPE_CHECKING
 
@@ -248,9 +250,28 @@ class SettingsTab(QWidget):
             "clock shifts an hour at DST changes. A zone with DST follows the local clock "
             "instead, but blocks across a change are drawn an hour too long or short.",
             "chart and table")
+        date_group = QGroupBox("")
+        date_layout = QHBoxLayout(date_group)
+        date_tip = ("How dates are shown: the Sleep log table (and how dates typed there are "
+                    "read), the chart's row dates, hover and crosshair texts, info lines, "
+                    "messages, PDF pages and the date pickers. Files keep their own formats. "
+                    "Shared by all themes.")
+        date_label = QLabel("Dates as")
+        date_label.setToolTip(date_tip)
+        self.date_format_combo = QComboBox()
+        for key, (text, _fmt, _qt) in DATE_FORMATS.items():
+            self.date_format_combo.addItem(text, key)
+        self.date_format_combo.setCurrentIndex(
+            max(self.date_format_combo.findData(s.date_format), 0))
+        self.date_format_combo.setToolTip(date_tip)
+        self.date_format_combo.currentIndexChanged.connect(self._on_date_format)
+        date_layout.addWidget(date_label)
+        date_layout.addWidget(self.date_format_combo)
+        date_layout.addStretch(1)
         tz_frame, _ = frame_with_flow(
             grid.block("Records (the sleep logs)", self.recording_block, "half"),
             grid.block("Display", self.display_block, "half"),
+            grid.block("Date format", date_group, "half"),
             reorder=False)
         layout.addWidget(section("Time Zones", tz_frame))
 
@@ -282,7 +303,7 @@ class SettingsTab(QWidget):
                  "Thickness of the trend line and the back-test line (the prediction's onset "
                  "lines) in the chart PDF. Color and dash style as on the chart."),
                 ("pdf_plot_info_pt", "Plot info text", 0.0, 14.0, 0.5, " pt", pdf_text_layout,
-                 "Font size of the info text under each plot in the Plots PDF (counts, "
+                 "Font size of the info text under each plot in the Graphs PDF (counts, "
                  "means, peaks...). Smaller text leaves more room for the plots; 0 leaves the "
                  "text out.")):
             if isinstance(step, float):
@@ -484,7 +505,7 @@ class SettingsTab(QWidget):
             self.tau_anchor_group.addButton(radio)
         self.tau_anchor_date_edit = QDateEdit()
         self.tau_anchor_date_edit.setCalendarPopup(True)
-        self.tau_anchor_date_edit.setDisplayFormat("yyyy.MM.dd")
+        self.tau_anchor_date_edit.setDisplayFormat(qt_date())
         self.tau_anchor_date_edit.setToolTip(anchor_tip)
         self.tau_anchor_time_edit = QTimeEdit()
         self.tau_anchor_time_edit.setDisplayFormat("HH:mm")
@@ -774,7 +795,7 @@ class SettingsTab(QWidget):
             "The mirror of Ignore naps. On: sleeps with only a short wake between them are one "
             "sleep, from the first onset to the final wake-up, and the short wakes count as "
             "sleep (as ignored naps count as awake). Statistics still counts them (Short "
-            "wakes), Sleep: time asleep and Sleep per 24 h leave them out, and the Plots' "
+            "wakes), Sleep: time asleep and Sleep per 24 h leave them out, and the Graphs' "
             "Short wakes checkbox shows them. Off: each one is an ordinary wake, with its own "
             "wake-up and sleep onset. Done before the nap check. The chart still shows the "
             "blocks as logged. Shared by all themes.")
@@ -829,7 +850,7 @@ class SettingsTab(QWidget):
         marked_layout.addWidget(self.fit_marked_check)
         self.plot_marked_check = QCheckBox("Leave marked sleeps out of the plots")
         self.plot_marked_check.setToolTip(
-            "On: the Plots tab leaves every marked sleep out, with the wakes before and after "
+            "On: the Graphs tab leaves every marked sleep out, with the wakes before and after "
             "it. The Chart tab's statistics keep them. Shared by all themes.")
         self.plot_marked_check.setChecked(bool(s.plot_skip_marked))
         self.plot_marked_check.toggled.connect(self._on_marked)
@@ -850,9 +871,9 @@ class SettingsTab(QWidget):
         self.grid_spins: dict[str, SliderSpinBox] = {}
         for key, label, tip in (
                 ("analysis_grid_rows", "Plot grid: rows",
-                 "How many rows of plots the Plots tab shows. Shared by all themes."),
+                 "How many rows of plots the Graphs tab shows. Shared by all themes."),
                 ("analysis_grid_cols", "Plot grid: columns",
-                 "How many plots side by side the Plots tab shows. Shared by all themes.")):
+                 "How many plots side by side the Graphs tab shows. Shared by all themes.")):
             spin = SliderSpinBox()
             spin.setRange(1, 8)
             spin.setValue(int(getattr(s, key)))
@@ -870,7 +891,7 @@ class SettingsTab(QWidget):
         self.link_x_check.setChecked(bool(s.link_x_axes))
         self.link_x_check.setToolTip(
             "Zooming or panning along x in one plot does the same in every other plot with "
-            "the same kind of x axis (dates, time of day, or length). Also on the Plots "
+            "the same kind of x axis (dates, time of day, or length). Also on the Graphs "
             "tab. Shared by all themes.")
         self.link_x_check.toggled.connect(self.window.set_link_x_axes)
         plot_grid_layout.addWidget(self.link_x_check)
@@ -883,7 +904,7 @@ class SettingsTab(QWidget):
             "Size of the numbers and names along the axes, and of the legends and info "
             "boxes. Crowded grids step it down a little. Per theme.", self._on_plot_look)
         plot_grid_layout.addWidget(italic_note(
-            "Each plot picks its own analysis in the Plots tab; the Data range there "
+            "Each plot picks its own analysis in the Graphs tab; the Data range there "
             "is shared."))
 
         # Per-theme plot look: moving average lines, histograms, scatter points.
@@ -917,7 +938,7 @@ class SettingsTab(QWidget):
         self.plot_trend_check.setToolTip(
             "Least-squares trend line per kind on Length vs. time falling asleep / waking "
             "up and Phase shift (there: the sleep or wake length against the clock time, "
-            "drawn around the clock). Also on the Plots tab. Shared by all themes.")
+            "drawn around the clock). Also on the Graphs tab. Shared by all themes.")
         self.plot_trend_check.toggled.connect(lambda on: self.window.set_plot_lines(trend=on))
         lines_layout.addWidget(self.plot_trend_check)
         self.ma_line_widgets: list[QWidget] = []
@@ -1011,7 +1032,7 @@ class SettingsTab(QWidget):
         self.legends_check = QCheckBox("Show plot legends")
         self.legends_check.setToolTip(
             "The legend on each plot: its kinds, and the lines (averages, trends, fits, "
-            "levels) it draws. Same as the Plots tab's Plot legends checkbox; also in PDF "
+            "levels) it draws. Same as the Graphs tab's Plot legends checkbox; also in PDF "
             "exports. Shared by all themes.")
         self.legends_check.setChecked(bool(s.plot_legends))
         self.legends_check.toggled.connect(self._on_legends)
@@ -1025,7 +1046,7 @@ class SettingsTab(QWidget):
             legend_layout, "legend_opacity_pct", "Background opacity", 0, 100, "%",
             "How opaque the background of the plots' legends, the histograms' bar info "
             "boxes and the crosshair values is (0% = see-through, 100% = hides what is "
-            "behind it), on the Plots tab and in PDF exports. Per theme.", self._on_plot_look)
+            "behind it), on the Graphs tab and in PDF exports. Per theme.", self._on_plot_look)
 
         xh_group = QGroupBox("")
         xh_layout = QVBoxLayout(xh_group)
@@ -1033,7 +1054,7 @@ class SettingsTab(QWidget):
         self.plot_crosshair_check.setToolTip(
             "A thin vertical line at the pointer in the plots; where it crosses a trend or "
             "average line, a line to the y axis and that line's value at the top right, in "
-            "the line's color. Same as the Plots tab's Crosshair checkbox. Shared by all "
+            "the line's color. Same as the Graphs tab's Crosshair checkbox. Shared by all "
             "themes.")
         self.plot_crosshair_check.setChecked(bool(s.plot_crosshair))
         self.plot_crosshair_check.toggled.connect(self._on_plot_crosshair)
@@ -1419,7 +1440,7 @@ class SettingsTab(QWidget):
         if any(r.in_use for r in COLOR_TABLES.get("Plots", ())):
             analysis_blocks.append(grid.block("Colors", self._color_block("Plots"), "half"))
         analysis_frame, _ = frame_with_flow(*analysis_blocks)
-        layout.addWidget(section("Plots", analysis_frame))
+        layout.addWidget(section("Graphs", analysis_frame))
 
 
         # ---- further color tables, once in use ----
@@ -1748,6 +1769,11 @@ class SettingsTab(QWidget):
         self.window.analysis_tab.refresh()
         self._changed()
 
+    def _on_date_format(self, *_):
+        self.window.settings.date_format = self.date_format_combo.currentData()
+        self.window.apply_date_format()
+        self._changed()
+
     def _on_moon_markers(self, *_):
         self.window.settings.moon_markers = self.moon_combo.currentData()
         self.window.chart_tab.refresh()
@@ -1885,7 +1911,7 @@ class SettingsTab(QWidget):
 
     def _sync_nap_enabled(self):
         # The limit stays usable with Ignore naps off: the nap rows of the
-        # Statistics and the Plots' nap kinds use it either way.
+        # Statistics and the Graphs' nap kinds use it either way.
         self.naps_to_sleep_check.setEnabled(self.ignore_naps_check.isChecked())
 
     def _sync_merge_enabled(self):
@@ -1905,13 +1931,13 @@ class SettingsTab(QWidget):
         self._changed()
 
     def _on_legends(self, on: bool):
-        """Same as the Plots tab's Plot legends checkbox (kept in step)."""
+        """Same as the Graphs tab's Plot legends checkbox (kept in step)."""
         check = self.window.analysis_tab.legend_check
         if check.isChecked() != bool(on):
             check.setChecked(bool(on))  # its handler saves, refreshes and syncs back
 
     def _on_plot_crosshair(self, on: bool):
-        """Same as the Plots tab's Crosshair checkbox (kept in step)."""
+        """Same as the Graphs tab's Crosshair checkbox (kept in step)."""
         check = self.window.analysis_tab.crosshair_check
         if check.isChecked() != bool(on):
             check.setChecked(bool(on))  # its handler saves and syncs back
@@ -2077,6 +2103,10 @@ class SettingsTab(QWidget):
         self.moon_combo.blockSignals(True)
         self.moon_combo.setCurrentIndex(max(self.moon_combo.findData(s.moon_markers), 0))
         self.moon_combo.blockSignals(False)
+        self.date_format_combo.blockSignals(True)
+        self.date_format_combo.setCurrentIndex(
+            max(self.date_format_combo.findData(s.date_format), 0))
+        self.date_format_combo.blockSignals(False)
         for box, on in ((self.trend_sel_check, s.trend_fit_selection),
                         (self.fourier_day_check, s.fourier_keep_day),
                         (self.proj_naps_check, s.projection_use_naps),

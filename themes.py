@@ -265,23 +265,25 @@ OWN_BUTTONS: dict[str, tuple[str, str]] = {
     "export_rows": ("Selected Sleep log rows", "Import / Export: Selected Sleep log rows..."),
     "export_sleeplog": ("Export Sleeplog", "Import / Export: Export Sleeplog (.txt)..."),
     "pdf_chart": ("Chart as PDF", "Import / Export: Chart as PDF..."),
-    "pdf_plots": ("Plots as PDF", "Import / Export: Plots as PDF..."),
+    "pdf_plots": ("Graphs as PDF", "Import / Export: Graphs as PDF..."),
+    "chart_pdf": ("Export to PDF (Chart)", "Chart side panel, bottom right: Export to PDF..."),
+    "graphs_pdf": ("Export to PDF (Graphs)", "Graphs tab, bottom right: Export to PDF..."),
     "tau_measured": ("Use measured", "Chart side panel: Use measured (day length)."),
     "tau_periodogram": ("Use periodogram peak", "Chart side panel: Use periodogram peak."),
     "clear_selection": ("Clear selection", "Chart side panel: Clear selection."),
-    "reset_view": ("Reset view", "Plots tab: each plot's Reset view."),
-    "set_range": ("Auto range", "Plots tab: each plot's Auto range (fit the y axis once)."),
+    "reset_view": ("Reset view", "Graphs tab: each plot's Reset view."),
+    "set_range": ("Auto range", "Graphs tab: each plot's Auto range (fit the y axis once)."),
 }
 
 # Drop-down lists with box colors of their own (Settings -> GUI -> Drop-down
 # list colors): name -> (label, tooltip); colors "ui.combo_<name>" and
 # "ui.combo_<name>_text", following Box until set. color_combo() tags them.
 OWN_COMBOS: dict[str, tuple[str, str]] = {
-    "plot_type": ("Plot type (every plot)", "Plots tab: each plot's analysis list."),
-    "data_range": ("Data range", "Plots tab: Data (All / Selection / Last N days)."),
+    "plot_type": ("Plot type (every plot)", "Graphs tab: each plot's analysis list."),
+    "data_range": ("Data range", "Graphs tab: Data (All / Selection / Last N days)."),
     "planet": ("Planet", "Chart side panel: the planet's day length."),
     "chart_projection": ("Projection method (chart)", "Chart side panel: projection method."),
-    "pdf_paper": ("PDF paper", "Chart / Plots as PDF dialog: Paper."),
+    "pdf_paper": ("PDF paper", "Chart / Graphs as PDF dialog: Paper."),
     "settings": ("Settings tab (all its lists)", "Settings tab: every drop-down list there."),
 }
 
@@ -464,7 +466,7 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
                  "background (Bg). The background's translucency is the Background opacity "
                  "setting (Plot legends and hover info)."),
         ColorRow("Crosshair", "plot.crosshair", None,
-                 "The Plots tab's crosshair (Crosshair checkbox): the line at the pointer and "
+                 "The Graphs tab's crosshair (Crosshair checkbox): the line at the pointer and "
                  "the lines from it to the y axis where it crosses trend and average lines."),
     ],
 }

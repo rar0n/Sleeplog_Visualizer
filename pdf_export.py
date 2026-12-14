@@ -1,5 +1,5 @@
 """
-PDF export (Import / Export -> Export): the sleep chart and the Plots tab drawn
+PDF export (Import / Export -> Export): the sleep chart and the Graphs tab drawn
 again for paper, as vector graphics (matplotlib's PDF backend), not as a
 screenshot: fonts are in points, so the result doesn't depend on the
 window's size and stays sharp at any zoom.
@@ -14,6 +14,8 @@ Light overrides) or the current theme's. PdfExportDialog asks and
 remembers the choices (quiet keys pdf_*).
 """
 from __future__ import annotations
+
+from dateformat import D, DT, qt_date
 
 import textwrap
 from datetime import date, datetime, timedelta
@@ -239,8 +241,8 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             for old in list(canvas.fig.texts):
                 old.remove()  # the last page's footer
             canvas.fig.text(0.5, 6.0 / page_h,
-                            f"{name}  ·  {first_row:%Y.%m.%d} – {last_row:%Y.%m.%d}  ·  "
-                            f"page {page + 1} of {pages}  ·  exported {datetime.now():%Y.%m.%d %H:%M}",
+                            f"{name}  ·  {first_row:{D()}} – {last_row:{D()}}  ·  "
+                            f"page {page + 1} of {pages}  ·  exported {datetime.now():{DT()}}",
                             ha="center", va="bottom", fontsize=6.5,
                             color=theme["chart"]["text"])
             pdf.savefig(canvas.fig, facecolor=canvas.fig.get_facecolor())
@@ -252,7 +254,7 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
             fig = stats_page(window, theme, w_in, h_in, span, name)
             fig.text(0.5, 6.0 / page_h,
                      f"{name}  \u00b7  statistics  \u00b7  page {pages} of {pages}  \u00b7  "
-                     f"exported {datetime.now():%Y.%m.%d %H:%M}",
+                     f"exported {datetime.now():{DT()}}",
                      ha="center", va="bottom", fontsize=6.5, color=theme["chart"]["text"])
             pdf.savefig(fig, facecolor=fig.get_facecolor())
     canvas.deleteLater()
@@ -281,7 +283,7 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
     if window.selection:
         summaries.append(A.summarize_blocks(result, window.selection, pg, limits))
         times = A.selection_times(result, window.selection)
-        heads.append("Selection" + (f"\n{times.first:%Y.%m.%d} \u2013 {times.last:%Y.%m.%d}"
+        heads.append("Selection" + (f"\n{times.first:{D()}} \u2013 {times.last:{D()}}"
                                     if times else ""))
     rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes))
 
@@ -387,7 +389,7 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
 
 def export_plots_pdf(window: "MainWindow", path: str, paper: str, landscape: bool,
                      print_colors: bool, rows: int = 2, cols: int = 2, progress=None) -> int:
-    """Writes the Plots tab to `path`; returns the number of pages.
+    """Writes the Graphs tab to `path`; returns the number of pages.
     progress(done, total) as for export_chart_pdf."""
     import analysis_tab as T
     tab = window.analysis_tab
@@ -467,7 +469,7 @@ class PdfExportDialog(QDialog):
         self.window, self.what, self.save_tab = window, what, save_tab
         s = window.settings
         chart = what == "chart"
-        self.setWindowTitle("Chart as PDF" if chart else "Plots as PDF")
+        self.setWindowTitle("Chart as PDF" if chart else "Graphs as PDF")
         layout = QVBoxLayout(self)
         grid = QGridLayout()
         layout.addLayout(grid)
@@ -510,7 +512,7 @@ class PdfExportDialog(QDialog):
                     self.date_from, self.date_to = QDateEdit(), QDateEdit()
                     for edit, value in ((self.date_from, ts[0]), (self.date_to, ts[-1])):
                         edit.setCalendarPopup(True)
-                        edit.setDisplayFormat("yyyy.MM.dd")
+                        edit.setDisplayFormat(qt_date())
                         edit.setDate(QDate(value.year, value.month, value.day))
                         edit.dateChanged.connect(lambda *_: self.range_radios["dates"].setChecked(True))
                     line.addWidget(self.date_from)
@@ -644,7 +646,7 @@ class PdfExportDialog(QDialog):
         if self.what == "chart":  # e.g. "sleeplog_chart 2 days per line.pdf"
             n = int(self.window.settings.days_per_line)
             return f"{stem}_chart {n} day{'s' if n != 1 else ''} per line.pdf"
-        return f"{stem}_{self.what}.pdf"
+        return f"{stem}_{'graphs' if self.what == 'plots' else self.what}.pdf"
 
     def _export(self):
         self._remember()
@@ -681,5 +683,4 @@ class PdfExportDialog(QDialog):
         self.save_tab.pdf_progress_done()
         text = f"Exported the {self.what} to {path} ({pages} page{'s' if pages != 1 else ''})"
         self.save_tab.log_message(text)
-        self.window.statusBar().showMessage(text, 10000)
         self.accept()

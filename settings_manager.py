@@ -74,7 +74,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #                         crosshair label scale with it, and so do the margins)
 #   plot_font_pt:         (old, unused since 2026.12.13.20) one font size for
 #                         the plots
-#   plot_title_pt, plot_tick_pt: Plots tab font sizes at a 1x1 grid: title
+#   plot_title_pt, plot_tick_pt: Graphs tab font sizes at a 1x1 grid: title
 #                         (axis titles 1 pt smaller), axis labels (ticks, info
 #                         boxes, legends); crowded grids step them down
 #   crosshair_label_opacity_pct: opacity of the crosshair time label's background
@@ -240,6 +240,9 @@ class AppSettings:
     # an alarm sleep's length and wake-up out; the plots can leave marked
     # sleeps (and the wakes next to them) out altogether.
     fit_skip_marked: bool = True
+    # How dates are shown everywhere (dateformat.DATE_FORMATS key; files keep
+    # their own formats). Settings -> Time Zones -> Date format, global.
+    date_format: str = "yyyy.mm.dd"
     # Verify log (Sleep log): list sleeps over / wakes over / sleeps under
     # these limits (0 = that check off). Remembered by the dialog.
     verify_long_sleep_hours: int = 22
@@ -273,7 +276,7 @@ class AppSettings:
     pdf_row_thin_pct: int = 100
     pdf_min_row_pt: float = 2.0
     pdf_trend_line_pt: float = 0.6  # trend and back-test lines in the chart PDF
-    pdf_plot_info_pt: float = 7.0   # Plots PDF: the info text under each plot (0 = left out)
+    pdf_plot_info_pt: float = 7.0   # Graphs PDF: the info text under each plot (0 = left out)
     plot_skip_marked: bool = False
     # Time of day rose / circle plots: bin (petal) width in minutes.
     circ_bin_minutes: int = 60
@@ -325,9 +328,9 @@ class AppSettings:
     chart_backtest_line: bool = False
     chart_prediction: bool = False
     chart_moon: bool = False
-    # Working state: the Plots tab's "Plot legends" checkbox.
+    # Working state: the Graphs tab's "Plot legends" checkbox.
     plot_legends: bool = True
-    # Working state: the Plots tab's "Crosshair" checkbox.
+    # Working state: the Graphs tab's "Crosshair" checkbox.
     plot_crosshair: bool = False
     # Chart moon markers (global): "new_full", "quarters" or "eight" phases
     # (analysis.MOON_MARKER_SETS).

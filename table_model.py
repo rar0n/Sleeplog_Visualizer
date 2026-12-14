@@ -32,9 +32,9 @@ from data_model import (
     DATE_FMT, DREAM_MOOD_RANGE, MARKS, PAIR_FIELDS, SLEEP_QUALITY_RANGE, SleepLog, dream_quality,
     dream_text, set_dream_mood,
 )
+from dateformat import D, qt_date
 from timezone_settings import TimezoneSettings
 
-DATE_ONLY_FMT = "%Y.%m.%d"
 TIME_ONLY_FMT = "%H:%M"
 
 # Header texts on two lines, so the narrow columns can be fitted to their
@@ -140,20 +140,20 @@ class DateDelegate(QStyledItemDelegate):
     def createEditor(self, parent, option, index):
         editor = QDateEdit(parent)
         editor.setCalendarPopup(True)
-        editor.setDisplayFormat("yyyy.MM.dd")
+        editor.setDisplayFormat(qt_date())
         return editor
 
     def setEditorData(self, editor, index):
         text = index.data(Qt.EditRole) or ""
         try:
-            d = datetime.strptime(text, DATE_ONLY_FMT).date()
+            d = datetime.strptime(text, D()).date()
             editor.setDate(QDate(d.year, d.month, d.day))
         except ValueError:
             editor.setDate(QDate.currentDate())
 
     def setModelData(self, editor, model, index):
         qd = editor.date()
-        text = date(qd.year(), qd.month(), qd.day()).strftime(DATE_ONLY_FMT)
+        text = date(qd.year(), qd.month(), qd.day()).strftime(D())
         model.setData(index, text, Qt.EditRole)
 
 
@@ -244,11 +244,11 @@ class SleepTableModel(QAbstractTableModel):
         ts = self.log.timestamps
 
         if col == COL_SLEEP_DATE:
-            return ts[sleep_idx].strftime(DATE_ONLY_FMT) if sleep_idx < len(ts) else ""
+            return ts[sleep_idx].strftime(D()) if sleep_idx < len(ts) else ""
         if col == COL_SLEEP_TIME:
             return ts[sleep_idx].strftime(TIME_ONLY_FMT) if sleep_idx < len(ts) else ""
         if col == COL_WAKE_DATE:
-            return ts[wake_idx].strftime(DATE_ONLY_FMT) if wake_idx < len(ts) else ""
+            return ts[wake_idx].strftime(D()) if wake_idx < len(ts) else ""
         if col == COL_WAKE_TIME:
             return ts[wake_idx].strftime(TIME_ONLY_FMT) if wake_idx < len(ts) else ""
         if col == COL_DURATION:
@@ -314,7 +314,7 @@ class SleepTableModel(QAbstractTableModel):
         ts = self.log.timestamps
         if col in DATE_COLS:
             try:
-                datetime.strptime(value, DATE_ONLY_FMT)
+                datetime.strptime(value, D())
             except ValueError:
                 return False
         elif col in TIME_COLS:
@@ -328,7 +328,7 @@ class SleepTableModel(QAbstractTableModel):
             return False  # existing rows only; use Add Row to create new ones
         existing = ts[entry_idx]
         if col in (COL_SLEEP_DATE, COL_WAKE_DATE):
-            d = datetime.strptime(value, DATE_ONLY_FMT).date()
+            d = datetime.strptime(value, D()).date()
             ts[entry_idx] = datetime.combine(d, existing.time())
         else:
             t = datetime.strptime(value, TIME_ONLY_FMT).time()
@@ -361,7 +361,7 @@ class SleepTableModel(QAbstractTableModel):
             return False
         if key in ("sleep_date", "wake_date"):
             try:
-                datetime.strptime(value, DATE_ONLY_FMT)
+                datetime.strptime(value, D())
             except ValueError:
                 return False
         elif key in ("sleep_time", "wake_time"):

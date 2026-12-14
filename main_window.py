@@ -1,11 +1,13 @@
 """
 MainWindow: holds the app state (settings, time zones, the SleepLog) and the
-tabs: Chart | Plots | Sleep log | Import / Export | Settings. The apply_* methods
+tabs: Chart | Graphs | Sleep log | Import / Export | Settings. The apply_* methods
 are what a settings change calls to take effect at once (see
 settings_tab.py). analysis() gives the cached analysis.LogAnalysis of the
 log; on_log_changed() (every edit, load or import) invalidates it.
 """
 from __future__ import annotations
+
+from dateformat import qt_date, set_date_format
 
 from datetime import datetime
 
@@ -46,9 +48,10 @@ class MainWindow(QMainWindow):
         self.theme = resolve_theme(self.settings.theme, self.settings.color_overrides())
         self.recording_tz = self.settings.recording_tz()
         self.display_tz = self.settings.display_tz()
+        set_date_format(self.settings.date_format)
         # The selection: one or more (first, last) block index ranges (block
         # k = log entry k to k+1; analysis.Selection), shared by the chart,
-        # the table, the stats and the Plots tab. See set_selection().
+        # the table, the stats and the Graphs tab. See set_selection().
         self.selection: A.Selection | None = None
         self._selection_entry_count = 0
         self._selection_log_id = 0
@@ -78,7 +81,7 @@ class MainWindow(QMainWindow):
         self._startup_step("Building the settings")
         self.settings_tab = SettingsTab(self)
         tabs.addTab(self.chart_tab, "Chart")
-        tabs.addTab(self.analysis_tab, "Plots")
+        tabs.addTab(self.analysis_tab, "Graphs")
         tabs.addTab(self.data_tab, "Sleep log")
         tabs.addTab(self.save_load_tab, "Import / Export")
         tabs.addTab(self.settings_tab, "Settings")
@@ -209,9 +212,17 @@ class MainWindow(QMainWindow):
         else:
             self.on_log_changed()
 
+    def apply_date_format(self):
+        """Settings -> Time Zones -> Date format: every date shown (dateformat)."""
+        set_date_format(self.settings.date_format)
+        self.settings_tab.tau_anchor_date_edit.setDisplayFormat(qt_date())
+        self.apply_time_zones()  # repaints the table, redraws the chart and the plots
+
     def apply_all(self):
         """After Load Settings / Reload Defaults: apply every setting."""
         self.apply_theme()
+        set_date_format(self.settings.date_format)
+        self.settings_tab.tau_anchor_date_edit.setDisplayFormat(qt_date())
         self.apply_time_zones()
         self.on_log_changed()
 
@@ -275,8 +286,8 @@ class MainWindow(QMainWindow):
         self.settings_tab._changed()
 
     def set_plot_lines(self, moving_average: bool | None = None, trend: bool | None = None):
-        """Moving average lines / trend lines in the Plots tab: the Settings
-        checkboxes and their copies on the Plots tab all land here and are
+        """Moving average lines / trend lines in the Graphs tab: the Settings
+        checkboxes and their copies on the Graphs tab all land here and are
         kept in step."""
         s = self.settings
         if moving_average is not None:
@@ -331,7 +342,7 @@ class MainWindow(QMainWindow):
         return self._analysis
 
     def plot_analysis(self) -> A.LogAnalysis:
-        """analysis() for the Plots tab: without marked sleeps (and the
+        """analysis() for the Graphs tab: without marked sleeps (and the
         wakes next to them) when Settings leave them out of the plots."""
         a = self.analysis()
         if not self.settings.plot_skip_marked:
