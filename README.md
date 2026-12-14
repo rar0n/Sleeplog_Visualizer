@@ -1,32 +1,30 @@
 # Sleeplog Visualizer
 
-WIP (Work in progress / not quite finished yet, but mostly works)
+## Features (WIP)
+
+- Visualize sleep logs
+  - Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan).
+    - I suppose you could enter it manually in the Sleep table as well if you are so inclined.
+  - Optionally multi-plotted chart for multiple days on the same row (double-plotted etc. to see patterns easier)
+- Graphs (Plots)
+- Predictions past last log entry
+  - "Difficult to see. Always in motion is the future" - Yoda
 
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
 
 <img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/4e0c2774-0e6b-4171-b5d8-fb173f489d0d" />
 
 
-## Features (WIP)
-
-Visualize sleep logs and statistics
-- Optionally multi-charted for multiple days on the same row (double-charted etc. to see patterns easier)
-- Plots (Graphs)
-- Primarily imported from Sleepmeter FE (An awesome Android app! Btw not affiliated with it, just a fan).
-  - I suppose you could enter it manually in the Sleep table as well. But it's not optimized for it (kinda rudimentary).
-  - There's also an Import from my own never published Processing java program, but that's just for me (and kind of useless now that I have imported its data).
-- Predictions past last log entry
-
 ### Nice-to-have
 - Export to pdf
-- Dark / Light theme with lots of color settings
+- Import / Export sleep logs (Mainly Sleepmeter FE .csv)
+- Dark / Light theme, lots of color settings (optionally)
 - A few (a lot) other settings
 - Predictions
   - A few different types of predictions
   - I highly recommend the DFT Fourier epicycles prediction type (screenshot above, red field, unlogged / future atm)
     - It might not be more accurate, but it looks much better imho, and who knows, maybe it is, depending on settings
     - Experiment with its settings (epicycles etc)
-  - "Difficult to see. Always in motion is the future" - Yoda
 - Custom chart day length
   - 24 hour days (for the Earthlings)
   - Mars (because Mars)
@@ -35,7 +33,7 @@ Visualize sleep logs and statistics
 
 ### Road map / planned wish list / Maybe
 
-- Not sure yet, layout tweaks, plots/graphs, imports, QOL features?
+- Not sure yet, layout tweaks, more plots/graphs, QOL features?
 - Complete this Readme?
 
 ### Vibe coded
