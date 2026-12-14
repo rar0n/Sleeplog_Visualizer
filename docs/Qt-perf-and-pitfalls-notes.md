@@ -144,3 +144,4 @@ Also: restore the scroll position after a rebuild (`scroll_value` captured befor
 - **Setting the same app stylesheet again still re-polishes every widget.** Compare with app.styleSheet() first.
 - **QHeaderView.ResizeToContents on one column of a big model** reads every row of it on each section resize of any column. Fit fixed widths from a sample text instead.
 - **Splash responsiveness:** a time-throttled tick hook (bar + processEvents with a hold-back filter) called from inside long loops; also hold back input events to the half-built window.
+- **An app-wide filter that decides by QObject parents misses native windows.** Input first arrives at the QWidgetWindow (QWindow, no QObject parent); compare with widget.windowHandle(). Test with events posted to the queue, not QTest's direct sends.

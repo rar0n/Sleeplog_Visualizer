@@ -30,7 +30,7 @@ import sys
 import time
 
 from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt
-from PySide6.QtGui import QColor, QFont, QGuiApplication
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QWindow
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
@@ -54,6 +54,12 @@ class _HoldBack(QObject):
 
     def eventFilter(self, obj, event):
         if event.type() in self._HELD:
+            # Input reaches the splash's native window (a QWindow, outside
+            # the widget tree) before its widgets: that window is the
+            # splash's too. (v2026.12.15.1 missed this and ate the Cancel
+            # click there.)
+            if isinstance(obj, QWindow):
+                return obj is not self.splash.windowHandle()
             w = obj
             while w is not None and w is not self.splash:
                 w = w.parent() if isinstance(w, QObject) else None
