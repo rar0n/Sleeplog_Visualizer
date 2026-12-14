@@ -788,6 +788,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
         left, right, top, bottom = chart_margins_px(self.font_pt, self.row_stats_mode != "off")
         return (left if self.left_margin_px is None else self.left_margin_px), right, top, bottom
 
+    def _font(self, size_pt: float):
+        """A FontProperties of this size, made once (each new Text otherwise
+        builds its own from rcParams: a good part of a scroll step)."""
+        from matplotlib.font_manager import FontProperties
+        cache = self.__dict__.setdefault("_font_cache", {})
+        fp = cache.get(size_pt)
+        if fp is None:
+            fp = cache[size_pt] = FontProperties(size=size_pt)
+        return fp
+
     def _pt_px(self) -> float:
         """Logical pixels (width(), height(), row heights) per point of font."""
         dpr = float(getattr(self, "device_pixel_ratio", 1.0) or 1.0)
@@ -899,6 +909,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         """No log (e.g. after Clear all): an empty chart with a hint."""
         ax = self.ax
         ax.clear()
+        self._frame_key = None  # render() rebuilds the frame next time
         ax.set_facecolor(self.colors["background"])
         ax.set_xticks([])
         ax.set_yticks([])
@@ -926,8 +937,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 size = max(5.0, row_height_px * 0.8 * 72.0 / self.fig.dpi)  # points across
             edge = min(0.8, size * 0.1)
             by_kind: dict[str, tuple[list[float], list[float]]] = {}
+            import bisect
+            whens = [when for when, _kind in ov.moons]  # in time order
             for y, (rs, _segs) in enumerate(rows):
-                for when, kind in ov.moons:
+                # only the moons in this row (was: every moon of the log, per row)
+                for when, kind in ov.moons[bisect.bisect_left(whens, rs):
+                                           bisect.bisect_left(whens, rs + span)]:
                     if rs <= when < rs + span:
                         xs, ys = by_kind.setdefault(kind, ([], []))
                         xs.append((when - rs).total_seconds() / 3600.0)
@@ -1004,9 +1019,28 @@ class ActogramCanvas(FigureCanvasQTAgg):
         converted to display civil time (see to_display_log())."""
         ax = self.ax
         c = self.colors
-        ax.clear()
-        ax.set_facecolor(c["background"])
         self._bg = None  # invalidate crosshair background until we redraw it below
+        # The frame (hour axis, its ticks and grid lines, title, spines,
+        # margins, the crosshair and selection artists) only changes with
+        # these; a scroll keeps them and replaces just the rows' artists
+        # (ax.clear() and new ticks were most of a scroll step's time).
+        frame_key = (config.days_per_line, float(config.day_length_hours), config.tick_style,
+                     config.day_name, display_tz.label(), tuple(sorted(c.items())),
+                     self.font_pt, self.tick_pt, self.title_pt, self.day_line_width,
+                     self.label_opacity, self.row_stats_mode != "off", self.left_margin_px,
+                     self.width(), self.height(), self.fig.dpi)
+        keep_frame = frame_key == getattr(self, "_frame_key", None)
+        if keep_frame:
+            for artist in self._row_artists:
+                try:
+                    artist.remove()
+                except (ValueError, NotImplementedError):
+                    pass
+        else:
+            ax.clear()
+            ax.set_facecolor(c["background"])
+        self._row_artists = []
+        before = set(ax.get_children())
 
         all_rows = build_rows(display_log, config)
         rows = all_rows[row_offset: row_offset + row_count]
@@ -1087,7 +1121,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 if today:
                     color = self.today_color
                 ax.text(0 if label_kw else -1, y, label, ha="right", va="center",
-                        color=color, fontsize=label_pt, **label_kw)
+                        color=color, fontproperties=self._font(label_pt), **label_kw)
 
             if local_tz is not None:
                 spans, changes = self._local_dst(row_start, row_start + timedelta(hours=total_hours))
@@ -1100,7 +1134,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     ax.plot([hx, hx], [y - 0.5, y + 0.5], color=c["dst_label"], linewidth=1.2,
                             linestyle=(0, (2, 1)), zorder=4)
                     ax.text(hx + 0.15, y, "+1h" if to_dst else "\u22121h", ha="left", va="center",
-                            color=c["dst_label"], fontsize=dst_pt, zorder=4)
+                            color=c["dst_label"], fontproperties=self._font(dst_pt), zorder=4)
 
         for color, rects in bars_by_color.items():
             ax.add_collection(PolyCollection(rects, facecolors=color, edgecolors="none",
@@ -1122,7 +1156,16 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     f" {shift:+.0f}" if shift is not None else "")
                 if text.strip():
                     ax.text(total_hours * 1.006, row_i, text.strip(), ha="left", va="center",
-                            color=c["text"], fontsize=fs(7), clip_on=False)
+                            color=c["text"], fontproperties=self._font(fs(7)), clip_on=False)
+
+        self._row_artists = [a for a in ax.get_children() if a not in before]
+        ax.set_ylim(len(rows) - 0.5, -0.5)  # invert so row 0 is at top
+        if keep_frame:
+            self.draw()
+            self._bg = self.copy_from_bbox(self.fig.bbox)
+            self._blit_overlays()
+            return
+        self._frame_key = frame_key
 
         ax.set_xlim(0, total_hours)
         ticks, labels = hour_ticks(day_len, dpl, config.tick_style)
@@ -1139,7 +1182,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
         labels = [t if q % every == 0 else "" for q, t in enumerate(labels)]
         ax.set_xticklabels(labels, color=c["text"], fontsize=tick_pt)
         for d in range(dpl + 1):
-            ax.axvline(d * day_len, color=c["grid_major"], linewidth=self.day_line_width or 1.0)
+            # zorder just over the rows' zorder-2 artists (prediction, marks,
+            # DST lines): they are added after these lines when a scroll
+            # keeps the frame, and equal zorders draw in the order added.
+            ax.axvline(d * day_len, color=c["grid_major"], linewidth=self.day_line_width or 1.0,
+                       zorder=2.01)
         if self.day_line_width is None:  # paper: only the day lines (the old Sleeplog look)
             for minor in ticks:
                 ax.axvline(minor, color=c["grid_minor"], linewidth=0.5, zorder=0)

@@ -437,4 +437,6 @@ class MainWindow(QMainWindow):
         self._record_view_positions()
         self.settings.save_quiet()
         FlowLayout.save_order_cache(LAYOUT_CACHE_PATH)
+        from chart_tab import shutdown_backtests
+        shutdown_backtests()
         super().closeEvent(event)

@@ -53,9 +53,56 @@ class _Worker:
                 future.set_exception(e)
 
 
+class _ProcessWorker:
+    """Back-tests in a separate process (one, jobs in order). A thread
+    shared Python's lock (GIL) with the window: for the 4-5 s the back-tests
+    took after start on a long log, scrolling the chart was about 50%
+    slower. A process runs beside it on another core. Started on first use
+    ("spawn": a fresh interpreter, no copy of the Qt state); if that fails,
+    falls back to the thread (_Worker). shutdown() at close stops it
+    without waiting for a running back-test."""
+
+    def __init__(self):
+        self._pool = None
+        self._thread = None
+
+    def submit(self, fn, *args, **kwargs) -> Future:
+        if self._thread is None and self._pool is None:
+            try:
+                import multiprocessing
+                from concurrent.futures import ProcessPoolExecutor
+                self._pool = ProcessPoolExecutor(
+                    max_workers=1, mp_context=multiprocessing.get_context("spawn"))
+            except (OSError, ValueError, ImportError):
+                self._thread = _Worker()
+        if self._pool is not None:
+            try:
+                return self._pool.submit(fn, *args, **kwargs)
+            except Exception:  # noqa: BLE001 - a broken pool: go on in a thread
+                self._pool = None
+                self._thread = _Worker()
+        return self._thread.submit(fn, *args, **kwargs)
+
+    def shutdown(self):
+        pool, self._pool = self._pool, None
+        if pool is None:
+            return
+        for proc in list(getattr(pool, "_processes", {}).values()):
+            try:
+                proc.terminate()  # don't wait for a running back-test
+            except Exception:  # noqa: BLE001
+                pass
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 # Back-tests run here, one at a time, so a long log (whole-log fits, the
 # Fourier and periodogram methods: seconds) never holds up the window.
-_BT_POOL = _Worker()
+_BT_POOL = _ProcessWorker()
+
+
+def shutdown_backtests():
+    """At close (MainWindow.closeEvent)."""
+    _BT_POOL.shutdown()
 from chart_widget import (
     ActogramCanvas, ChartConfig, ChartOverlay, build_rows, tau_first_row_start, to_display_log,
     effective_row_height_px, compute_visible_rows, MAX_DAYS_PER_LINE,
