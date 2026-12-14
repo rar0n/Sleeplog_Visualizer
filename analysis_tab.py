@@ -4,7 +4,7 @@ Analysis -> Plot grid, 1x1 up to 8x8). The Data range (All / Selection /
 Last N days) and a "Link x axes" checkbox (a copy of the setting) on top
 are shared by every plot; each plot cell (PlotCell) has its own Plot and
 Show checkboxes (Sleep / Naps / Wake / Non-24 day length, any combination) and a Reset view button above
-its canvas, and Auto range / Set range plus a stats line below. Numbers
+its canvas, and Y axis auto range / Auto range (fit once) plus a stats line below. Numbers
 come from MainWindow.analysis() (analysis.py), colors from the theme's
 "plot" group, the look (bin width, lines, points) from the theme's look.
 
@@ -2355,7 +2355,7 @@ def _clock_axis(ax):
 
 class PlotCell(QWidget):
     """One plot of the grid: pickers and Reset view, the canvas (mouse: see
-    the module docstring), Auto range / Set range and the stats line."""
+    the module docstring), Y axis auto range / Auto range and the stats line."""
 
     def __init__(self, tab: "AnalysisTab", index: int, choice: list[str]):
         super().__init__()
@@ -2456,11 +2456,11 @@ class PlotCell(QWidget):
         self.auto_check.setChecked(True)
         self.auto_check.setToolTip(
             "On: the y axis fits what's visible as you zoom and pan. Off: it stays where it "
-            "is; Set range fits it once, and on scatter / line plots dragging selects a "
+            "is; Auto range fits it once, and on scatter / line plots dragging selects a "
             "rectangle and the wheel zooms both axes. Zooming y by hand (left of the y axis, "
             "or Ctrl + wheel) turns this off.")
         self.auto_check.toggled.connect(self._on_auto)
-        self.set_range_button = QPushButton("Set range")
+        self.set_range_button = QPushButton("Auto range")
         from themes import color_button  # Settings -> GUI -> Button colors
         ui = tab.window.theme["ui"]
         color_button(self.reset_button, "reset_view", ui)

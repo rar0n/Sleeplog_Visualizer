@@ -1,6 +1,7 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
+- 2026.12.13.32 Plots: "Set range" button renamed "Auto range" (and its Button colors row)
 - 2026.12.13.31 Drop-down list colors: own rows only outside the Settings tab (Plot type, Data
   range, Planet, Projection method, PDF paper) + one shared row for all Settings tab lists
 - 2026.12.13.30 Drop-down list colors: a Fg / Bg row per drop-down list (plot type shared by all

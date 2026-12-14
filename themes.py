@@ -270,7 +270,7 @@ OWN_BUTTONS: dict[str, tuple[str, str]] = {
     "tau_periodogram": ("Use periodogram peak", "Chart side panel: Use periodogram peak."),
     "clear_selection": ("Clear selection", "Chart side panel: Clear selection."),
     "reset_view": ("Reset view", "Plots tab: each plot's Reset view."),
-    "set_range": ("Set range", "Plots tab: each plot's Set range."),
+    "set_range": ("Auto range", "Plots tab: each plot's Auto range (fit the y axis once)."),
 }
 
 # Drop-down lists with box colors of their own (Settings -> GUI -> Drop-down
