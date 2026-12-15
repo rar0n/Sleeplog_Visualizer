@@ -427,8 +427,11 @@ class MainWindow(QMainWindow):
             box.setStandardButtons(QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel)
             box.setDefaultButton(QMessageBox.Save)
             answer = box.exec()
-            if answer == QMessageBox.Cancel or (answer == QMessageBox.Save and not self.settings_tab.save_settings()):
-                # Cancelled, or the save failed (its status line says why).
+            if answer == QMessageBox.Cancel:
+                event.ignore()  # stay on the current tab (Ragnar)
+                return
+            if answer == QMessageBox.Save and not self.settings_tab.save_settings():
+                # The save failed: its status line on the Settings tab says why.
                 self.tabs.setCurrentWidget(self.settings_tab)
                 event.ignore()
                 return
