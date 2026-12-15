@@ -1910,7 +1910,7 @@ class SettingsTab(QWidget):
         s.backtest_onsets = int(self.trend_spins["backtest_onsets"].value())
         s.fourier_terms = int(self.trend_spins["fourier_terms"].value())
         s.fourier_keep_day = self.fourier_day_check.isChecked()
-        self._sync_epicycles_copy()
+        self._sync_trend_copies()
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
         self.window.chart_tab.refresh()
@@ -1984,12 +1984,12 @@ class SettingsTab(QWidget):
             self.trend_spins[key].spin_title_label.setEnabled(on)
         if hasattr(self, "fourier_day_check"):
             self.fourier_day_check.setEnabled(method == "fourier")
-        self._sync_epicycles_copy()
+        self._sync_trend_copies()
 
-    def _sync_epicycles_copy(self):
+    def _sync_trend_copies(self):
         tab = getattr(self.window, "chart_tab", None)
-        if tab is not None and hasattr(tab, "epicycles_spin"):
-            tab.sync_epicycles_copy()
+        if tab is not None and hasattr(tab, "trend_copies"):
+            tab.sync_trend_copies()
 
     def _on_phase_swap(self, on: bool):
         self.window.settings.phase_swap_wake = bool(on)
@@ -2240,7 +2240,7 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
-        self._sync_epicycles_copy()
+        self._sync_trend_copies()
         self.n24_enable_check.blockSignals(True)
         self.n24_enable_check.setChecked(bool(s.n24_limits_enabled))
         self.n24_enable_check.blockSignals(False)

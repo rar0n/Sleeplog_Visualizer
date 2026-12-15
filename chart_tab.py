@@ -386,26 +386,45 @@ class ChartTab(QWidget):
         self.proj_combo.currentIndexChanged.connect(
             lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
         box.addWidget(self.proj_combo)
-        # Copy of Settings -> Chart -> Trend line and prediction -> Epicycles,
-        # enabled only with the Fourier epicycles method (sync_epicycles_copy).
+        # Copies of Settings -> Chart -> Trend line and prediction spin boxes
+        # (sync_trend_copies); Half-life / Epicycles enabled only with their method.
         from custom_widgets import SliderSpinBox, SpinSlider
-        self.epicycles_spin = SliderSpinBox()
-        self.epicycles_spin.setRange(1, A.FOURIER_MAX_TERMS)
-        self.epicycles_spin.setValue(int(s.fourier_terms))
-        self.epicycles_spin.setToolTip(
-            "Fourier epicycles: how many sine waves the sleep pattern is built from, biggest "
-            "first. Few = smooth and steady, many = closer to the fitted days but wilder "
-            "further out. The same setting as Settings \u2192 Chart \u2192 Trend line and "
-            "prediction \u2192 Epicycles; only used by the Fourier epicycles method.")
-        self.epicycles_label = QLabel("Epicycles")
-        self.epicycles_label.setToolTip(self.epicycles_spin.toolTip())
-        ep_row = QHBoxLayout()
-        ep_row.addWidget(self.epicycles_label)
-        ep_row.addWidget(self.epicycles_spin)
-        ep_row.addWidget(SpinSlider(self.epicycles_spin, live=False, min_width=40), 1)
-        box.addLayout(ep_row)
-        self.epicycles_spin.valueChanged.connect(self._on_epicycles_copy)
-        self.sync_epicycles_copy()
+        from PySide6.QtWidgets import QGridLayout
+        here = " The same setting as Settings \u2192 Chart \u2192 Trend line and prediction."
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        self.trend_copies: dict[str, tuple] = {}
+        for i, (key, title, lo, hi, suffix, tip) in enumerate((
+                ("trend_fit_days", "Fit to the last", 0, 1105, " d",
+                 "The trend line is fitted to the main sleeps of this many days before the "
+                 "log's last sleep (or to the chart selection, if Fit to selection is on "
+                 "there). 0 = the whole log."),
+                ("predict_days", "Predicted days", 1, 90, " d",
+                 "How many days past the log's end the prediction (and the trend line) goes on."),
+                ("projection_half_life_days", "Half-life", 1, 90, " d",
+                 "Weighted trend: a sleep this many days before the last one counts half, "
+                 "twice that a quarter, and so on. Only used by the Weighted trend method."),
+                ("fourier_terms", "Epicycles", 1, A.FOURIER_MAX_TERMS, "",
+                 "Fourier epicycles: how many sine waves the sleep pattern is built from, "
+                 "biggest first. Few = smooth and steady, many = closer to the fitted days but "
+                 "wilder further out. Only used by the Fourier epicycles method."))):
+            spin = SliderSpinBox()
+            spin.setRange(lo, hi)
+            spin.setSuffix(suffix)
+            if key == "trend_fit_days":
+                spin.setSpecialValueText("whole log")
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip + here)
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            grid.addWidget(label, i, 0)
+            grid.addWidget(spin, i, 1)
+            grid.addWidget(SpinSlider(spin, live=False, min_width=40), i, 2)
+            spin.valueChanged.connect(lambda v, k=key: self._on_trend_copy(k, v))
+            self.trend_copies[key] = (spin, label)
+        grid.setColumnStretch(2, 1)
+        box.addLayout(grid)
+        self.sync_trend_copies()
         self.trend_label = _WrapLabel(self._fit_label)
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
@@ -419,19 +438,22 @@ class ChartTab(QWidget):
         self._trend_cache = (None, "")
         return group
 
-    def _on_epicycles_copy(self, value: int):
+    def _on_trend_copy(self, key: str, value: int):
         st = getattr(self.window, "settings_tab", None)
         if st is not None:  # its handler saves, refreshes and syncs back here
-            st.trend_spins["fourier_terms"].setValue(int(value))
+            st.trend_spins[key].setValue(int(value))
 
-    def sync_epicycles_copy(self):
+    def sync_trend_copies(self):
         s = self.window.settings
-        self.epicycles_spin.blockSignals(True)
-        self.epicycles_spin.setValue(int(s.fourier_terms))
-        self.epicycles_spin.blockSignals(False)
-        on = s.projection_method == "fourier"
-        self.epicycles_spin.setEnabled(on)
-        self.epicycles_label.setEnabled(on)
+        method = s.projection_method
+        for key, (spin, label) in self.trend_copies.items():
+            spin.blockSignals(True)
+            spin.setValue(int(getattr(s, key)))
+            spin.blockSignals(False)
+            on = {"projection_half_life_days": method == "weighted",
+                  "fourier_terms": method == "fourier"}.get(key, True)
+            spin.setEnabled(on)
+            label.setEnabled(on)
 
     def _on_trend_toggles(self, *_):
         s = self.window.settings
