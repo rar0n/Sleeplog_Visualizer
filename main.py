@@ -49,6 +49,16 @@ def main():
     # normal exit waits (atexit) for the back-test process pool's helper
     # threads, which could hang forever once its worker was terminated
     # mid-job (Ragnar: window gone, program still running until Ctrl+C).
+    if "multiprocessing.util" in sys.modules:
+        # Free the pool's semaphores and queues now (os._exit skips that;
+        # the resource tracker then warned about "leaked semaphore objects"
+        # after the shell prompt was back). In a daemon thread with a time
+        # limit, so this can never hang the exit either.
+        import threading
+        import multiprocessing.util as mp_util
+        done = threading.Thread(target=mp_util._run_finalizers, daemon=True)
+        done.start()
+        done.join(2.0)
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(code)
