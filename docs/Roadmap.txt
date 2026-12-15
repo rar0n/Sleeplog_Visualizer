@@ -1,9 +1,9 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
-- 2026.12.15.7  Awake window overlay (time of day on chosen weekdays: awake / partly / asleep tint,
-  counts for all and the selection, chances on predicted days); fuzzy prediction (probability of
-  sleep per 5 min from Monte Carlo or rolling back-test futures, crosshair shows the chance awake)
+- 2026.12.15.7-.13  Awake window overlay (time of day on chosen weekdays: fully / partly / not
+  awake tint, also on predicted days; Statistics and PDF counts of the logged days), Statistics
+  groups, Unlogged and unpredicted color
 - 2026.12.15.4-.6  Rose / circle plots: wheel inside the circle scales it around its center, outside
   it raises the inner radius (no Ctrl), 1-2-5 rings, outline no longer lost on zoom
 - 2026.12.15.3  Chart scrolling ~2x faster: axes frame kept between scroll steps (only rows redrawn),
@@ -247,6 +247,8 @@ Done
                 per-theme look, app-wide wheel guard, Save adds .json/.txt.
 
 Planned
+- Probability of being awake / fuzzy prediction: tried in 2026.12.15.7-.12, taken out; Ragnar
+  wants to rethink it (notes in docs/Notes.md v2026.12.15.13).
 - Analysis phases (decided 2026-12-07):
   (5 trend line + prediction: done in 2026.12.07.30)
   (6 moon phase: done in 2026.12.08.1)

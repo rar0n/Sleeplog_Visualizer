@@ -349,8 +349,7 @@ class ChartTab(QWidget):
             "Tints a time of day on the chosen weekdays (Settings \u2192 Chart \u2192 Awake "
             "window, e.g. 09:00-17:00 Mon-Fri): green where you were fully awake, yellow partly, "
             "red not awake (by Count as full there). Past the log's end, with the prediction "
-            "on, by the predicted sleeps, and each day's chance of being fully awake is written "
-            "in its window. The counts are in the Statistics panel.")
+            "on, by the predicted sleeps. The counts are in the Statistics panel.")
         self.window_check.setChecked(bool(s.chart_awake_window))
         self.window_check.toggled.connect(self._on_trend_toggles)
         box.addWidget(self.window_check)
@@ -368,7 +367,6 @@ class ChartTab(QWidget):
         self.proj_combo.currentIndexChanged.connect(
             lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
         box.addWidget(self.proj_combo)
-        box.addLayout(self._build_prediction_copies())
         self.trend_label = QLabel("")
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
@@ -381,85 +379,6 @@ class ChartTab(QWidget):
         self._trend_cache_key = None
         self._trend_cache = (None, "")
         return group
-
-    def _build_prediction_copies(self):
-        """Copies of Settings -> Chart -> Trend line and prediction -> Prediction
-        look, Uncertainty from, Hide below and Contrast (Ragnar's ask). They
-        drive the Settings tab's controls (whose handlers apply and save the
-        change); sync_prediction_copies() keeps them in step."""
-        from custom_widgets import SliderDoubleSpinBox, SliderSpinBox, SpinSlider
-        from PySide6.QtWidgets import QGridLayout
-        grid = QGridLayout()
-        grid.setContentsMargins(0, 2, 0, 0)
-        grid.setHorizontalSpacing(6)
-        grid.setVerticalSpacing(3)
-        self.look_copy = QComboBox()
-        for value, label in W.PREDICTION_STYLES.items():
-            self.look_copy.addItem(label, value)
-        self.unc_copy = QComboBox()
-        for value, label in W.UNCERTAINTY_METHODS.items():
-            self.unc_copy.addItem(label, value)
-        for combo, name in ((self.look_copy, "Look"), (self.unc_copy, "Uncertainty")):
-            color_combo(combo, "chart_projection")  # GUI -> Drop-down list colors
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(10)
-        self.hide_copy = SliderSpinBox()
-        self.hide_copy.setRange(0, 50)
-        self.hide_copy.setSuffix("%")
-        self.contrast_copy = SliderDoubleSpinBox()
-        self.contrast_copy.setRange(0.5, 5.0)
-        self.contrast_copy.setSingleStep(0.1)
-        self.contrast_copy.setDecimals(1)
-        tips = ("Copy of Settings \u2192 Chart \u2192 Trend line and prediction \u2192 ")
-        rows = (("Look", self.look_copy, None, "Prediction look"),
-                ("Uncertainty", self.unc_copy, None, "Uncertainty from"),
-                ("Hide below", self.hide_copy, SpinSlider(self.hide_copy, width=90, min_width=40,
-                                                          live=False), "Hide below"),
-                ("Contrast", self.contrast_copy, SpinSlider(self.contrast_copy, width=90,
-                                                            min_width=40, live=False),
-                 "Contrast"))
-        for r, (title, widget, slider, name) in enumerate(rows):
-            label = QLabel(title)
-            widget.setToolTip(tips + name + " (the same setting).")
-            label.setToolTip(widget.toolTip())
-            grid.addWidget(label, r, 0)
-            if slider is None:
-                grid.addWidget(widget, r, 1, 1, 2)
-            else:
-                grid.addWidget(widget, r, 1)
-                grid.addWidget(slider, r, 2)
-        grid.setColumnStretch(2, 1)
-        self.sync_prediction_copies()
-        self.look_copy.currentIndexChanged.connect(self._on_prediction_copy)
-        self.unc_copy.currentIndexChanged.connect(self._on_prediction_copy)
-        self.hide_copy.valueChanged.connect(self._on_prediction_copy)
-        self.contrast_copy.valueChanged.connect(self._on_prediction_copy)
-        return grid
-
-    def sync_prediction_copies(self):
-        """Show the settings on the Overlays copies (no signals)."""
-        s = self.window.settings
-        for widget, setter, value in (
-                (self.look_copy, "setCurrentIndex", max(self.look_copy.findData(s.prediction_style), 0)),
-                (self.unc_copy, "setCurrentIndex", max(self.unc_copy.findData(s.prediction_uncertainty), 0)),
-                (self.hide_copy, "setValue", int(s.prediction_hide_pct)),
-                (self.contrast_copy, "setValue", float(s.prediction_contrast))):
-            widget.blockSignals(True)
-            getattr(widget, setter)(value)
-            widget.blockSignals(False)
-        fuzzy = s.prediction_style != "sharp"
-        self.hide_copy.setEnabled(fuzzy)  # the sliders follow
-        self.contrast_copy.setEnabled(fuzzy)
-
-    def _on_prediction_copy(self, *_):
-        st = getattr(self.window, "settings_tab", None)
-        if st is None:
-            return
-        st.pred_style_combo.setCurrentIndex(
-            max(st.pred_style_combo.findData(self.look_copy.currentData()), 0))
-        st.unc_combo.setCurrentIndex(max(st.unc_combo.findData(self.unc_copy.currentData()), 0))
-        st.trend_spins["prediction_hide_pct"].setValue(int(self.hide_copy.value()))
-        st.contrast_spin.setValue(float(self.contrast_copy.value()))
 
     def _on_trend_toggles(self, *_):
         s = self.window.settings
@@ -669,7 +588,6 @@ class ChartTab(QWidget):
         last = self._cached_display_log().timestamps[-1]
         end = last
         predictions = []
-        center: list[W.CenterBlock] = []  # the predicted blocks, for the fuzzy prediction
         onsets = []
         if trend is not None and s.chart_prediction:
             end = last + timedelta(days=int(s.predict_days))
@@ -677,152 +595,52 @@ class ChartTab(QWidget):
             k = 0
             if trend.blocks is not None:  # Fourier: the curve's own sleep blocks
                 predictions = [(max(a, last), b) for a, b in trend.blocks if b > last and a <= end]
-                # (only sleeps that start past the log: the curve's copy of
-                # the last logged sleep is not a possible sleep after it)
-                center = [W.CenterBlock(a, b) for a, b in trend.blocks
-                          if a > last and a <= end + timedelta(days=1)]
             while trend.blocks is None:
                 t = trend.onset(k)
-                if t > end + timedelta(days=1):
+                if t > end:
                     break
-                if t > last:  # not the trend's copy of the last logged sleep
-                    center.append(W.CenterBlock(t, t + dur))
-                if last < t <= end:
+                if t > last:
                     predictions.append((t, t + dur))
                 nap = trend.nap_after(k)
-                if nap is not None and nap[0] > last:
-                    center.append(W.CenterBlock(nap[0], nap[1], True))
                 if nap is not None and nap[0] > last and nap[0] <= end:
                     predictions.append(nap)
                 k += 1
-        fc = self._forecast(trend, center, last, end) if center else None
         if trend is not None and s.chart_trend_line:
             onsets = self._onsets(trend, end)
         bt_onsets = self._onsets(bt_trend, end) if bt_trend is not None else []
         moons = self._moon_markers(end) if s.chart_moon else []
         if not s.chart_awake_window:
             self.window_label.hide()
-        windows = self._awake_windows(fc, predictions, last, end) if s.chart_awake_window else []
+        windows = self._awake_windows(predictions, last, end) if s.chart_awake_window else []
         if not s.chart_awake_window:
             self.stats_panel.set_window_values(None, None)
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
             int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets,
-            forecast=fc, prediction_style=str(s.prediction_style),
-            prediction_contrast=float(s.prediction_contrast),
-            prediction_hide=int(s.prediction_hide_pct) / 100.0, windows=windows,
+            windows=windows,
             window_opacity=int(s.look_value("awake_window_opacity_pct")) / 100.0)
         return overlay, (end if predictions else None)
 
-    # ---------- awake probability and awake window ----------
-
-    def _forecast(self, trend, center, last: datetime, end: datetime):
-        """The probability of sleep past the log's end (awake.forecast),
-        cached; with Uncertainty from Back-test, the rolling back-tests run
-        in the background first (Monte Carlo until they are in)."""
-        s = self.window.settings
-        method = str(s.prediction_uncertainty)
-        runs = self._uncertainty_runs(end - last) if method == "backtest" else None
-        key = (self._trend_cache_key, last, end, method, int(s.uncertainty_samples), id(runs))
-        if getattr(self, "_fc_key", None) == key:
-            return self._fc
-        a = self.window.analysis()
-        limits = s.n24_limits()
-        use_brief = bool(s.projection_use_brief) and a.merge_wakes
-        # Recent days weigh more only with the Weighted trend (its Half-life),
-        # like the fit the centre comes from.
-        half = float(s.projection_half_life_days) if s.projection_method == "weighted" else 1e9
-        pool = W.spread_pool(getattr(self, "_fit_mains", a.main_sleeps), trend, limits,
-                             use_brief, half)
-        last_sleep_end = a.main_sleeps[-1].end if a.main_sleeps else last
-        errors = W.error_spread(runs, (end - last_sleep_end).total_seconds() / 3600.0) \
-            if runs else None
-        fc = W.forecast(center, last, end, pool, samples=int(s.uncertainty_samples),
-                        method=method, errors=errors, origin=last_sleep_end)
-        self._fc_key, self._fc = key, fc
-        return fc
-
-    RUN_CHUNK = 8  # back-test starts per job (the progress bar moves per job)
-
-    def _uncertainty_runs(self, horizon: timedelta):
-        """awake.horizon_errors for the current method from the
-        Back-test starts (Fit to the last window), worked out in the
-        back-test process in chunks; None until all are in."""
-        s = self.window.settings
-        opts = dict(getattr(self, "_fit_opts", {}) or {})
-        for k in ("naps", "brief"):
-            if opts.get(k) is not None:
-                opts[k] = list(opts[k])
-        key = (self.window.log_revision, id(self.window.log), str(s.projection_method),
-               int(s.trend_fit_days), s.n24_limits(), int(s.uncertainty_origins),
-               int(s.uncertainty_span_days),
-               round(horizon.total_seconds() / 86400.0, 3), bool(s.fit_skip_marked),
-               tuple(sorted((k, v if not isinstance(v, list) else len(v))
-                            for k, v in opts.items())))
-        if getattr(self, "_runs_key", None) == key:
-            return self._runs
-        for old in getattr(self, "_runs_futures", []):
-            old.cancel()
-        self._runs_key, self._runs, self._runs_futures, self._runs_parts = key, None, [], []
-        mains = list(self.window.analysis().main_sleeps)
-        idx = W.origin_indices(mains, int(s.uncertainty_origins), int(s.uncertainty_span_days))
-        if not idx:
-            self._runs = []
-            return self._runs
-        days = horizon.total_seconds() / 86400.0
-        for i in range(0, len(idx), self.RUN_CHUNK):
-            self._runs_futures.append(_BT_POOL.submit(
-                W.horizon_errors, mains, str(s.projection_method), int(s.trend_fit_days),
-                s.n24_limits(), idx[i:i + self.RUN_CHUNK], days, **opts))
-        self._runs_total = len(self._runs_futures)
-        if not hasattr(self, "_runs_timer"):
-            self._runs_timer = QTimer(self)
-            self._runs_timer.setInterval(150)
-            self._runs_timer.timeout.connect(self._collect_runs)
-        self._runs_timer.start()
-        self._show_busy()
-        return None
-
-    def _collect_runs(self):
-        futures = getattr(self, "_runs_futures", [])
-        for future in [f for f in futures if f.done()]:
-            futures.remove(future)
-            if future.cancelled():
-                continue
-            try:
-                self._runs_parts += future.result() or []
-            except Exception:  # noqa: BLE001 - a failed chunk just adds nothing
-                pass
-        self._show_busy()
-        if futures:
-            return
-        self._runs_timer.stop()
-        self._runs = list(self._runs_parts)  # [] = tried: Monte Carlo, not started again
-        self.refresh()
+    # ---------- awake window ----------
 
     def _show_busy(self):
-        """The progress bar left of Export to PDF while back-tests run: the
-        methods' back-tests and the uncertainty's back-test starts."""
-        bt_left = len(getattr(self, "_bt_futures", {}) or {})
-        bt_total = max(getattr(self, "_bt_total", 0), bt_left)
-        runs_left = len(getattr(self, "_runs_futures", []) or [])
-        runs_total = getattr(self, "_runs_total", 0) if runs_left else 0
-        total = (bt_total if bt_left else 0) + runs_total
-        left = bt_left + runs_left
+        """The progress bar left of Export to PDF while the methods'
+        back-tests run."""
+        left = len(getattr(self, "_bt_futures", {}) or {})
+        total = max(getattr(self, "_bt_total", 0), left)
         row = self.status_row
         if left <= 0 or total <= 0:
             if getattr(self, "_busy_shown", False):
                 row.hide_progress()
                 self._busy_shown = False
             return
-        what = "Uncertainty" if runs_left and not bt_left else "Back-tests"
-        row.show_progress("", total - left, total, f"{what} %p%")
+        row.show_progress("", total - left, total, "Back-tests %p%")
         self._busy_shown = True
 
-    def _awake_windows(self, fc, predictions, last: datetime, end: datetime) -> list:
-        """The awake window days to tint (logged and, with a forecast,
-        future ones), and the side panel's counts."""
+    def _awake_windows(self, predictions, last: datetime, end: datetime) -> list:
+        """The awake window days to tint (logged, and predicted ones by the
+        predicted sleeps), and the Statistics panel's counts."""
         w, s = self.window, self.window.settings
         a = w.analysis()
         disp = self._cached_display_log().timestamps
@@ -832,7 +650,6 @@ class ChartTab(QWidget):
         sel = w.selection
         key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, id(a), from_h, to_h,
                tuple(weekdays), share, bool(s.awake_window_selection), sel,
-               getattr(self, "_fc_key", None) if fc is not None else None,
                tuple(predictions), end)
         if getattr(self, "_win_key", None) == key:
             return self._win_days
@@ -845,28 +662,20 @@ class ChartTab(QWidget):
                                              for lo, hi in times.spans)
 
         sel_days = [d for d in days if inside(d)]
-        future = (W.future_window_days(fc, predictions, last, end, from_h, to_h, weekdays, share)
+        future = (W.future_window_days(predictions, last, end, from_h, to_h, weekdays, share)
                   if predictions else [])
         shown = (sel_days if (s.awake_window_selection and times is not None) else days) + future
         to = f"{s.awake_window_to}" if to_h > from_h else f"{s.awake_window_to} (next day)"
         head = (f"Awake window {s.awake_window_from}\u2013{to}, {W.days_text(weekdays)}"
                 + (f", full = {int(s.awake_window_share_pct)}%+" if share < 1.0 else "") + ":")
         lines = [head + " counts in Statistics."]
-        chances = [d for d in future if d.p_awake is not None]
-        if chances:
-            lines.append("Predicted: " + ", ".join(
-                f"{d.day:%a} {d.day:%d}.: {d.p_awake:.0%}" for d in chances[:7])
-                + (", ..." if len(chances) > 7 else "") + " (chance of being fully awake).")
         self.stats_panel.set_window_values(W.summarize_window(days),
                                            W.summarize_window(sel_days) if times is not None
                                            else None)
         self.window_label.setText("\n".join(lines))
         self.window_label.setToolTip(
             "The window's counts (fully / partly / not awake) are in the Statistics panel. "
-            "Predicted days are tinted by the predicted sleeps; their chance of being fully "
-            "awake is the share of the predicted futures (Settings \u2192 Chart \u2192 Trend "
-            "line and prediction \u2192 Uncertainty from) awake for at least Count as full "
-            "of the window.")
+            "Predicted days (with the prediction on) are tinted by the predicted sleeps.")
         self.window_label.show()
         self._fit_window_label()
         self._win_key, self._win_days = key, shown

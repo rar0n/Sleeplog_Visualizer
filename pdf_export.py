@@ -172,7 +172,6 @@ def export_chart_pdf(window: "MainWindow", path: str, paper: str, landscape: boo
     canvas.set_colors(theme["chart"], src.selection_opacity, src.label_opacity,
                       src.dst_tint_opacity)
     canvas.font_pt = src.font_pt
-    canvas.window_pct_color = src.window_pct_color
     canvas.overlay = src.overlay
     canvas.moon_view = src.moon_view
     if moon is not None and moon != bool(src.overlay and src.overlay.moons):
