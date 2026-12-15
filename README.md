@@ -10,9 +10,11 @@
 - Predictions past last log entry
   - "Difficult to see. Always in motion is the future" - Yoda
 
-<img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/0e94671a-6d65-45cb-b87e-85eeac3d7469" />
+<img width="3496" height="2600" alt="image" src="https://github.com/user-attachments/assets/5bbd12ed-941d-4dbb-835a-3e9f63aec38b" />
 
-<img width="1899" height="1300" alt="image" src="https://github.com/user-attachments/assets/4e0c2774-0e6b-4171-b5d8-fb173f489d0d" />
+
+<img width="3496" height="2600" alt="image" src="https://github.com/user-attachments/assets/2f549c7a-f531-4be8-94f1-34492f16127f" />
+
 
 
 ### Nice-to-have
@@ -30,6 +32,9 @@
   - Mars (because Mars)
   - Non-24 completely custom length, or taken from a statistics analysis day length.
     - So you can see those diagonal stair steps straighten out (ish)
+- Awake window overlay (badly named but for now it is what it is)
+  - Given a time window, Check how much or how often you'd be awake here
+    - (and with predictions, how much you'd likely - maybe - would be awake. E.G. 9-17, monday-friday)
 
 ### Road map / planned wish list / Maybe
 
