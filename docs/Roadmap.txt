@@ -1,8 +1,8 @@
 Sleeplog Visualizer roadmap (decided plans and their status)
 
 Done
-- 2026.12.15.4  Rose / circle plots: wheel zooms the radius around the pointer (no Ctrl), 1-2-5 rings,
-  inner radius shown at the center, outline no longer lost on zoom
+- 2026.12.15.4-.5  Rose / circle plots: wheel scales the circle around its center (no Ctrl), 1-2-5
+  rings, outline no longer lost on zoom
 - 2026.12.15.3  Chart scrolling ~2x faster: axes frame kept between scroll steps (only rows redrawn),
   back-tests in their own process
 - 2026.12.15.1  Speed: FlowLayout order cache (in memory + sleeplog_layout_cache.json), Settings

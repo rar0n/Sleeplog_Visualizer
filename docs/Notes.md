@@ -638,3 +638,6 @@ Measured headless at Ragnar's settings (7-year log, 3 days/line, 8 moon phases, 
 - Radius rings only at 1-2-5 steps (MaxNLocator steps [1, 2, 5, 10]); matplotlib's default ladder also has 1.5, 3, 4, 6, 8, so each notch changed the step (40, 30, 25, 20, 15, 10, 8, 6...).
 - When zoomed, the center shows the inner radius (3 digits, in the rings' format), since the center is no longer 0.
 - Fixed: a circle's outline vanished or stayed at the old radii after a wheel zoom. matplotlib 3.11 keeps a Line2D's transformed path across a polar rmin change; PlotCell._set_rlim sets each line's transform again after set_ylim.
+
+## v2026.12.15.5 - Rose / circle zoom centered on the circle (Ragnar's ask: no distortion)
+- The wheel now scales the circle around its center: the inner radius stays 0 and only the outer edge moves (zoom in = the outer edge comes in, values beyond it are clipped at the rim). This replaces v.4's zoom around the pointer and the raised inner radius (which drew the center as a value above 0, distorting shapes), and the center label that went with it. 1-2-5 rings and the outline fix stay.

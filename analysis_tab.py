@@ -16,10 +16,9 @@ Plots (plot_layers + draw_plot):
   - Time of day rose / circle: the same on a 24 h clock face (00:00 at the
     top, clockwise, 12:00 at the bottom), as petals or as an outline, plus
     Time asleep (on how many days you were asleep at each time of day).
-    No selection; the wheel zooms the radius around the ring under the
-    pointer (that ring stays put; outside the circle: around the outer edge,
-    so the inner radius rises), the center then shows the inner radius;
-    rings at 1-2-5 steps. Reset view undoes it. Crosshair: a line from the center to the
+    No selection; the wheel scales the circle around its center (inner
+    radius stays 0, the outer edge moves); rings at 1-2-5 steps. Reset view
+    undoes it. Crosshair: a line from the center to the
     pointer and the bin's values (bottom right).
   - Moon phase rose / circle: the same on a lunar month (new moon at the
     top, clockwise, full moon at the bottom): the moon phase when falling
@@ -2547,8 +2546,7 @@ class PlotCell(QWidget):
             "sleep's Sleep quality or Dream quality (Sleep log) against its length, short "
             "wakes, time falling asleep, hours awake before, or the date. Time of day rose / "
             "circle: the Time of day histogram on a 24 h clock face (00:00 at the top, "
-            "clockwise); the wheel zooms the radius around the ring under the pointer (outside "
-            "the circle: raises the inner radius) so small differences show. Moon phase rose / circle: the same on a lunar month (new moon "
+            "clockwise); the wheel scales the circle around its center. Moon phase rose / circle: the same on a lunar month (new moon "
             "at the top, clockwise, full moon at the bottom). Length vs. time falling asleep / "
             "waking up rose / circle: on the clock face, the mean length of the sleeps (or "
             "wakes...) that start / end at each time of day; the circle also has a point for "
@@ -2768,7 +2766,6 @@ class PlotCell(QWidget):
             self._full_rlim = tuple(self.ax.get_ylim())
             if self.rlim is not None:
                 self._set_rlim(*self.rlim)
-            self._show_inner_radius()
         else:
             if self.xlim is not None:
                 self.ax.set_xlim(*self.xlim)
@@ -2916,7 +2913,6 @@ class PlotCell(QWidget):
         if self.rlim is not None:
             self.rlim = None
             self._set_rlim(*self._full_rlim)
-            self._show_inner_radius()
         self.auto_check.blockSignals(True)
         self.auto_check.setChecked(True)
         self.auto_check.blockSignals(False)
@@ -2947,8 +2943,7 @@ class PlotCell(QWidget):
         factor = ZOOM_STEP ** event.step  # step > 0: wheel away from you = zoom in
         ctrl = bool(QApplication.keyboardModifiers() & Qt.ControlModifier)
         if self._polar:
-            inside = event.inaxes is self.ax and event.ydata is not None
-            self._zoom_radius(factor, event.ydata if inside else None)
+            self._zoom_radius(factor)
             return
         region = self._region(event)
         zoom_y = region == "left" or ctrl or (region == "plot" and (
@@ -2974,30 +2969,17 @@ class PlotCell(QWidget):
         x0, x1 = self.ax.get_xlim()
         self.set_x_view((x - (x - x0) * factor, x + (x1 - x) * factor))
 
-    def _zoom_radius(self, factor: float, anchor: float | None):
-        """Clock faces: the wheel zooms the radius range around the ring under
-        the pointer (anchor, a radius), which stays where it is on screen;
-        outside the circle (anchor None) around the outer edge, so the inner
-        radius rises and small differences between the hours stand out.
-        Never past the full range; Reset view puts back 0 .. the largest value."""
+    def _zoom_radius(self, factor: float):
+        """Clock faces: the wheel scales the circle around its center (Ragnar's
+        wish: no distortion), the inner radius stays at 0 and only the outer
+        edge moves, so the small petals / the inner part of the outline get
+        room. Never past the full range; Reset view puts it back."""
         f0, f1 = self._full_rlim
         r0, r1 = self.ax.get_ylim()
-        a = r1 if anchor is None else min(max(anchor, r0), r1)
-        span = max((r1 - r0) * factor, (f1 - f0) * 0.02)
-        share = (a - r0) / (r1 - r0) if r1 > r0 else 1.0
-        if span >= f1 - f0:
-            r0, r1 = f0, f1
-        else:
-            r0 = a - share * span
-            r1 = r0 + span
-            if r0 < f0:
-                r0, r1 = f0, f0 + span
-            elif r1 > f1:
-                r0, r1 = f1 - span, f1
-        full = abs(r0 - f0) < 1e-9 and abs(r1 - f1) < 1e-9
-        self.rlim = None if full else (r0, r1)
-        self._set_rlim(r0, r1)
-        self._show_inner_radius()
+        r1 = min(max(f0 + (r1 - f0) * factor, f0 + (f1 - f0) * 0.02), f1)
+        full = abs(r1 - f1) < 1e-9
+        self.rlim = None if full else (f0, r1)
+        self._set_rlim(f0, r1)
         self._sync_buttons()
         self.canvas.draw_idle()
 
@@ -3009,31 +2991,6 @@ class PlotCell(QWidget):
         self.ax.set_ylim(r0, r1)
         for line in self.ax.get_lines():
             line.set_transform(line.get_transform())
-
-    def _show_inner_radius(self):
-        """Zoomed clock faces: the center is the inner radius, not 0, so say
-        so there (in the radius labels' own format)."""
-        text = getattr(self, "_inner_text", None)
-        if text is not None and text.axes is self.ax:
-            text.remove()
-        self._inner_text = None
-        if self.rlim is None or self.rlim[0] <= 1e-9:
-            return
-        value = float(f"{self.rlim[0]:.3g}")  # 3 digits, in the rings' format
-        fmt = self.ax.yaxis.get_major_formatter()
-        try:
-            label = fmt(value, 0) if isinstance(fmt, FuncFormatter) else ""
-        except Exception:  # noqa: BLE001 - any formatter quirk: plain number
-            label = ""
-        label = label or f"{value:g}"
-        labels = self.ax.yaxis.get_ticklabels()
-        size = labels[0].get_fontsize() if labels else 8
-        color = labels[0].get_color() if labels else "grey"
-        self._inner_text = self.ax.text(
-            0.5, 0.5, label, transform=self.ax.transAxes, ha="center", va="center",
-            fontsize=size, color=color, zorder=11,
-            bbox=dict(boxstyle="round,pad=0.2", fc=self.ax.get_facecolor(), ec="none",
-                      alpha=0.8))
 
     # ---------- mouse buttons ----------
 
