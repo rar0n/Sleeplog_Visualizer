@@ -638,7 +638,7 @@ class SettingsTab(QWidget):
             "instead of the last days. Shared by all themes.")
         self.trend_sel_check.setChecked(bool(s.trend_fit_selection))
         self.trend_sel_check.toggled.connect(self._on_trend_options)
-        trend_layout.addWidget(self.trend_sel_check)
+        trend_layout.insertWidget(0, self.trend_sel_check)  # first in the block (Ragnar)
         self.proj_naps_check = QCheckBox("Use naps (predict them; periodogram, Fourier: count as sleep)")
         self.proj_naps_check.setToolTip(
             "On, with Ignore naps on: the prediction also draws a nap in each predicted day "
@@ -647,7 +647,7 @@ class SettingsTab(QWidget):
             "Shared by all themes.")
         self.proj_naps_check.setChecked(bool(s.projection_use_naps))
         self.proj_naps_check.toggled.connect(self._on_trend_options)
-        trend_layout.addWidget(self.proj_naps_check)
+        trend_layout.insertWidget(1, self.proj_naps_check)
         self.proj_brief_check = QCheckBox(
             "Use short wakes (sleep = time asleep; periodogram, Fourier: cut out)")
         self.proj_brief_check.setToolTip(
@@ -657,7 +657,7 @@ class SettingsTab(QWidget):
             "themes.")
         self.proj_brief_check.setChecked(bool(s.projection_use_brief))
         self.proj_brief_check.toggled.connect(self._on_trend_options)
-        trend_layout.addWidget(self.proj_brief_check)
+        trend_layout.insertWidget(2, self.proj_brief_check)
         style_tip = "Line style, thickness and color of the chart's trend line. Per theme."
         trend_width = self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
                                         "Thickness of the chart's trend line. Per theme.",
@@ -746,6 +746,18 @@ class SettingsTab(QWidget):
         self.window_show_check.setChecked(bool(s.chart_awake_window))
         self.window_show_check.toggled.connect(self._on_window_show)
         window_layout.addWidget(self.window_show_check)
+        self.window_sel_check = QCheckBox("Tint only inside the chart selection when there is one")
+        self.window_sel_check.setToolTip(
+            "On: with a chart selection, only the days inside it are tinted (the Statistics "
+            "panel counts both the whole log and the selection either way). Shared by all "
+            "themes.")
+        self.window_sel_check.setChecked(bool(s.awake_window_selection))
+        self.window_sel_check.toggled.connect(self._on_window_options)
+        sel_line = QHBoxLayout()
+        sel_line.addSpacing(20)  # belongs to Show
+        sel_line.addWidget(self.window_sel_check)
+        sel_line.addStretch(1)
+        window_layout.addLayout(sel_line)
         time_tip = ("The window's time of day (Display zone, like the chart's hour axis). "
                     "To before From = it runs past midnight and counts for the weekday it "
                     "starts on. Shared by all themes.")
@@ -787,13 +799,6 @@ class SettingsTab(QWidget):
         line.addStretch(1)
         window_layout.addLayout(line)
         self.window_share_spin.valueChanged.connect(self._on_window_options)
-        self.window_sel_check = QCheckBox("Tint only inside the chart selection when there is one")
-        self.window_sel_check.setToolTip(
-            "On: with a chart selection, only the days inside it are tinted (the side panel "
-            "counts both the whole log and the selection either way). Shared by all themes.")
-        self.window_sel_check.setChecked(bool(s.awake_window_selection))
-        self.window_sel_check.toggled.connect(self._on_window_options)
-        window_layout.addWidget(self.window_sel_check)
         self._color_row(window_layout, "Window colors",
                         [("Awake", "chart.window_awake"), ("Partly", "chart.window_part"),
                          ("Asleep", "chart.window_asleep")],
@@ -804,6 +809,10 @@ class SettingsTab(QWidget):
             window_layout, "awake_window_opacity_pct", "Awake window opacity", 0, 100, "%",
             "How strong the awake window tint is over the chart. Per theme.",
             self._on_trend_look)
+        # Everything below Show follows it (like the Moon phases block).
+        self._window_dependents = [w for w in window_group.findChildren(QWidget)
+                                   if w is not self.window_show_check]
+        self._sync_window_enabled()
 
         moon_group = QGroupBox("")
         moon_layout = QVBoxLayout(moon_group)
@@ -1969,6 +1978,7 @@ class SettingsTab(QWidget):
 
     def _on_window_show(self, on: bool):
         """Drives the Chart tab's Awake window box (it saves and redraws)."""
+        self._sync_window_enabled()
         check = self.window.chart_tab.window_check
         if check.isChecked() != on:
             check.setChecked(on)
@@ -1977,6 +1987,12 @@ class SettingsTab(QWidget):
         self.window_show_check.blockSignals(True)
         self.window_show_check.setChecked(bool(self.window.settings.chart_awake_window))
         self.window_show_check.blockSignals(False)
+        self._sync_window_enabled()
+
+    def _sync_window_enabled(self):
+        on = self.window_show_check.isChecked()
+        for w in getattr(self, "_window_dependents", []):
+            w.setEnabled(on)
 
     def _on_window_options(self, *_):
         s = self.window.settings

@@ -165,6 +165,7 @@ class MainWindow(QMainWindow):
         # Settings -> GUI -> Colors: Sundays' and today's row dates.
         self.chart_tab.canvas.sunday_color = self.theme["ui"]["sunday_text"]
         self.chart_tab.canvas.today_color = self.theme["ui"]["today_text"]
+        self.chart_tab.canvas.window_pct_color = self.theme["ui"]["window_pct_text"]
         self.chart_tab.canvas.set_colors(
             self.theme["chart"], s.look_value("selection_opacity_pct") / 100.0,
             s.look_value("crosshair_label_opacity_pct") / 100.0,

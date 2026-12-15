@@ -498,6 +498,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self.row_gap_px = 1.5
         self.sunday_color: str | None = None  # Sundays' row dates (None: text color)
         self.today_color: str | None = None  # today's row date, always shown (None: as others)
+        self.window_pct_color: str | None = None  # awake window chances (None: text color)
         self.label_fit_rows = False
         self.moon_view = "north"  # MOON_VIEWS key
         self.label_max_pt: float | None = None  # paper: date label size (pt), at most
@@ -1033,7 +1034,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         if texts and size >= 5:
             fp = self._font(min(size, 9.0))
             for y, x, text in texts:
-                self.ax.text(x, y, text, ha="center", va="center", color=c["text"],
+                self.ax.text(x, y, text, ha="center", va="center",
+                             color=self.window_pct_color or c["text"],
                              fontproperties=fp, zorder=6, clip_on=True)
 
     def _draw_fuzzy(self, rows, total_hours: float, bar_half_height: float, fc, ov):
