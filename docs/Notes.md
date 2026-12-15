@@ -632,3 +632,9 @@ Measured headless at Ragnar's settings (7-year log, 3 days/line, 8 moon phases, 
 - FontProperties for row labels, DST labels and row stats are cached (_font), and moon markers per row are picked by bisect from the sorted moon list instead of scanning all moons for every row.
 - Back-tests now run in one separate process (chart_tab._ProcessWorker, spawn, lazy, falls back to the thread) instead of a thread: the thread held the GIL and slowed scrolling right after start. Closing the window terminates it (chart_tab.shutdown_backtests from MainWindow.closeEvent); close while back-tests run takes ~0.01 s.
 - Level 2 (shift the drawn picture by the scrolled rows and draw only the new ones) is left until Ragnar has tried this.
+
+## v2026.12.15.4 - Rose / circle plot zoom (Ragnar: rings went back and forth, Ctrl vs plain wheel unclear)
+- One wheel mechanic, no Ctrl: the wheel zooms the radius range around the ring under the pointer, which stays put on screen (like the other plots zoom around the pointer). Outside the circle it zooms around the outer edge, so the inner radius rises (the old plain wheel). Never past the full range, so zooming out ends at 0 .. the largest value; Reset view as before.
+- Radius rings only at 1-2-5 steps (MaxNLocator steps [1, 2, 5, 10]); matplotlib's default ladder also has 1.5, 3, 4, 6, 8, so each notch changed the step (40, 30, 25, 20, 15, 10, 8, 6...).
+- When zoomed, the center shows the inner radius (3 digits, in the rings' format), since the center is no longer 0.
+- Fixed: a circle's outline vanished or stayed at the old radii after a wheel zoom. matplotlib 3.11 keeps a Line2D's transformed path across a polar rmin change; PlotCell._set_rlim sets each line's transform again after set_ylim.
