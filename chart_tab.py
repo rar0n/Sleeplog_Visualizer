@@ -434,11 +434,13 @@ class ChartTab(QWidget):
         info_box.setContentsMargins(4, 2, 4, 2)
         self.trend_label = _WrapLabel(self._fit_label)
         self.trend_label.setWordWrap(True)
-        self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
+        self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.trend_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         info_box.addWidget(self.trend_label)
         self.window_label = _WrapLabel(self._fit_label)
         self.window_label.setWordWrap(True)
-        self.window_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
+        self.window_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.window_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
         self.window_label.hide()
         info_box.addWidget(self.window_label)
         info_box.addStretch(1)
@@ -817,7 +819,13 @@ class ChartTab(QWidget):
         often only known after the layout has settled, and a height worked
         out for a wider label cut off the last line."""
         width = label.width() if label.width() > 20 else 150
-        height = label.heightForWidth(width) if label.text() else 0
+        height = 0
+        if label.text():  # QLabel.heightForWidth came out lines too tall here
+            cm = label.contentsMargins()
+            rect = label.fontMetrics().boundingRect(
+                0, 0, max(width - cm.left() - cm.right() - 2 * label.margin(), 20), 100000,
+                int(Qt.TextWordWrap | label.alignment()), label.text())
+            height = rect.height() + cm.top() + cm.bottom() + 2 * label.margin()
         if label.minimumHeight() != height:
             label.setMinimumHeight(height)
         group = label.parentWidget()
