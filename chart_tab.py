@@ -107,6 +107,12 @@ class _ProcessWorker:
         pool, self._pool = self._pool, None
         if pool is None:
             return
+        queue_ = getattr(pool, "_call_queue", None)
+        if queue_ is not None:
+            try:
+                queue_.cancel_join_thread()  # don't block exit on a dead reader
+            except Exception:  # noqa: BLE001
+                pass
         for proc in list(getattr(pool, "_processes", {}).values()):
             try:
                 proc.terminate()  # don't wait for a running back-test

@@ -6,6 +6,7 @@ See docs/File-structure.txt for what each file does.
 """
 from __future__ import annotations
 
+import os
 import sys
 
 from PySide6.QtWidgets import QApplication
@@ -43,7 +44,14 @@ def main():
     win.prepare_settings_page()
     win.end_startup()
     splash.finish()
-    sys.exit(app.exec())
+    code = app.exec()
+    # Leave at once: everything worth keeping was saved in closeEvent. A
+    # normal exit waits (atexit) for the back-test process pool's helper
+    # threads, which could hang forever once its worker was terminated
+    # mid-job (Ragnar: window gone, program still running until Ctrl+C).
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(code)
 
 
 if __name__ == "__main__":
