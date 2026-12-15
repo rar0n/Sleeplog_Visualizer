@@ -606,12 +606,19 @@ def day_starts(main_sleeps: list[Period],
     # backward=True (the projections' fits): the same counting from the
     # LAST onset back, so the recent days' boundaries don't move when the
     # fit reaches further back (Ragnar: 13 -> 14 days changed the line a
-    # lot). A day's fit point is still its first onset.
+    # lot). A day's fit point is its LONGEST sleep: counted from the end,
+    # the first onset of a split day can be a short sleep (a nap with
+    # Ignore naps off) hours before the real night.
     last = hours[-1]
     rev = _day_marks([last - h for h in reversed(hours)], limits)
     top = rev[-1][0]
     ks = [top - k for k, _h, _d in reversed(rev)]
-    return [(k, h, i == 0 or k != ks[i - 1]) for i, (k, h) in enumerate(zip(ks, hours))]
+    best: dict[int, int] = {}
+    for i, k in enumerate(ks):
+        p = main_sleeps[i]
+        if k not in best or p.end - p.start > main_sleeps[best[k]].end - main_sleeps[best[k]].start:
+            best[k] = i
+    return [(k, h, best[k] == i) for i, (k, h) in enumerate(zip(ks, hours))]
 
 
 def _day_marks(hours: list[float], limits: tuple[float, float]) -> list[tuple[int, float, bool]]:
