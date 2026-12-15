@@ -103,6 +103,9 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "stats_brief": "#e88aae",
             "stats_cycle": "#7fd18d",
             "prediction": "#3f6f4a",
+            "window_awake": "#3fbf5f",
+            "window_part": "#e0b030",
+            "window_asleep": "#d04040",
             "moon": "#f2e6a6",
         },
         "plot": {
@@ -199,6 +202,9 @@ BUILTIN_THEMES: dict[str, dict[str, dict[str, str]]] = {
             "stats_brief": "#a8355f",
             "stats_cycle": "#237a3b",
             "prediction": "#9fd0a8",
+            "window_awake": "#2e9e4a",
+            "window_part": "#d09000",
+            "window_asleep": "#c03030",
             "moon": "#c9a400",
         },
         "plot": {
@@ -418,6 +424,11 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Prediction", None, "chart.prediction",
                  "Predicted sleep blocks past the log's end. Their translucency is the "
                  "Prediction opacity setting."),
+        ColorRow("Awake window", "chart.window_awake", "chart.window_part",
+                 "Awake window tint: days awake (Fg) and partly awake (Bg). Its strength is "
+                 "the Awake window opacity setting."),
+        ColorRow("Awake window (asleep)", None, "chart.window_asleep",
+                 "Awake window tint on days asleep the whole window."),
     ],
     "Plots": [
         ColorRow("Plot area", "plot.text", "plot.background",
@@ -488,6 +499,7 @@ INLINE_COLORS = {
     "chart.selection_edge", "chart.selection", "chart.crosshair", "chart.crosshair_label_text",
     "chart.crosshair_label_bg", "chart.crosshair_label_n24", "chart.dst_label", "chart.dst_tint",
     "chart.trend_line", "chart.backtest_line", "chart.prediction", "chart.moon", "chart.marked",
+    "chart.window_awake", "chart.window_part", "chart.window_asleep",
     "chart.stats_text", "chart.stats_total", "chart.stats_sleep", "chart.stats_nap",
     "chart.stats_wake", "chart.stats_brief", "chart.stats_cycle",
     "plot.text", "plot.background", "plot.grid", "plot.ma_sleep", "plot.ma_nap", "plot.ma_wake",

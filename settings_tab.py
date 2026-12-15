@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from analysis import PERIODOGRAM_METHODS, PROJECTION_METHODS
+from awake import PREDICTION_STYLES, UNCERTAINTY_METHODS, WEEKDAY_NAMES
 from analysis_tab import STAIR_MIDDLE_MODES, STAIR_TRACKS
 from chart_widget import MIN_ROW_HEIGHT_PX
 from color_settings import ColorSwatch, ColorTable
@@ -675,9 +676,133 @@ class SettingsTab(QWidget):
                         "opacity).")
         self._look_spin(
             trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
-            "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "
+            "How opaque the predicted sleep blocks are over the chart (0% = hidden). With a "
+            "fuzzy prediction: the likeliest part's opacity, the rest relative to it. Per "
             "theme.", self._on_trend_look)
+        style_tip = (
+            "Sharp blocks: the predicted sleeps as solid blocks (as before). Fuzzy: each "
+            "5-minute slot drawn by its probability of sleep, the likeliest slot at full "
+            "Prediction opacity and the rest relative to it, so the prediction fades where it "
+            "gets uncertain. Fuzzy + 50% outline: also an outline round the parts that are "
+            "50% or more likely asleep. Hovering the prediction shows the chance of being "
+            "awake in the crosshair label in every style. Shared by all themes.")
+        self.pred_style_combo = QComboBox()
+        for value, label in PREDICTION_STYLES.items():
+            self.pred_style_combo.addItem(label, value)
+        self.pred_style_combo.setCurrentIndex(
+            max(self.pred_style_combo.findData(s.prediction_style), 0))
+        self.pred_style_combo.setToolTip(style_tip)
+        color_combo(self.pred_style_combo, "settings")  # GUI -> Drop-down list colors
+        self.pred_style_combo.currentIndexChanged.connect(self._on_trend_options)
+        self._titled_line(trend_layout, "Prediction look", style_tip, self.pred_style_combo)
+        unc_tip = (
+            "How uncertain the prediction is, for the fuzzy look, the crosshair's chance of "
+            "being awake and the awake window's chances. Monte Carlo: many possible futures "
+            "around the prediction, each day drawn from the fitted days' own day lengths and "
+            "sleep lengths (recent days count more with the Weighted trend, by its Half-life), "
+            "so the spread grows day by day. Back-test: the method restarted at many past points of the log (Back-test "
+            "starts), each run on and compared with what really came; a future takes one "
+            "such run's errors by distance from its start, so the spread (and any lean early "
+            "or late) is what was measured that far out. Shared by all themes.")
+        self.unc_combo = QComboBox()
+        for value, label in UNCERTAINTY_METHODS.items():
+            self.unc_combo.addItem(label, value)
+        self.unc_combo.setCurrentIndex(max(self.unc_combo.findData(s.prediction_uncertainty), 0))
+        self.unc_combo.setToolTip(unc_tip)
+        color_combo(self.unc_combo, "settings")
+        self.unc_combo.currentIndexChanged.connect(self._on_trend_options)
+        self._titled_line(trend_layout, "Uncertainty from", unc_tip, self.unc_combo)
+        for key, title, lo, hi, tip in (
+                ("uncertainty_samples", "Futures", 50, 2000,
+                 "How many possible futures the probability is worked out from. More = "
+                 "smoother, slower."),
+                ("uncertainty_origins", "Back-test starts", 5, 200,
+                 "Uncertainty from Back-test: how many of the log's last sleeps the method is "
+                 "restarted from (each fitted to the sleeps before it, as Fit to the last). "
+                 "Worked out in the background; Monte Carlo is shown until it is done.")):
+            spin = SliderSpinBox()
+            spin.setRange(lo, hi)
+            spin.setValue(int(getattr(s, key)))
+            spin.setToolTip(tip + " Shared by all themes.")
+            label = QLabel(title)
+            label.setToolTip(spin.toolTip())
+            line = QHBoxLayout()
+            line.addWidget(spin_slider_inline(label, spin, SpinSlider(spin, live=False)))
+            line.addStretch(1)
+            trend_layout.addLayout(line)
+            spin.valueChanged.connect(self._on_trend_options)
+            spin.spin_title_label = label
+            self.trend_spins[key] = spin
+        self._sync_uncertainty_enabled()
         trend_layout.addWidget(italic_note("Turn them on in the Chart tab's side panel."))
+
+        # Awake window: shared settings, colors and opacity per theme.
+        window_group = QGroupBox("")
+        window_layout = QVBoxLayout(window_group)
+        self.window_show_check = QCheckBox("Show the awake window on the chart")
+        self.window_show_check.setToolTip(
+            "The same setting as Awake window in the Chart tab's side panel (Overlays); saved "
+            "at once, like it.")
+        self.window_show_check.setChecked(bool(s.chart_awake_window))
+        self.window_show_check.toggled.connect(self._on_window_show)
+        window_layout.addWidget(self.window_show_check)
+        time_tip = ("The window's time of day (Display zone, like the chart's hour axis). "
+                    "To before From = it runs past midnight and counts for the weekday it "
+                    "starts on. Shared by all themes.")
+        self.window_from_edit = QTimeEdit()
+        self.window_to_edit = QTimeEdit()
+        for edit, value in ((self.window_from_edit, s.awake_window_from),
+                            (self.window_to_edit, s.awake_window_to)):
+            edit.setDisplayFormat("HH:mm")
+            edit.setTime(QTime.fromString(str(value), "HH:mm"))
+            edit.setToolTip(time_tip)
+            edit.timeChanged.connect(self._on_window_options)
+        self._titled_line(window_layout, "From", time_tip, self.window_from_edit, "to",
+                          self.window_to_edit)
+        days_tip = "The weekdays counted (e.g. leave out Sat and Sun). Shared by all themes."
+        self.window_day_checks = []
+        day_items = []
+        for i, name in enumerate(WEEKDAY_NAMES):
+            box = QCheckBox(name)
+            box.setToolTip(days_tip)
+            box.setChecked(bool((list(s.awake_window_days) + [False] * 7)[i]))
+            box.toggled.connect(self._on_window_options)
+            self.window_day_checks.append(box)
+            day_items.append(box)
+        self._titled_line(window_layout, "Days", days_tip, *day_items)
+        self.window_share_spin = SliderSpinBox()
+        self.window_share_spin.setRange(1, 100)
+        self.window_share_spin.setSuffix("%")
+        self.window_share_spin.setValue(int(s.awake_window_share_pct))
+        self.window_share_spin.setToolTip(
+            "A day counts as awake when at least this much of its window was awake (100% = "
+            "the whole window; 75% of 09-17 = at least 6 h). Less, but some: partly. "
+            "Shared by all themes.")
+        share_label = QLabel("Awake from")
+        share_label.setToolTip(self.window_share_spin.toolTip())
+        line = QHBoxLayout()
+        line.addWidget(spin_slider_inline(share_label, self.window_share_spin,
+                                          SpinSlider(self.window_share_spin, live=False)))
+        line.addStretch(1)
+        window_layout.addLayout(line)
+        self.window_share_spin.valueChanged.connect(self._on_window_options)
+        self.window_sel_check = QCheckBox("Tint only inside the chart selection when there is one")
+        self.window_sel_check.setToolTip(
+            "On: with a chart selection, only the days inside it are tinted (the side panel "
+            "counts both the whole log and the selection either way). Shared by all themes.")
+        self.window_sel_check.setChecked(bool(s.awake_window_selection))
+        self.window_sel_check.toggled.connect(self._on_window_options)
+        window_layout.addWidget(self.window_sel_check)
+        self._color_row(window_layout, "Window colors",
+                        [("Awake", "chart.window_awake"), ("Partly", "chart.window_part"),
+                         ("Asleep", "chart.window_asleep")],
+                        "The awake window tint: days awake, partly awake and asleep the whole "
+                        "window (strength: Awake window opacity). Predicted days use the Awake "
+                        "color at their chance's strength.")
+        self._look_spin(
+            window_layout, "awake_window_opacity_pct", "Awake window opacity", 0, 100, "%",
+            "How strong the awake window tint is over the chart. Per theme.",
+            self._on_trend_look)
 
         moon_group = QGroupBox("")
         moon_layout = QVBoxLayout(moon_group)
@@ -764,6 +889,7 @@ class SettingsTab(QWidget):
             grid.block("Summer time (DST)", dst_group, "half"),
             grid.block("Normalized (Non-24) chart", tau_group, "half"),
             grid.block("Trend line and prediction", trend_group, "half"),
+            grid.block("Awake window", window_group, "half"),
             grid.block("Statistics panel", stats_group, "half"),
             grid.block("Colors", self._color_block("Chart"), "half"))
         chart_section = section("Chart", chart_frame)
@@ -1824,6 +1950,37 @@ class SettingsTab(QWidget):
         s.fourier_keep_day = self.fourier_day_check.isChecked()
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
+        s.prediction_style = self.pred_style_combo.currentData()
+        s.prediction_uncertainty = self.unc_combo.currentData()
+        s.uncertainty_samples = int(self.trend_spins["uncertainty_samples"].value())
+        s.uncertainty_origins = int(self.trend_spins["uncertainty_origins"].value())
+        self._sync_uncertainty_enabled()
+        self.window.chart_tab.refresh()
+        self._changed()
+
+    def _sync_uncertainty_enabled(self):
+        spin = self.trend_spins.get("uncertainty_origins")
+        if spin is not None:
+            spin.setEnabled(self.unc_combo.currentData() == "backtest")
+
+    def _on_window_show(self, on: bool):
+        """Drives the Chart tab's Awake window box (it saves and redraws)."""
+        check = self.window.chart_tab.window_check
+        if check.isChecked() != on:
+            check.setChecked(on)
+
+    def sync_window_show(self):
+        self.window_show_check.blockSignals(True)
+        self.window_show_check.setChecked(bool(self.window.settings.chart_awake_window))
+        self.window_show_check.blockSignals(False)
+
+    def _on_window_options(self, *_):
+        s = self.window.settings
+        s.awake_window_from = self.window_from_edit.time().toString("HH:mm")
+        s.awake_window_to = self.window_to_edit.time().toString("HH:mm")
+        s.awake_window_days = [b.isChecked() for b in self.window_day_checks]
+        s.awake_window_share_pct = int(self.window_share_spin.value())
+        s.awake_window_selection = self.window_sel_check.isChecked()
         self.window.chart_tab.refresh()
         self._changed()
 
@@ -1832,6 +1989,8 @@ class SettingsTab(QWidget):
         s.set_look_value("trend_line_style", self.look_combos["trend_line_style"].currentData())
         s.set_look_value("trend_line_width_px", float(self.look_doubles["trend_line_width_px"].value()))
         s.set_look_value("prediction_opacity_pct", int(self.look_spins["prediction_opacity_pct"].value()))
+        s.set_look_value("awake_window_opacity_pct",
+                         int(self.look_spins["awake_window_opacity_pct"].value()))
         self.window.chart_tab.refresh()
         self._changed()
 
@@ -2155,6 +2314,23 @@ class SettingsTab(QWidget):
         self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))
         self.proj_combo.blockSignals(False)
         self._sync_projection_enabled()
+        for combo, value in ((self.pred_style_combo, s.prediction_style),
+                             (self.unc_combo, s.prediction_uncertainty)):
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(combo.findData(value), 0))
+            combo.blockSignals(False)
+        self._sync_uncertainty_enabled()
+        days = (list(s.awake_window_days) + [False] * 7)[:7]
+        for widget, setter, value in (
+                (self.window_from_edit, "setTime", QTime.fromString(str(s.awake_window_from), "HH:mm")),
+                (self.window_to_edit, "setTime", QTime.fromString(str(s.awake_window_to), "HH:mm")),
+                (self.window_share_spin, "setValue", int(s.awake_window_share_pct)),
+                (self.window_sel_check, "setChecked", bool(s.awake_window_selection)),
+                *((box, "setChecked", bool(on)) for box, on in zip(self.window_day_checks, days))):
+            widget.blockSignals(True)
+            getattr(widget, setter)(value)
+            widget.blockSignals(False)
+        self.sync_window_show()
         self.crosshair_local_check.blockSignals(True)
         self.crosshair_local_check.setChecked(bool(s.crosshair_local_time))
         self.crosshair_local_check.blockSignals(False)

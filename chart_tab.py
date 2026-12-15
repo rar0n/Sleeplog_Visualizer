@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 import analysis as A
+import awake as W
 from themes import color_button, color_combo  # Settings -> GUI -> Button / Drop-down list colors
 
 
@@ -272,7 +273,7 @@ class ChartTab(QWidget):
         self.splitter.setStretchFactor(0, 1)
         self.splitter.setStretchFactor(1, 0)
         self.splitter.setCollapsible(0, False)
-        self.splitter.splitterMoved.connect(lambda *_: self._fit_trend_label())
+        self.splitter.splitterMoved.connect(lambda *_: (self._fit_trend_label(), self._fit_window_label()))
         self._panel_sized = False
 
     def sync_analysis_options(self):
@@ -343,6 +344,16 @@ class ChartTab(QWidget):
         box.addLayout(row)
         box.addWidget(self.backtest_check)
         box.addWidget(self.moon_check)
+        self.window_check = QCheckBox("Awake window")
+        self.window_check.setToolTip(
+            "Tints a time of day on the chosen weekdays (Settings \u2192 Chart \u2192 Awake "
+            "window, e.g. 09:00-17:00 Mon-Fri): green where you were awake for the whole "
+            "window (or the share set there), yellow partly, red asleep the whole time. Past "
+            "the log's end, with the prediction on, each day's chance of being awake is "
+            "written in its window. The counts are below.")
+        self.window_check.setChecked(bool(s.chart_awake_window))
+        self.window_check.toggled.connect(self._on_trend_toggles)
+        box.addWidget(self.window_check)
         self.proj_combo = QComboBox()
         color_combo(self.proj_combo, "chart_projection")  # GUI -> Drop-down list colors
         for value, label in A.PROJECTION_METHODS.items():
@@ -361,6 +372,11 @@ class ChartTab(QWidget):
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
         box.addWidget(self.trend_label)
+        self.window_label = QLabel("")
+        self.window_label.setWordWrap(True)
+        self.window_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
+        self.window_label.hide()
+        box.addWidget(self.window_label)
         self._trend_cache_key = None
         self._trend_cache = (None, "")
         return group
@@ -371,11 +387,13 @@ class ChartTab(QWidget):
         s.chart_prediction = self.predict_check.isChecked()
         s.chart_moon = self.moon_check.isChecked()
         s.chart_backtest_line = self.backtest_check.isChecked()
+        s.chart_awake_window = self.window_check.isChecked()
         st = getattr(self.window, "settings_tab", None)
         if st is not None:
             st.sync_moon_show()
+            st.sync_window_show()
         s.save_quiet(("chart_trend_line", "chart_prediction", "chart_moon",
-                      "chart_backtest_line"))
+                      "chart_backtest_line", "chart_awake_window"))
         top = self.top_row_start()
         self.refresh()
         self.scroll_to_row_start(top)
@@ -423,6 +441,7 @@ class ChartTab(QWidget):
                     fourier_terms=int(s.fourier_terms),
                     fourier_keep_day=bool(s.fourier_keep_day))
         method = str(s.projection_method)
+        self._fit_mains, self._fit_opts = mains, opts
         trend = A.project(mains, method, limits, **opts)
         if trend is None:
             text = f"Not enough main sleeps in {source} for a trend line (at least 4)."
@@ -560,11 +579,13 @@ class ChartTab(QWidget):
         trend, text = self.trend()
         self._show_trend_text(trend, text)
         bt_trend = getattr(self, "_bt_trend", None) if s.chart_backtest_line else None
-        if trend is None and bt_trend is None and not s.chart_moon:
+        if trend is None and bt_trend is None and not s.chart_moon and not s.chart_awake_window:
+            self.window_label.hide()
             return None, None
         last = self._cached_display_log().timestamps[-1]
         end = last
         predictions = []
+        center: list[W.CenterBlock] = []  # the predicted blocks, for the fuzzy prediction
         onsets = []
         if trend is not None and s.chart_prediction:
             end = last + timedelta(days=int(s.predict_days))
@@ -572,25 +593,172 @@ class ChartTab(QWidget):
             k = 0
             if trend.blocks is not None:  # Fourier: the curve's own sleep blocks
                 predictions = [(max(a, last), b) for a, b in trend.blocks if b > last and a <= end]
+                center = [W.CenterBlock(a, b) for a, b in trend.blocks
+                          if b > last and a <= end + timedelta(days=1)]
             while trend.blocks is None:
                 t = trend.onset(k)
-                if t > end:
+                if t > end + timedelta(days=1):
                     break
-                if t > last:
+                if t + dur > last:
+                    center.append(W.CenterBlock(t, t + dur))
+                if last < t <= end:
                     predictions.append((t, t + dur))
                 nap = trend.nap_after(k)
+                if nap is not None and nap[1] > last:
+                    center.append(W.CenterBlock(nap[0], nap[1], True))
                 if nap is not None and nap[0] > last and nap[0] <= end:
                     predictions.append(nap)
                 k += 1
+        fc = self._forecast(trend, center, last, end) if center else None
         if trend is not None and s.chart_trend_line:
             onsets = self._onsets(trend, end)
         bt_onsets = self._onsets(bt_trend, end) if bt_trend is not None else []
         moons = self._moon_markers(end) if s.chart_moon else []
+        if not s.chart_awake_window:
+            self.window_label.hide()
+        windows = self._awake_windows(fc) if s.chart_awake_window else []
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
-            int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets)
+            int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets,
+            forecast=fc, prediction_style=str(s.prediction_style), windows=windows,
+            window_opacity=int(s.look_value("awake_window_opacity_pct")) / 100.0)
         return overlay, (end if predictions else None)
+
+    # ---------- awake probability and awake window ----------
+
+    def _forecast(self, trend, center, last: datetime, end: datetime):
+        """The probability of sleep past the log's end (awake.forecast),
+        cached; with Uncertainty from Back-test, the rolling back-tests run
+        in the background first (Monte Carlo until they are in)."""
+        s = self.window.settings
+        method = str(s.prediction_uncertainty)
+        runs = self._uncertainty_runs(end - last) if method == "backtest" else None
+        key = (self._trend_cache_key, last, end, method, int(s.uncertainty_samples), id(runs))
+        if getattr(self, "_fc_key", None) == key:
+            return self._fc
+        a = self.window.analysis()
+        limits = s.n24_limits()
+        use_brief = bool(s.projection_use_brief) and a.merge_wakes
+        # Recent days weigh more only with the Weighted trend (its Half-life),
+        # like the fit the centre comes from.
+        half = float(s.projection_half_life_days) if s.projection_method == "weighted" else 1e9
+        pool = W.spread_pool(getattr(self, "_fit_mains", a.main_sleeps), limits, use_brief, half)
+        last_sleep_end = a.main_sleeps[-1].end if a.main_sleeps else last
+        fc = W.forecast(center, last, end, pool, samples=int(s.uncertainty_samples),
+                        method=method, runs=runs, origin=last_sleep_end)
+        self._fc_key, self._fc = key, fc
+        return fc
+
+    def _uncertainty_runs(self, horizon: timedelta):
+        """awake.horizon_errors for the current method over the whole log
+        (Fit to the last window), worked out in the back-test process; None
+        until ready."""
+        s = self.window.settings
+        opts = dict(getattr(self, "_fit_opts", {}) or {})
+        for k in ("naps", "brief"):
+            if opts.get(k) is not None:
+                opts[k] = list(opts[k])
+        key = (self.window.log_revision, id(self.window.log), str(s.projection_method),
+               int(s.trend_fit_days), s.n24_limits(), int(s.uncertainty_origins),
+               round(horizon.total_seconds() / 86400.0, 3), bool(s.fit_skip_marked),
+               tuple(sorted((k, v if not isinstance(v, list) else len(v))
+                            for k, v in opts.items())))
+        if getattr(self, "_runs_key", None) == key:
+            return self._runs
+        old = getattr(self, "_runs_future", None)
+        if old is not None:
+            old.cancel()
+        self._runs_key, self._runs = key, None
+        mains = list(self.window.analysis().main_sleeps)
+        if len(mains) < 8:
+            self._runs_future = None
+            return None
+        self._runs_future = _BT_POOL.submit(
+            W.horizon_errors, mains, str(s.projection_method), int(s.trend_fit_days),
+            s.n24_limits(), int(s.uncertainty_origins), horizon.total_seconds() / 86400.0, **opts)
+        if not hasattr(self, "_runs_timer"):
+            self._runs_timer = QTimer(self)
+            self._runs_timer.setInterval(150)
+            self._runs_timer.timeout.connect(self._collect_runs)
+        self._runs_timer.start()
+        return None
+
+    def _collect_runs(self):
+        future = getattr(self, "_runs_future", None)
+        if future is None:
+            self._runs_timer.stop()
+            return
+        if not future.done():
+            return
+        self._runs_timer.stop()
+        self._runs_future = None
+        if future.cancelled():
+            return
+        try:
+            self._runs = future.result() or None
+        except Exception:  # noqa: BLE001 - no runs: Monte Carlo stays
+            self._runs = None
+        if self._runs is None:
+            self._runs = []  # tried: don't start again for the same inputs
+        self.refresh()
+
+    def _awake_windows(self, fc) -> list:
+        """The awake window days to tint (logged and, with a forecast,
+        future ones), and the side panel's counts."""
+        w, s = self.window, self.window.settings
+        a = w.analysis()
+        disp = self._cached_display_log().timestamps
+        from_h, to_h = W.parse_hm(s.awake_window_from, 9.0), W.parse_hm(s.awake_window_to, 17.0)
+        weekdays = [bool(x) for x in (list(s.awake_window_days) + [False] * 7)[:7]]
+        share = int(s.awake_window_share_pct) / 100.0
+        sel = w.selection
+        key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, id(a), from_h, to_h,
+               tuple(weekdays), share, bool(s.awake_window_selection), sel,
+               getattr(self, "_fc_key", None) if fc is not None else None)
+        if getattr(self, "_win_key", None) == key:
+            return self._win_days
+        sleeps = sorted((p.start, p.end) for p in a.main_sleeps)
+        days = W.window_days(sleeps, disp[0], disp[-1], from_h, to_h, weekdays, share)
+        times = A.selection_times(a, sel) if sel else None
+
+        def inside(d) -> bool:
+            return times is not None and any(lo <= d.start and d.end <= hi
+                                             for lo, hi in times.spans)
+
+        sel_days = [d for d in days if inside(d)]
+        future = W.future_window_days(fc, from_h, to_h, weekdays, share) if fc is not None else []
+        shown = (sel_days if (s.awake_window_selection and times is not None) else days) + future
+        to = f"{s.awake_window_to}" if to_h > from_h else f"{s.awake_window_to} (next day)"
+        head = (f"Awake window {s.awake_window_from}\u2013{to}, {W.days_text(weekdays)}"
+                + (f", awake = {int(s.awake_window_share_pct)}%+" if share < 1.0 else "") + ":")
+        lines = [head, "All: " + W.summarize_window(days).text() + "."]
+        if times is not None:
+            lines.append("Selection: " + W.summarize_window(sel_days).text() + ".")
+        if future:
+            lines.append("Predicted: " + ", ".join(
+                f"{d.day:%a} {d.day:%d}.: {d.p_awake:.0%}" for d in future[:7])
+                + (", ..." if len(future) > 7 else "") + " (chance of being awake).")
+        self.window_label.setText("\n".join(lines))
+        self.window_label.setToolTip(
+            "Days whose window lies inside the log. Asleep = in a main sleep, so ignored naps "
+            "count as awake and merged short wakes as asleep (Settings \u2192 Sleep / wake "
+            "handling). Partly = some of the window awake, but less than the share counted as "
+            "awake. Predicted: the share of the predicted futures (Settings \u2192 Chart "
+            "\u2192 Trend line and prediction \u2192 Uncertainty from) awake for that share "
+            "of the window.")
+        self.window_label.show()
+        self._fit_window_label()
+        self._win_key, self._win_days = key, shown
+        return shown
+
+    def _fit_window_label(self):
+        label = self.window_label
+        width = max(label.width(), 150)
+        label.setMinimumHeight(label.heightForWidth(width) if label.text() else 0)
+        group = label.parentWidget()
+        group.setMinimumHeight(0)
+        group.setMinimumHeight(group.minimumSizeHint().height())
 
     def _onsets(self, trend: A.OnsetTrend, end: datetime) -> list[datetime]:
         """A trend's onsets up to a day past `end`, kept for the next redraw
@@ -797,7 +965,8 @@ class ChartTab(QWidget):
         self.canvas.set_selection(selection)
         selection = self.canvas.selection
         s = self.window.settings
-        if (s.chart_trend_line or s.chart_prediction) and s.trend_fit_selection:
+        if ((s.chart_trend_line or s.chart_prediction) and s.trend_fit_selection) \
+                or s.chart_awake_window:
             # The trend line is fitted to the selection: redraw once the
             # selection itself (blitted) and the stats are on screen.
             self._schedule_refresh()

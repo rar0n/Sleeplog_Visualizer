@@ -63,6 +63,8 @@ from bisect import bisect_left, bisect_right
 from dataclasses import astuple, dataclass, field
 from datetime import datetime, timedelta, timezone
 
+import numpy as np
+
 from matplotlib.colors import to_rgba
 from matplotlib.path import Path as MplPath
 from matplotlib.figure import Figure
@@ -385,6 +387,16 @@ class ChartOverlay:
     prediction_opacity: float = 0.5
     moons: list[tuple[datetime, str]] = field(default_factory=list)  # (display time, phase name)
     backtest_onsets: list[datetime] = field(default_factory=list)  # the back-test line
+    # Fuzzy prediction (awake.Forecast, Settings -> Chart -> Trend line and
+    # prediction -> Prediction look): "sharp" draws `predictions` as blocks;
+    # "fuzzy" each slot at prediction_opacity * P(asleep) / the highest
+    # P(asleep); "fuzzy_outline" adds an outline round the 50%+ parts.
+    forecast: object = None
+    prediction_style: str = "sharp"
+    # Awake window (awake.WindowDay list): tinted over the bars by kind,
+    # future days by their chance (written in the band).
+    windows: list = field(default_factory=list)
+    window_opacity: float = 0.3
 
 
 # How the Moon is drawn (Settings -> Chart -> Moon phases -> Seen from).
@@ -676,7 +688,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._crosshair_line.set_visible(True)
         # Keep the label inside the chart near its left/right ends.
         box = self._crosshair_box
-        self._crosshair_text.set_text(self._crosshair_label(target))
+        self._crosshair_text.set_text(self._crosshair_label(target) + self.forecast_text(target))
         if self._crosshair_n24 is not None:
             self._crosshair_n24.set_text(self._n24_label(event.xdata))
         # Centered on the line, but slid along so the whole label stays
@@ -958,7 +970,12 @@ class ActogramCanvas(FigureCanvasQTAgg):
                     self.ax.plot(xs, ys, linestyle="none", marker=moon_marker_path(deg, self.moon_view),
                                  markersize=size, markerfacecolor=c["moon"],
                                  markeredgecolor="none", markeredgewidth=0, zorder=6)
-        if ov.predictions and ov.prediction_opacity > 0:
+        if ov.windows and ov.window_opacity > 0:
+            self._draw_windows(rows, total_hours, bar_half_height, row_height_px)
+        fc = ov.forecast if ov.prediction_style != "sharp" else None
+        if fc is not None and ov.prediction_opacity > 0:
+            self._draw_fuzzy(rows, total_hours, bar_half_height, fc, ov)
+        elif ov.predictions and ov.prediction_opacity > 0:
             color = to_rgba(c["prediction"], ov.prediction_opacity)
             span = timedelta(hours=total_hours)
             rects = []
@@ -977,6 +994,107 @@ class ActogramCanvas(FigureCanvasQTAgg):
                 self.ax.add_collection(LineCollection(
                     segs, colors=c[key], linewidths=ov.line_width,
                     linestyles=ov.line_style, zorder=5), autolim=False)
+
+    @staticmethod
+    def _row_spans(rows, total_hours: float, a: datetime, b: datetime):
+        """(row index, x0, x1) for each shown row that holds part of a..b."""
+        span = timedelta(hours=total_hours)
+        for y, (rs, _segs) in enumerate(rows):
+            lo, hi = max(a, rs), min(b, rs + span)
+            if hi > lo:
+                yield y, (lo - rs).total_seconds() / 3600.0, (hi - rs).total_seconds() / 3600.0
+
+    def _draw_windows(self, rows, total_hours: float, bar_half_height: float,
+                      row_height_px: int):
+        """The awake window tint (self.overlay.windows), over the bars; a
+        future day's tint is the awake color at its chance's strength, with
+        the chance written in it when the row is tall enough."""
+        ov, c = self.overlay, self.colors
+        if not rows:
+            return
+        span_lo, span_hi = rows[0][0], rows[-1][0] + timedelta(hours=total_hours)
+        rects, colors = [], []
+        texts = []
+        key = {"awake": "window_awake", "part": "window_part", "asleep": "window_asleep"}
+        for wd in ov.windows:
+            if wd.end <= span_lo or wd.start >= span_hi:
+                continue
+            if wd.p_awake is None:
+                color = to_rgba(c[key.get(wd.kind, "window_part")], ov.window_opacity)
+            else:
+                color = to_rgba(c["window_awake"], ov.window_opacity * max(wd.p_awake, 0.08))
+            for y, x0, x1 in self._row_spans(rows, total_hours, wd.start, wd.end):
+                rects.append(_rect(x0, x1 - x0, y - bar_half_height, y + bar_half_height))
+                colors.append(color)
+                if wd.p_awake is not None:
+                    texts.append((y, (x0 + x1) / 2.0, f"{wd.p_awake:.0%}"))
+        if rects:
+            self.ax.add_collection(PolyCollection(rects, facecolors=colors, edgecolors="none",
+                                                  linewidths=0, zorder=2.6), autolim=False)
+        size = row_height_px * 0.7 / self._pt_px()
+        if texts and size >= 5:
+            fp = self._font(min(size, 9.0))
+            for y, x, text in texts:
+                self.ax.text(x, y, text, ha="center", va="center", color=c["text"],
+                             fontproperties=fp, zorder=6, clip_on=True)
+
+    def _draw_fuzzy(self, rows, total_hours: float, bar_half_height: float, fc, ov):
+        """The prediction as P(asleep) per slot: opacity relative to the
+        likeliest slot (fully opaque before Prediction opacity), in steps
+        of 1/32 so neighbouring slots merge into one rectangle."""
+        p = fc.p_asleep
+        top = float(p.max()) if len(p) else 0.0
+        if top <= 0:
+            return
+        rgb = to_rgba(self.colors["prediction"])[:3]
+        levels = np.round(p / top * 32.0).astype(int)
+        step = fc.step_hours
+        rects, colors, outline = [], [], []
+        for y, x0, x1 in self._row_spans(rows, total_hours, fc.start, fc.end):
+            rs = rows[y][0]
+            off = (rs - fc.start).total_seconds() / 3600.0  # row start in forecast hours
+            i0 = max(int(math.floor((off + x0) / step)), 0)
+            i1 = min(int(math.ceil((off + x1) / step)), len(p))
+            i = i0
+            while i < i1:
+                j = i + 1
+                while j < i1 and levels[j] == levels[i]:
+                    j += 1
+                if levels[i] > 0:
+                    a = max(i * step - off, x0)
+                    b = min(j * step - off, x1)
+                    rects.append(_rect(a, b - a, y - bar_half_height, y + bar_half_height))
+                    colors.append((*rgb, ov.prediction_opacity * levels[i] / 32.0))
+                i = j
+            if ov.prediction_style == "fuzzy_outline":
+                i = i0
+                while i < i1:
+                    if p[i] >= 0.5:
+                        j = i + 1
+                        while j < i1 and p[j] >= 0.5:
+                            j += 1
+                        a = max(i * step - off, x0)
+                        b = min(j * step - off, x1)
+                        outline.append(_rect(a, b - a, y - bar_half_height, y + bar_half_height))
+                        i = j
+                    else:
+                        i += 1
+        if rects:
+            self.ax.add_collection(PolyCollection(rects, facecolors=colors, edgecolors="none",
+                                                  linewidths=0, zorder=2), autolim=False)
+        if outline:
+            self.ax.add_collection(PolyCollection(
+                outline, facecolors="none", edgecolors=to_rgba(self.colors["prediction"], 1.0),
+                linewidths=0.9, zorder=2.05), autolim=False)
+
+    def forecast_text(self, t: datetime) -> str:
+        """", awake 73%" past the log's end with a forecast, else ""."""
+        ov = self.overlay
+        fc = getattr(ov, "forecast", None) if ov is not None else None
+        if fc is None:
+            return ""
+        p = fc.p_awake_at(t)
+        return "" if p is None else f"  awake {p:.0%}"
 
     def _draw_marks(self, rows, bar_half_height: float):
         """Hatching over the asleep bars of marked pairs (self.marks: pair

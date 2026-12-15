@@ -95,6 +95,7 @@ LEGACY_SETTINGS_PATH = APP_DIR / "settings.json"
 #   trend_line_width_px, trend_line_style: the chart's trend line (own
 #                         settings, apart from the plots' moving average lines)
 #   prediction_opacity_pct: the chart's predicted sleep blocks
+#   awake_window_opacity_pct: the chart's awake window tint
 #   scrollbar_*:          the chart's and Sleep log's scrollbars (marker_scrollbar,
 #                         ported from DirComp): handle style plain/fisheye/circle,
 #                         handle opacity, track opacity (dims the markers, max
@@ -132,6 +133,7 @@ BUILTIN_LOOK = {
     "trend_line_width_px": 1.5,
     "trend_line_style": "dashed",
     "prediction_opacity_pct": 70,
+    "awake_window_opacity_pct": 30,
     "scrollbar_handle_style": "fisheye",
     "scrollbar_handle_opacity_pct": 78,
     "scrollbar_track_opacity_pct": 0,
@@ -143,7 +145,7 @@ QUIET_KEYS = ("last_log_path", "days_per_line", "chart_planet", "sm_use_bedtime"
               "sm_include_ratings", "sm_skip_default_quality",
               "analysis_cells", "chart_top_row_start", "table_top_row",
               "tau_mode", "tau_hours", "chart_trend_line", "chart_prediction", "chart_backtest_line",
-              "chart_moon", "plot_legends", "plot_crosshair", "verify_long_sleep_hours", "verify_long_wake_hours",
+              "chart_moon", "chart_awake_window", "plot_legends", "plot_crosshair", "verify_long_sleep_hours", "verify_long_wake_hours",
               "verify_short_sleep_minutes", "pdf_paper", "pdf_print_colors", "pdf_chart_landscape",
               "pdf_chart_range", "pdf_chart_one_page", "pdf_chart_prediction", "pdf_chart_stats", "pdf_chart_mark_selection", "pdf_plots_landscape",
               "pdf_plots_rows", "pdf_plots_cols")
@@ -370,6 +372,28 @@ class AppSettings:
     projection_use_naps: bool = False
     projection_use_brief: bool = False
     backtest_onsets: int = 14
+    # Prediction drawing (global): "sharp" blocks, "fuzzy" (each 5-min slot's
+    # opacity = its probability of sleep, the likeliest slot fully opaque
+    # before Prediction opacity) or "fuzzy_outline" (+ an outline where the
+    # probability is 50% or more); the probability's spread from
+    # "montecarlo" (the fitted days' own day / sleep lengths) or "backtest"
+    # (rolling back-tests from uncertainty_origins past points, by distance
+    # from their start); uncertainty_samples futures.
+    prediction_style: str = "sharp"
+    prediction_uncertainty: str = "montecarlo"
+    uncertainty_samples: int = 300
+    uncertainty_origins: int = 30
+    # Awake window (global): a time of day From..To (display time, may cross
+    # midnight) on the chosen weekdays (Mon..Sun); a day counts as awake
+    # when at least awake_window_share_pct of its window was awake. Shown
+    # on the whole log, or only inside the chart selection when there is
+    # one (awake_window_selection). The chart checkbox is working state.
+    chart_awake_window: bool = False
+    awake_window_from: str = "09:00"
+    awake_window_to: str = "17:00"
+    awake_window_days: list = field(default_factory=lambda: [True] * 5 + [False] * 2)
+    awake_window_share_pct: int = 100
+    awake_window_selection: bool = False
     # Normalized chart (global settings): hour ticks "mars" (each day split
     # into 24 stretched/compressed hours: 00/06/12/18) or "wrap" (the same
     # quarter-day ticks labelled in real hours since the day's start); and
