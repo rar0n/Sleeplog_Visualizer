@@ -513,6 +513,7 @@ class ChartTab(QWidget):
                str(s.projection_method), int(s.projection_half_life_days), int(s.fourier_terms),
                bool(s.fourier_keep_day),
                bool(s.projection_use_naps), bool(s.projection_use_brief),
+               bool(s.projection_robust),
                int(s.backtest_onsets), bool(s.chart_backtest_line), int(s.periodogram_min_hours),
                int(s.periodogram_max_hours), bool(s.fit_skip_marked),
                chart_sel if use_sel else None)
@@ -538,7 +539,8 @@ class ChartTab(QWidget):
                     use_brief=bool(s.projection_use_brief) and a.merge_wakes,
                     pg_range=(float(s.periodogram_min_hours), float(s.periodogram_max_hours)),
                     fourier_terms=int(s.fourier_terms),
-                    fourier_keep_day=bool(s.fourier_keep_day))
+                    fourier_keep_day=bool(s.fourier_keep_day),
+                    robust=bool(s.projection_robust))
         method = str(s.projection_method)
         self._fit_mains, self._fit_opts = mains, opts
         trend = A.project(mains, method, limits, **opts)

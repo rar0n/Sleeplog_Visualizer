@@ -345,6 +345,8 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
                     f"Predicted days: {int(s.predict_days)}"]
         if method == "weighted":
             settings.append(f"Half-life: {int(s.projection_half_life_days)} days")
+        if method in ("linear", "weighted") and s.projection_robust:
+            settings.append("robust fit")
         if method == "fourier":
             settings.append(f"Epicycles: {int(s.fourier_terms)}"
                             + (", day length kept past the log" if s.fourier_keep_day else ""))

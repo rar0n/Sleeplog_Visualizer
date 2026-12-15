@@ -585,7 +585,8 @@ def estimate_day_length(main_sleeps: list[Period], min_points: int = 4,
 
 
 def day_starts(main_sleeps: list[Period],
-               limits: tuple[float, float] = (12.0, 72.0)) -> list[tuple[int, float, bool]]:
+               limits: tuple[float, float] = (12.0, 72.0),
+               backward: bool = False) -> list[tuple[int, float, bool]]:
     """(day number, hours since the first onset, starts a day) per main
     sleep. A main sleep starts a new day when at least the shortest day
     (limits[0]) has passed since the onset that started the current day,
@@ -598,9 +599,24 @@ def day_starts(main_sleeps: list[Period],
     counted as that many typical days (the median day)."""
     if not main_sleeps:
         return []
-    lo, hi = limits
     t0 = main_sleeps[0].start
     hours = [(p.start - t0).total_seconds() / 3600.0 for p in main_sleeps]
+    if not backward:
+        return _day_marks(hours, limits)
+    # backward=True (the projections' fits): the same counting from the
+    # LAST onset back, so the recent days' boundaries don't move when the
+    # fit reaches further back (Ragnar: 13 -> 14 days changed the line a
+    # lot). A day's fit point is still its first onset.
+    last = hours[-1]
+    rev = _day_marks([last - h for h in reversed(hours)], limits)
+    top = rev[-1][0]
+    ks = [top - k for k, _h, _d in reversed(rev)]
+    return [(k, h, i == 0 or k != ks[i - 1]) for i, (k, h) in enumerate(zip(ks, hours))]
+
+
+def _day_marks(hours: list[float], limits: tuple[float, float]) -> list[tuple[int, float, bool]]:
+    """day_starts' counting on onset hours (ascending, from 0)."""
+    lo, hi = limits
     # Typical day: the median of the spans between day starts that are
     # whole days (found with no gap handling first).
     spans, anchor = [], 0.0
@@ -747,6 +763,38 @@ def _line_fit(ks: list[float], hs: list[float],
     return b, mh - b * mk
 
 
+def _weighted_median(values, weights) -> float:
+    import numpy as np
+    order = np.argsort(values)
+    v, w = np.asarray(values, float)[order], np.asarray(weights, float)[order]
+    c = np.cumsum(w)
+    return float(v[np.searchsorted(c, c[-1] / 2.0)])
+
+
+def _robust_line_fit(ks: list[float], hs: list[float],
+                     weights: list[float] | None = None) -> tuple[float, float] | None:
+    """(slope, intercept) by Theil-Sen: the (weighted) median of the slopes
+    between every two fit points and the median of h - b k, so a few odd
+    onsets (a day counted wrong, a chaotic stretch) barely move the line,
+    where least squares pulls it hard toward them. Weights: a pair counts
+    w_i * w_j."""
+    import numpy as np
+    k = np.asarray(ks, float)
+    h = np.asarray(hs, float)
+    w = np.ones_like(k) if weights is None else np.asarray(weights, float)
+    if len(k) < 2:
+        return None
+    i, j = np.triu_indices(len(k), 1)
+    dk = k[j] - k[i]
+    ok = dk > 0
+    if not ok.any():
+        return None
+    slopes = (h[j] - h[i])[ok] / dk[ok]
+    b = _weighted_median(slopes, (w[i] * w[j])[ok])
+    a = _weighted_median(h - b * k, w)
+    return b, a
+
+
 def nap_pattern(main_sleeps: list[Period], naps: list[Period]) -> tuple[float, float, float] | None:
     """(share of cycles with a nap, median hours from the main sleep's end
     to the nap, median nap length) over the span of `main_sleeps`."""
@@ -774,13 +822,17 @@ def project(main_sleeps: list[Period], method: str = "linear",
             brief: list[Period] | None = None, use_naps: bool = False,
             use_brief: bool = False,
             pg_range: tuple[float, float] = (16.0, 36.0),
-            fourier_terms: int = 6, fourier_keep_day: bool = False) -> OnsetTrend | None:
+            fourier_terms: int = 6, fourier_keep_day: bool = False,
+            robust: bool = False) -> OnsetTrend | None:
     """A projection of the onsets of `main_sleeps` (the fit), by `method`
     (PROJECTION_METHODS), as an OnsetTrend: onset k at ref + k * tau.
     - linear: least-squares line through the numbered onsets (see
       numbered_onsets: a long day is one day, a gap skips numbers).
     - weighted: the same with weights halving every half_life_days back
       from the last onset, so a recent change of pace shows sooner.
+    - robust (linear, weighted): Theil-Sen instead of least squares
+      (_robust_line_fit), so odd onsets barely move the line.
+    Days are numbered back from the fit's last onset (day_starts backward).
     - periodogram: the day length is the Lomb-Scargle peak of the sleep
       series (naps added as sleep with use_naps, short wakes cut out with
       use_brief), the line's position the least-squares fit at that slope.
@@ -802,7 +854,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
                                    fourier_terms, fourier_keep_day)
     if method == "two_process":
         return _two_process_projection(main_sleeps, limits, naps, brief, use_naps, use_brief)
-    marks = day_starts(main_sleeps, limits)
+    marks = day_starts(main_sleeps, limits, backward=True)
     last_k = marks[-1][0]
     # Only the onsets that start a day are fit points (not the second part
     # of a split night); onsets marked delayed keep their day numbers but
@@ -817,7 +869,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
     if method == "weighted":
         last = hs[-1]
         weights = [0.5 ** ((last - h) / 24.0 / max(half_life_days, 0.1)) for h in hs]
-        fit = _line_fit(ks, hs, weights)
+        fit = (_robust_line_fit if robust else _line_fit)(ks, hs, weights)
     elif method == "periodogram":
         pool, cut = _fit_pool(main_sleeps, naps, brief, use_naps, use_brief)
         pg = periodogram(pool, cut, None, "lomb_scargle", pg_range[0], pg_range[1], limits[1])
@@ -831,7 +883,7 @@ def project(main_sleeps: list[Period], method: str = "linear",
             tau = statistics.median(steps)
             fit = tau, hs[-1] - tau * ks[-1]
     else:
-        fit = _line_fit(ks, hs)
+        fit = (_robust_line_fit if robust else _line_fit)(ks, hs)
     if fit is None:
         return None
     tau, intercept = fit

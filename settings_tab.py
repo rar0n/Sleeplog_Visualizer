@@ -659,6 +659,15 @@ class SettingsTab(QWidget):
         self.proj_brief_check.setChecked(bool(s.projection_use_brief))
         self.proj_brief_check.toggled.connect(self._on_trend_options)
         trend_layout.insertWidget(2, self.proj_brief_check)
+        self.proj_robust_check = QCheckBox("Robust fit (odd days barely move the line)")
+        self.proj_robust_check.setToolTip(
+            "Linear and Weighted trend: on = the line's slope is the median of the slopes "
+            "between every two fitted onsets (Theil-Sen), so a few chaotic days or a day "
+            "counted wrong barely move it. Off = least squares, where one onset a day off "
+            "pulls the whole line toward it. Shared by all themes.")
+        self.proj_robust_check.setChecked(bool(s.projection_robust))
+        self.proj_robust_check.toggled.connect(self._on_trend_options)
+        trend_layout.insertWidget(3, self.proj_robust_check)
         style_tip = "Line style, thickness and color of the chart's trend line. Per theme."
         trend_width = self._look_double("trend_line_width_px", 0.5, 6.0, 0.5, " pt",
                                         "Thickness of the chart's trend line. Per theme.",
@@ -1913,6 +1922,7 @@ class SettingsTab(QWidget):
         self._sync_trend_copies()
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
+        s.projection_robust = self.proj_robust_check.isChecked()
         self.window.chart_tab.refresh()
         self._changed()
 
@@ -1984,6 +1994,8 @@ class SettingsTab(QWidget):
             self.trend_spins[key].spin_title_label.setEnabled(on)
         if hasattr(self, "fourier_day_check"):
             self.fourier_day_check.setEnabled(method == "fourier")
+        if hasattr(self, "proj_robust_check"):
+            self.proj_robust_check.setEnabled(method in ("linear", "weighted"))
         self._sync_trend_copies()
 
     def _sync_trend_copies(self):
@@ -2273,7 +2285,8 @@ class SettingsTab(QWidget):
         for box, on in ((self.trend_sel_check, s.trend_fit_selection),
                         (self.fourier_day_check, s.fourier_keep_day),
                         (self.proj_naps_check, s.projection_use_naps),
-                        (self.proj_brief_check, s.projection_use_brief)):
+                        (self.proj_brief_check, s.projection_use_brief),
+                        (self.proj_robust_check, s.projection_robust)):
             box.blockSignals(True)
             box.setChecked(bool(on))
             box.blockSignals(False)

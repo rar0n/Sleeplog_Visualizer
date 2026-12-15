@@ -371,6 +371,9 @@ class AppSettings:
     fourier_keep_day: bool = False
     projection_use_naps: bool = False
     projection_use_brief: bool = False
+    # Linear / Weighted trend: Theil-Sen (median of slopes) instead of
+    # least squares, so odd onsets barely move the line.
+    projection_robust: bool = True
     backtest_onsets: int = 14
     # Awake window (global): a time of day From..To (display time, may cross
     # midnight) on the chosen weekdays (Mon..Sun); a day counts as awake

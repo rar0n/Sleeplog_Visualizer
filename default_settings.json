@@ -172,6 +172,7 @@
   "fourier_keep_day": false,
   "projection_use_naps": false,
   "projection_use_brief": false,
+  "projection_robust": true,
   "backtest_onsets": 14,
   "awake_window_from": "09:00",
   "awake_window_to": "17:00",

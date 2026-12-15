@@ -59,6 +59,21 @@ def with_log_extension(path: str, chosen_filter: str) -> str:
     return path + SAVE_FILTERS.get(chosen_filter, ".json")
 
 
+def follow_chosen_type(path: str, default: str, chosen_filter: str) -> str:
+    """The dialog doesn't change the suggested name's extension when another
+    file type is picked (Qt's own dialog), so a .json default stayed .json
+    with the plain text type chosen. When the name still ends in the
+    default name's extension and the chosen type (not All files) has
+    another one, the chosen type wins."""
+    want = SAVE_FILTERS.get(chosen_filter)
+    if not want or chosen_filter.startswith("All files"):
+        return path
+    suffix = Path(path).suffix.lower()
+    if suffix and suffix == Path(default).suffix.lower() and suffix != want:
+        return str(Path(path).with_suffix(want))
+    return path
+
+
 class SaveLoadTab(QWidget):
     """Load / Save / Import & Append for Sleeplog files, plus Sleepmeter FE import.
 
@@ -522,6 +537,7 @@ class SaveLoadTab(QWidget):
         if not path:
             return None
         typed = path
+        path = follow_chosen_type(path, default, chosen)
         path = with_log_extension(path, chosen)
         if path != typed and Path(path).exists():
             # The dialog only asked about the name as typed.
