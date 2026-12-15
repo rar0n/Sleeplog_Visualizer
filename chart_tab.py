@@ -30,6 +30,25 @@ import awake as W
 from themes import color_button, color_combo  # Settings -> GUI -> Button / Drop-down list colors
 
 
+class _WrapLabel(QLabel):
+    """A word-wrapped side panel label that refits its height (fit(label))
+    whenever its width changes."""
+
+    def __init__(self, fit):
+        super().__init__("")
+        self._fit = fit
+        self._fitting = False
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.oldSize().width() != event.size().width() and not self._fitting:
+            self._fitting = True
+            try:
+                self._fit(self)
+            finally:
+                self._fitting = False
+
+
 class _Worker:
     """One daemon thread running jobs in order (a daemon, so closing the app
     never waits for a back-test). submit() returns a concurrent Future."""
@@ -387,11 +406,11 @@ class ChartTab(QWidget):
         box.addLayout(ep_row)
         self.epicycles_spin.valueChanged.connect(self._on_epicycles_copy)
         self.sync_epicycles_copy()
-        self.trend_label = QLabel("")
+        self.trend_label = _WrapLabel(self._fit_label)
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
         box.addWidget(self.trend_label)
-        self.window_label = QLabel("")
+        self.window_label = _WrapLabel(self._fit_label)
         self.window_label.setWordWrap(True)
         self.window_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
         self.window_label.hide()
@@ -727,12 +746,8 @@ class ChartTab(QWidget):
         return shown
 
     def _fit_window_label(self):
-        label = self.window_label
-        width = max(label.width(), 150)
-        label.setMinimumHeight(label.heightForWidth(width) if label.text() else 0)
-        group = label.parentWidget()
-        group.setMinimumHeight(0)
-        group.setMinimumHeight(group.minimumSizeHint().height())
+        self._fit_label(self.window_label)
+        QTimer.singleShot(0, lambda: self._fit_label(self.window_label))  # once laid out
 
     def _onsets(self, trend: A.OnsetTrend, end: datetime) -> list[datetime]:
         """A trend's onsets up to a day past `end`, kept for the next redraw
@@ -746,14 +761,24 @@ class ChartTab(QWidget):
         return cache[key]
 
     def _fit_trend_label(self):
+        self._fit_label(self.trend_label)
+        QTimer.singleShot(0, lambda: self._fit_label(self.trend_label))  # once laid out
+
+    def _fit_label(self, label: "_WrapLabel"):
         """A word-wrapped label in the scrolling side panel doesn't get the
-        height its lines need on its own: give it that as a minimum."""
-        label = self.trend_label
-        width = max(label.width(), 150)
-        label.setMinimumHeight(label.heightForWidth(width) if label.text() else 0)
+        height its lines need on its own: give it that as a minimum, and
+        pin the group's minimum height to fit. Done again whenever the
+        label is resized (_WrapLabel.resizeEvent): its final width is
+        often only known after the layout has settled, and a height worked
+        out for a wider label cut off the last line."""
+        width = label.width() if label.width() > 20 else 150
+        height = label.heightForWidth(width) if label.text() else 0
+        if label.minimumHeight() != height:
+            label.setMinimumHeight(height)
         group = label.parentWidget()
-        group.setMinimumHeight(0)
-        group.setMinimumHeight(group.minimumSizeHint().height())
+        if group is not None:
+            group.setMinimumHeight(0)
+            group.setMinimumHeight(group.minimumSizeHint().height())
 
     def _moon_markers(self, end: datetime) -> list[tuple[datetime, str]]:
         """New and full moons from the log's first day to `end` (display
