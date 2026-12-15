@@ -800,6 +800,9 @@ class ChartTab(QWidget):
         group = label.parentWidget()
         if group is not None:
             group.setMinimumHeight(0)
+            layout = group.layout()
+            if layout is not None:
+                layout.invalidate()  # else its cached size hints miss the new label height
             group.setMinimumHeight(group.minimumSizeHint().height())
 
     def _moon_markers(self, end: datetime) -> list[tuple[datetime, str]]:
