@@ -12,20 +12,20 @@ nothing). Times are display times, like the chart's
 axis. A window that crosses midnight belongs to the weekday it starts on.
 
 Awake probability (the fuzzy prediction): forecast() runs `samples`
-possible futures around the projection's predicted blocks (the centre,
+possible timelines around the projection's predicted blocks (the centre,
 from the chosen projection method) and gives, per 5-minute slot past the
-log's end, the share of futures asleep there. How far the futures spread
+log's end, the share of timelines asleep there. How far the timelines spread
 comes from one of:
-  - "montecarlo": the fitted days' own day lengths and sleep lengths,
-    drawn at random (recent days count more with the Weighted trend, by
-    its half-life).
-    Each predicted day moves the future's onsets by one drawn day length's
-    difference from the mean day, so the spread grows the further out.
+  - "montecarlo": each timeline gets its own day length error (drawn
+    from the fit's standard error), which moves its onsets further the
+    more days out, plus each onset a drawn scatter of the fitted onsets
+    around the trend (recent days count more with the Weighted trend, by
+    its half-life). Near days stay sharp; later ones drift apart.
   - "backtest": rolling back-tests (horizon_errors): the projection method
-    restarted at many past points of the log, each run on for the
-    predicted days and compared with what really came. A future takes one
-    such run's errors by distance from its start (hours since its last
-    sleep), so its spread and bias are those measured at that distance.
+    restarted at many points of the log (origin_indices), each run on for
+    the predicted days and compared with what really came. The errors are
+    pooled by day since the start (error_spread, never narrower further
+    out); each predicted sleep draws one from its day.
 Both draw the sleep lengths the same way. The random generator has a
 fixed seed, so the same inputs always give the same picture.
 """
@@ -203,7 +203,7 @@ class CenterBlock:
 
 @dataclass
 class Forecast:
-    """P(asleep) per slot from `start` on, and the futures behind it."""
+    """P(asleep) per slot from `start` on, and the timelines behind it."""
     start: datetime
     step_hours: float
     p_asleep: np.ndarray            # per slot, 0..1
@@ -232,7 +232,7 @@ class Forecast:
         return (i0, i1) if i1 > i0 else None
 
     def window_chance(self, a: datetime, b: datetime, share: float) -> float | None:
-        """Share of the futures awake for at least `share` of a..b."""
+        """Share of the timelines awake for at least `share` of a..b."""
         r = self.slot_range(a, b)
         if r is None or a < self.start or b > self.end:
             return None
@@ -249,27 +249,88 @@ def _weights(sleeps: list[A.Period], half_life_days: float) -> list[float]:
     return [0.5 ** ((last - p.start).total_seconds() / 86400.0 / hl) for p in sleeps]
 
 
-def spread_pool(main_sleeps: list[A.Period], limits: tuple[float, float], use_brief: bool,
-                half_life_days: float):
-    """(day-length residuals, their weights, sleep-length residuals, their
-    weights) of the fitted main sleeps, hours."""
-    spans = [(a, b) for a, b in A.day_spans(main_sleeps, limits)
-             if not a.skip_onset and not b.skip_onset]
-    days = [(b.start - a.start).total_seconds() / 3600.0 for a, b in spans]
-    day_w = _weights([b for _a, b in spans], half_life_days)
+@dataclass
+class SpreadPool:
+    """What the Monte Carlo timelines draw from (hours)."""
+    scatter: list[float]          # fitted onsets' distance from the trend's onsets
+    scatter_w: list[float]
+    tau_se: float                 # standard error of the fitted day length
+    tau: float
+    ref: datetime                 # the trend's onset of the fit's last day (k = 0)
+    lengths: list[float]          # sleep lengths' difference from their mean
+    lengths_w: list[float]
+
+
+def _tau_se(main_sleeps: list[A.Period], limits: tuple[float, float]) -> float:
+    """Standard error of the least-squares day length through the onsets
+    that start a day (numbered as in analysis.day_starts)."""
+    pts = [(float(k), h) for (k, h, day), p in zip(A.day_starts(main_sleeps, limits), main_sleeps)
+           if day and not p.skip_onset]
+    n = len(pts)
+    if n < 3:
+        return 0.0
+    mk = sum(k for k, _ in pts) / n
+    mh = sum(h for _, h in pts) / n
+    skk = sum((k - mk) ** 2 for k, _ in pts)
+    if skk <= 0:
+        return 0.0
+    b = sum((k - mk) * (h - mh) for k, h in pts) / skk
+    a = mh - b * mk
+    ssr = sum((h - a - b * k) ** 2 for k, h in pts)
+    return math.sqrt(ssr / (n - 2) / skk)
+
+
+def spread_pool(main_sleeps: list[A.Period], trend: "A.OnsetTrend", limits: tuple[float, float],
+                use_brief: bool, half_life_days: float) -> SpreadPool:
+    """The Monte Carlo pool of the fitted main sleeps around `trend`."""
+    days = [p for (_k, _h, day), p in zip(A.day_starts(main_sleeps, limits), main_sleeps)
+            if day and not p.skip_onset]
+    scatter = []
+    if days:
+        onsets = trend.onsets_until(days[-1].start + timedelta(hours=2 * trend.tau_hours))
+        for p in days:
+            i = bisect.bisect_left(onsets, p.start)
+            near = [o for o in onsets[max(i - 1, 0):i + 1]]
+            if near:
+                o = min(near, key=lambda o: abs((p.start - o).total_seconds()))
+                scatter.append((p.start - o).total_seconds() / 3600.0)
+    scatter_w = _weights(days, half_life_days)[:len(scatter)]
+    if scatter:  # around 0: the trend is the centre
+        mean = sum(w * x for w, x in zip(scatter_w, scatter)) / sum(scatter_w)
+        scatter = [x - mean for x in scatter]
     usable = [p for p in main_sleeps if not p.skip_length]
     lengths = [p.asleep_hours if use_brief else p.hours for p in usable]
     len_w = _weights(usable, half_life_days)
-    mean_day = (sum(w * d for w, d in zip(day_w, days)) / sum(day_w)) if days else 0.0
     mean_len = (sum(w * x for w, x in zip(len_w, lengths)) / sum(len_w)) if lengths else 0.0
-    return ([d - mean_day for d in days], day_w, [x - mean_len for x in lengths], len_w)
+    return SpreadPool(scatter, scatter_w, _tau_se(main_sleeps, limits), trend.tau_hours,
+                      trend.ref, [x - mean_len for x in lengths], len_w)
+
+
+def origin_indices(main_sleeps: list[A.Period], origins: int, span_days: int) -> list[int]:
+    """`origins` back-test starts (main sleep indices) spread evenly over
+    the last span_days of the log (0 = the whole log), the log's last
+    sleep included."""
+    n = len(main_sleeps)
+    if n < 6:
+        return []
+    first = 4
+    if span_days > 0:
+        since = main_sleeps[-1].start - timedelta(days=span_days)
+        first = max(first, next((i for i, p in enumerate(main_sleeps) if p.start >= since), n - 1))
+    count = n - first
+    if count <= 0:
+        return []
+    if origins >= count:
+        return list(range(first, n))
+    step = (count - 1) / max(origins - 1, 1)
+    return sorted({n - 1 - int(round(i * step)) for i in range(origins)})
 
 
 def horizon_errors(main_sleeps: list[A.Period], method: str, fit_days: int,
-                   limits: tuple[float, float], origins: int, horizon_days: float,
+                   limits: tuple[float, float], indices: list[int], horizon_days: float,
                    **kwargs) -> list[list[tuple[float, float]]]:
-    """Rolling back-tests: from each of the last `origins` main sleeps'
-    starts (the origin: the sleep before it ended), the projection fitted
+    """Rolling back-tests: from each main sleep j in `indices` (the origin:
+    the end of the sleep before it; see origin_indices), the projection fitted
     to the sleeps before it (fit_days of them, 0 = all) and run on for
     horizon_days. For each real onset in that time: (hours since the
     origin, real onset - nearest projected onset, hours; + = real later).
@@ -277,7 +338,9 @@ def horizon_errors(main_sleeps: list[A.Period], method: str, fit_days: int,
     out = []
     n = len(main_sleeps)
     hi = limits[1]
-    for j in range(max(4, n - origins), n):
+    for j in indices:
+        if not 4 <= j < n:
+            continue
         prev = main_sleeps[j - 1]
         origin = prev.end
         history = main_sleeps[:j]
@@ -324,42 +387,93 @@ def horizon_errors(main_sleeps: list[A.Period], method: str, fit_days: int,
     return out
 
 
-def _error_at(run: list[tuple[float, float]], h: float) -> float:
-    """A back-test run's error at h hours from its start (linear between
-    its onsets, flat before the first)."""
-    if h <= run[0][0]:
-        return run[0][1]
-    for (h0, e0), (h1, e1) in zip(run, run[1:]):
-        if h <= h1:
-            return e0 + (e1 - e0) * (h - h0) / max(h1 - h0, 1e-9)
-    return run[-1][1]
+@dataclass
+class ErrorSpread:
+    """Back-test errors pooled by day since the start (hours; + = the real
+    onset later): day d's errors, widened where needed so the spread never
+    shrinks further out, and filled in past the last day with data."""
+    days: list[list[float]]
+
+    def draw(self, rng: random.Random, hours: float) -> float:
+        if not self.days:
+            return 0.0
+        d = min(max(int(hours // 24), 0), len(self.days) - 1)
+        return rng.choice(self.days[d])
 
 
-def forecast(center: list[CenterBlock], start: datetime, end: datetime, pool, *,
-             samples: int = 300, method: str = "montecarlo",
-             runs: list[list[tuple[float, float]]] | None = None,
+MIN_ERRORS = 5  # errors a day needs to stand on its own
+
+
+def _spread(values: list[float]) -> tuple[float, float]:
+    """(median, mean absolute deviation from it)."""
+    med = sorted(values)[len(values) // 2]
+    return med, sum(abs(v - med) for v in values) / len(values)
+
+
+def error_spread(runs: list[list[tuple[float, float]]], horizon_hours: float) -> ErrorSpread:
+    """Pools every run's errors by day since its start (see ErrorSpread)."""
+    n_days = max(int(math.ceil(horizon_hours / 24.0)), 1)
+    raw: list[list[float]] = [[] for _ in range(n_days)]
+    for run in runs:
+        for h, e in run:
+            d = int(h // 24)
+            if 0 <= d < n_days:
+                raw[d].append(e)
+    out: list[list[float]] = []
+    widest = 0.0
+    last_good = None
+    for d in range(n_days):
+        vals = raw[d]
+        if len(vals) < MIN_ERRORS:
+            if last_good is None:
+                vals = [v for day in raw for v in day]  # too little anywhere: all of it
+                if not vals:
+                    return ErrorSpread([])
+            else:
+                vals = out[last_good]
+                med, mad = _spread(vals)
+                # Past the data: the spread grows like the square root of the days.
+                grow = math.sqrt((d + 1) / (last_good + 1))
+                vals = [med + (v - med) * grow for v in vals]
+        else:
+            last_good = d
+        med, mad = _spread(vals)
+        if mad < widest and mad > 0:  # never narrower than nearer days
+            vals = [med + (v - med) * widest / mad for v in vals]
+            mad = widest
+        widest = max(widest, mad)
+        out.append(vals)
+    return ErrorSpread(out)
+
+
+def forecast(center: list[CenterBlock], start: datetime, end: datetime,
+             pool: SpreadPool | None, *, samples: int = 300, method: str = "montecarlo",
+             errors: ErrorSpread | None = None,
              origin: datetime | None = None) -> Forecast | None:
     """P(asleep) per SLOT_MINUTES slot from `start` (the log's end) to
-    `end`. `center`: the projection's predicted blocks (they may begin
-    before `start`; only what is past it counts). `pool`: spread_pool().
-    method "backtest" needs `runs` (horizon_errors) and `origin` (the time
-    the runs' hours count from: the end of the log's last sleep)."""
+    `end`. `center`: the projection's predicted sleeps (starting after
+    `start`). Each timeline moves every predicted main sleep (its naps go
+    along) and draws its length:
+      - montecarlo (`pool`): by the timeline's own day length error
+        (normal, the fit's standard error) times the days since the fit's
+        last onset, plus a drawn scatter of the fitted onsets around the
+        trend: steady near by, drifting apart further out.
+      - backtest (`errors`, error_spread): by a drawn back-test error of
+        that day since `origin` (the end of the log's last sleep)."""
     if not center or end <= start:
         return None
     step = SLOT_MINUTES / 60.0
     n = int(math.ceil((end - start).total_seconds() / 3600.0 / step))
     if n <= 0:
         return None
-    day_res, day_w, len_res, len_w = pool
-    use_bt = method == "backtest" and runs
+    use_bt = method == "backtest" and errors is not None and errors.days
     rng = random.Random(SEED)
     asleep = np.zeros((samples, n), dtype=bool)
     center = sorted(center, key=lambda b: b.start)
     origin = origin or start
-    longest = max((r[-1][0] for r in runs), default=0.0) if use_bt else 0.0
+    lengths = (pool.lengths, pool.lengths_w) if pool is not None and pool.lengths else None
     for s in range(samples):
-        offset = 0.0
-        run = rng.choice(runs) if use_bt else None
+        tau_err = rng.gauss(0.0, pool.tau_se) if pool is not None and pool.tau_se > 0 else 0.0
         main_shift = 0.0
         main_len = 0.0
         for b in center:
@@ -368,21 +482,15 @@ def forecast(center: list[CenterBlock], start: datetime, end: datetime, pool, *,
                 e = b.end + timedelta(hours=main_shift)
             else:
                 if use_bt:
-                    h = (b.start - origin).total_seconds() / 3600.0
-                    if h <= run[-1][0]:
-                        shift = _error_at(run, h)
-                    else:
-                        cover = [r for r in runs if r[-1][0] >= h]
-                        if cover:
-                            shift = _error_at(rng.choice(cover), h)
-                        else:  # past every run: the longest one's, growing like a random walk
-                            far = max(runs, key=lambda r: r[-1][0])
-                            shift = far[-1][1] * math.sqrt(h / max(longest, 1e-6))
+                    shift = errors.draw(rng, (b.start - origin).total_seconds() / 3600.0)
+                elif pool is not None:
+                    k = (b.start - pool.ref).total_seconds() / 3600.0 / max(pool.tau, 1.0)
+                    shift = tau_err * max(k, 0.0)
+                    if pool.scatter:
+                        shift += rng.choices(pool.scatter, pool.scatter_w)[0]
                 else:
-                    if day_res:
-                        offset += rng.choices(day_res, day_w)[0]
-                    shift = offset
-                main_len = rng.choices(len_res, len_w)[0] if len_res else 0.0
+                    shift = 0.0
+                main_len = rng.choices(*lengths)[0] if lengths else 0.0
                 main_shift = shift
                 a = b.start + timedelta(hours=shift)
                 e = b.end + timedelta(hours=shift + main_len)
@@ -393,7 +501,7 @@ def forecast(center: list[CenterBlock], start: datetime, end: datetime, pool, *,
                 asleep[s, i0:i1] = True
     note = ""
     if method == "backtest" and not use_bt:
-        note = "no back-test runs yet: Monte Carlo"
+        note = "back-tests not ready: Monte Carlo"
     return Forecast(start, step, asleep.mean(axis=0), asleep,
                     "backtest" if use_bt else "montecarlo", note)
 
@@ -404,7 +512,7 @@ def future_window_days(fc: Forecast | None, predicted: list[tuple[datetime, date
     """Chosen days whose window lies past the log's end (start..end),
     classified by the predicted sleeps (the prediction's blocks) like the
     logged days, with the chance of being fully awake (the share of the
-    forecast's futures awake for at least `share` of it) when there is a
+    forecast's timelines awake for at least `share` of it) when there is a
     forecast."""
     sleeps = sorted(predicted)
     starts = [a for a, _b in sleeps]

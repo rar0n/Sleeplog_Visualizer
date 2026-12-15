@@ -697,13 +697,15 @@ class SettingsTab(QWidget):
         self._titled_line(trend_layout, "Prediction look", style_tip, self.pred_style_combo)
         unc_tip = (
             "How uncertain the prediction is, for the fuzzy look, the crosshair's chance of "
-            "being awake and the awake window's chances. Monte Carlo: many possible futures "
-            "around the prediction, each day drawn from the fitted days' own day lengths and "
-            "sleep lengths (recent days count more with the Weighted trend, by its Half-life), "
-            "so the spread grows day by day. Back-test: the method restarted at many past points of the log (Back-test "
-            "starts), each run on and compared with what really came; a future takes one "
-            "such run's errors by distance from its start, so the spread (and any lean early "
-            "or late) is what was measured that far out. Shared by all themes.")
+            "being awake and the awake window's chances. Monte Carlo: many possible future "
+            "timelines around the prediction; each gets its own day length error (from how "
+            "uncertain the fit is), which moves its sleeps further the more days out, plus "
+            "each sleep the fitted onsets' own scatter around the trend and a drawn sleep "
+            "length (recent days count more with the Weighted trend, by its Half-life). "
+            "Back-test: the method restarted at many points of the log (Back-test starts, "
+            "over the Back-test span), each run on and compared with what really came; the "
+            "errors are pooled by day since the start (never narrower further out) and each "
+            "predicted sleep draws one from its day. Shared by all themes.")
         self.unc_combo = QComboBox()
         for value, label in UNCERTAINTY_METHODS.items():
             self.unc_combo.addItem(label, value)
@@ -713,15 +715,28 @@ class SettingsTab(QWidget):
         self.unc_combo.currentIndexChanged.connect(self._on_trend_options)
         self._titled_line(trend_layout, "Uncertainty from", unc_tip, self.unc_combo)
         for key, title, lo, hi, tip in (
-                ("uncertainty_samples", "Futures", 50, 2000,
-                 "How many possible futures the probability is worked out from. More = "
-                 "smoother, slower."),
-                ("uncertainty_origins", "Back-test starts", 5, 200,
-                 "Uncertainty from Back-test: how many of the log's last sleeps the method is "
-                 "restarted from (each fitted to the sleeps before it, as Fit to the last). "
-                 "Worked out in the background; Monte Carlo is shown until it is done.")):
+                ("uncertainty_samples", "Possible future timelines", 50, 2000,
+                 "How many possible future timelines the probability is worked out from. "
+                 "More = smoother, slower."),
+                ("uncertainty_origins", "Back-test starts", 5, 300,
+                 "Uncertainty from Back-test: how many points of the log the method is "
+                 "restarted from (each fitted to the sleeps before it, as Fit to the last, and "
+                 "run on for Predicted days), spread evenly over the Back-test span. Worked out "
+                 "in the background (progress bar by Export to PDF); Monte Carlo is shown until "
+                 "it is done."),
+                ("uncertainty_span_days", "Back-test span", 0, 1105,
+                 "Uncertainty from Back-test: the back-test starts are spread over this many "
+                 "last days of the log. 0 = the whole log."),
+                ("prediction_hide_pct", "Hide below", 0, 50,
+                 "Fuzzy looks: parts of the prediction with less than this chance of sleep are "
+                 "not drawn (0 = draw everything).")):
             spin = SliderSpinBox()
             spin.setRange(lo, hi)
+            if key == "uncertainty_span_days":
+                spin.setSuffix(" d")
+                spin.setSpecialValueText("whole log")
+            if key == "prediction_hide_pct":
+                spin.setSuffix("%")
             spin.setValue(int(getattr(s, key)))
             spin.setToolTip(tip + " Shared by all themes.")
             label = QLabel(title)
@@ -733,6 +748,19 @@ class SettingsTab(QWidget):
             spin.valueChanged.connect(self._on_trend_options)
             spin.spin_title_label = label
             self.trend_spins[key] = spin
+        contrast_tip = (
+            "Fuzzy looks: opacity = (chance of sleep / the highest chance) to this power. 1 = "
+            "in proportion; 2-3 = unlikely parts fade much faster while the likely ones stay "
+            "solid (less haze). Shared by all themes.")
+        self.contrast_spin = SliderDoubleSpinBox()
+        self.contrast_spin.setRange(0.5, 5.0)
+        self.contrast_spin.setSingleStep(0.1)
+        self.contrast_spin.setDecimals(1)
+        self.contrast_spin.setValue(float(s.prediction_contrast))
+        self.contrast_spin.setToolTip(contrast_tip)
+        self.contrast_spin.valueChanged.connect(self._on_trend_options)
+        self._titled_line(trend_layout, "Contrast", contrast_tip, self.contrast_spin,
+                          _short_slider(self.contrast_spin), fill=True)
         self._sync_uncertainty_enabled()
         trend_layout.addWidget(italic_note("Turn them on in the Chart tab's side panel."))
 
@@ -1967,14 +1995,24 @@ class SettingsTab(QWidget):
         s.prediction_uncertainty = self.unc_combo.currentData()
         s.uncertainty_samples = int(self.trend_spins["uncertainty_samples"].value())
         s.uncertainty_origins = int(self.trend_spins["uncertainty_origins"].value())
+        s.uncertainty_span_days = int(self.trend_spins["uncertainty_span_days"].value())
+        s.prediction_hide_pct = int(self.trend_spins["prediction_hide_pct"].value())
+        s.prediction_contrast = float(self.contrast_spin.value())
         self._sync_uncertainty_enabled()
         self.window.chart_tab.refresh()
         self._changed()
 
     def _sync_uncertainty_enabled(self):
-        spin = self.trend_spins.get("uncertainty_origins")
-        if spin is not None:
-            spin.setEnabled(self.unc_combo.currentData() == "backtest")
+        bt = self.unc_combo.currentData() == "backtest"
+        for key in ("uncertainty_origins", "uncertainty_span_days"):
+            spin = self.trend_spins.get(key)
+            if spin is not None:
+                spin.setEnabled(bt)
+        fuzzy = self.pred_style_combo.currentData() != "sharp"
+        for widget in (self.trend_spins.get("prediction_hide_pct"),
+                       getattr(self, "contrast_spin", None)):
+            if widget is not None:
+                widget.setEnabled(fuzzy)
 
     def _on_window_show(self, on: bool):
         """Drives the Chart tab's Awake window box (it saves and redraws)."""
@@ -2334,6 +2372,9 @@ class SettingsTab(QWidget):
         self.proj_combo.setCurrentIndex(max(self.proj_combo.findData(s.projection_method), 0))
         self.proj_combo.blockSignals(False)
         self._sync_projection_enabled()
+        self.contrast_spin.blockSignals(True)
+        self.contrast_spin.setValue(float(s.prediction_contrast))
+        self.contrast_spin.blockSignals(False)
         for combo, value in ((self.pred_style_combo, s.prediction_style),
                              (self.unc_combo, s.prediction_uncertainty)):
             combo.blockSignals(True)

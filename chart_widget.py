@@ -393,6 +393,8 @@ class ChartOverlay:
     # P(asleep); "fuzzy_outline" adds an outline round the 50%+ parts.
     forecast: object = None
     prediction_style: str = "sharp"
+    prediction_contrast: float = 1.0   # opacity = (P / highest P) ** this
+    prediction_hide: float = 0.0       # slots under this P(asleep) are not drawn
     # Awake window (awake.WindowDay list): tinted over the bars by kind,
     # future days by their chance (written in the band).
     windows: list = field(default_factory=list)
@@ -1040,14 +1042,17 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
     def _draw_fuzzy(self, rows, total_hours: float, bar_half_height: float, fc, ov):
         """The prediction as P(asleep) per slot: opacity relative to the
-        likeliest slot (fully opaque before Prediction opacity), in steps
-        of 1/32 so neighbouring slots merge into one rectangle."""
+        likeliest slot (fully opaque before Prediction opacity), raised to
+        the Contrast power, nothing under Hide below; in steps of 1/32 so
+        neighbouring slots merge into one rectangle."""
         p = fc.p_asleep
         top = float(p.max()) if len(p) else 0.0
         if top <= 0:
             return
         rgb = to_rgba(self.colors["prediction"])[:3]
-        levels = np.round(p / top * 32.0).astype(int)
+        rel = (p / top) ** max(ov.prediction_contrast, 0.1)
+        rel[p < ov.prediction_hide] = 0.0
+        levels = np.round(rel * 32.0).astype(int)
         step = fc.step_hours
         rects, colors, outline = [], [], []
         for y, x0, x1 in self._row_spans(rows, total_hours, fc.start, fc.end):

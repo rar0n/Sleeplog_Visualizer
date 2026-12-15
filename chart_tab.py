@@ -507,6 +507,8 @@ class ChartTab(QWidget):
             order = [method] + [m for m in A.PROJECTION_METHODS if m != method]
             self._bt_futures = {m: _BT_POOL.submit(A.backtest, mains, m, fit_days, limits,
                                                    tests, **jobs) for m in order}
+            self._bt_total = len(self._bt_futures)
+            self._show_busy()
             if not hasattr(self, "_bt_timer"):
                 self._bt_timer = QTimer(self)
                 self._bt_timer.setInterval(100)
@@ -526,6 +528,7 @@ class ChartTab(QWidget):
                         self._bt_results[m] = None
         if not futures:
             self._bt_timer.stop()
+        self._show_busy()
         self._show_trend_text(*getattr(self, "_shown_trend", (None, "")))
 
     def _show_trend_text(self, trend, text: str):
@@ -594,18 +597,20 @@ class ChartTab(QWidget):
             k = 0
             if trend.blocks is not None:  # Fourier: the curve's own sleep blocks
                 predictions = [(max(a, last), b) for a, b in trend.blocks if b > last and a <= end]
+                # (only sleeps that start past the log: the curve's copy of
+                # the last logged sleep is not a possible sleep after it)
                 center = [W.CenterBlock(a, b) for a, b in trend.blocks
-                          if b > last and a <= end + timedelta(days=1)]
+                          if a > last and a <= end + timedelta(days=1)]
             while trend.blocks is None:
                 t = trend.onset(k)
                 if t > end + timedelta(days=1):
                     break
-                if t + dur > last:
+                if t > last:  # not the trend's copy of the last logged sleep
                     center.append(W.CenterBlock(t, t + dur))
                 if last < t <= end:
                     predictions.append((t, t + dur))
                 nap = trend.nap_after(k)
-                if nap is not None and nap[1] > last:
+                if nap is not None and nap[0] > last:
                     center.append(W.CenterBlock(nap[0], nap[1], True))
                 if nap is not None and nap[0] > last and nap[0] <= end:
                     predictions.append(nap)
@@ -624,7 +629,9 @@ class ChartTab(QWidget):
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
             int(s.look_value("prediction_opacity_pct")) / 100.0, moons, bt_onsets,
-            forecast=fc, prediction_style=str(s.prediction_style), windows=windows,
+            forecast=fc, prediction_style=str(s.prediction_style),
+            prediction_contrast=float(s.prediction_contrast),
+            prediction_hide=int(s.prediction_hide_pct) / 100.0, windows=windows,
             window_opacity=int(s.look_value("awake_window_opacity_pct")) / 100.0)
         return overlay, (end if predictions else None)
 
@@ -646,17 +653,22 @@ class ChartTab(QWidget):
         # Recent days weigh more only with the Weighted trend (its Half-life),
         # like the fit the centre comes from.
         half = float(s.projection_half_life_days) if s.projection_method == "weighted" else 1e9
-        pool = W.spread_pool(getattr(self, "_fit_mains", a.main_sleeps), limits, use_brief, half)
+        pool = W.spread_pool(getattr(self, "_fit_mains", a.main_sleeps), trend, limits,
+                             use_brief, half)
         last_sleep_end = a.main_sleeps[-1].end if a.main_sleeps else last
+        errors = W.error_spread(runs, (end - last_sleep_end).total_seconds() / 3600.0) \
+            if runs else None
         fc = W.forecast(center, last, end, pool, samples=int(s.uncertainty_samples),
-                        method=method, runs=runs, origin=last_sleep_end)
+                        method=method, errors=errors, origin=last_sleep_end)
         self._fc_key, self._fc = key, fc
         return fc
 
+    RUN_CHUNK = 8  # back-test starts per job (the progress bar moves per job)
+
     def _uncertainty_runs(self, horizon: timedelta):
-        """awake.horizon_errors for the current method over the whole log
-        (Fit to the last window), worked out in the back-test process; None
-        until ready."""
+        """awake.horizon_errors for the current method from the
+        Back-test starts (Fit to the last window), worked out in the
+        back-test process in chunks; None until all are in."""
         s = self.window.settings
         opts = dict(getattr(self, "_fit_opts", {}) or {})
         for k in ("naps", "brief"):
@@ -664,47 +676,69 @@ class ChartTab(QWidget):
                 opts[k] = list(opts[k])
         key = (self.window.log_revision, id(self.window.log), str(s.projection_method),
                int(s.trend_fit_days), s.n24_limits(), int(s.uncertainty_origins),
+               int(s.uncertainty_span_days),
                round(horizon.total_seconds() / 86400.0, 3), bool(s.fit_skip_marked),
                tuple(sorted((k, v if not isinstance(v, list) else len(v))
                             for k, v in opts.items())))
         if getattr(self, "_runs_key", None) == key:
             return self._runs
-        old = getattr(self, "_runs_future", None)
-        if old is not None:
+        for old in getattr(self, "_runs_futures", []):
             old.cancel()
-        self._runs_key, self._runs = key, None
+        self._runs_key, self._runs, self._runs_futures, self._runs_parts = key, None, [], []
         mains = list(self.window.analysis().main_sleeps)
-        if len(mains) < 8:
-            self._runs_future = None
-            return None
-        self._runs_future = _BT_POOL.submit(
-            W.horizon_errors, mains, str(s.projection_method), int(s.trend_fit_days),
-            s.n24_limits(), int(s.uncertainty_origins), horizon.total_seconds() / 86400.0, **opts)
+        idx = W.origin_indices(mains, int(s.uncertainty_origins), int(s.uncertainty_span_days))
+        if not idx:
+            self._runs = []
+            return self._runs
+        days = horizon.total_seconds() / 86400.0
+        for i in range(0, len(idx), self.RUN_CHUNK):
+            self._runs_futures.append(_BT_POOL.submit(
+                W.horizon_errors, mains, str(s.projection_method), int(s.trend_fit_days),
+                s.n24_limits(), idx[i:i + self.RUN_CHUNK], days, **opts))
+        self._runs_total = len(self._runs_futures)
         if not hasattr(self, "_runs_timer"):
             self._runs_timer = QTimer(self)
             self._runs_timer.setInterval(150)
             self._runs_timer.timeout.connect(self._collect_runs)
         self._runs_timer.start()
+        self._show_busy()
         return None
 
     def _collect_runs(self):
-        future = getattr(self, "_runs_future", None)
-        if future is None:
-            self._runs_timer.stop()
-            return
-        if not future.done():
+        futures = getattr(self, "_runs_futures", [])
+        for future in [f for f in futures if f.done()]:
+            futures.remove(future)
+            if future.cancelled():
+                continue
+            try:
+                self._runs_parts += future.result() or []
+            except Exception:  # noqa: BLE001 - a failed chunk just adds nothing
+                pass
+        self._show_busy()
+        if futures:
             return
         self._runs_timer.stop()
-        self._runs_future = None
-        if future.cancelled():
-            return
-        try:
-            self._runs = future.result() or None
-        except Exception:  # noqa: BLE001 - no runs: Monte Carlo stays
-            self._runs = None
-        if self._runs is None:
-            self._runs = []  # tried: don't start again for the same inputs
+        self._runs = list(self._runs_parts)  # [] = tried: Monte Carlo, not started again
         self.refresh()
+
+    def _show_busy(self):
+        """The progress bar left of Export to PDF while back-tests run: the
+        methods' back-tests and the uncertainty's back-test starts."""
+        bt_left = len(getattr(self, "_bt_futures", {}) or {})
+        bt_total = max(getattr(self, "_bt_total", 0), bt_left)
+        runs_left = len(getattr(self, "_runs_futures", []) or [])
+        runs_total = getattr(self, "_runs_total", 0) if runs_left else 0
+        total = (bt_total if bt_left else 0) + runs_total
+        left = bt_left + runs_left
+        row = self.status_row
+        if left <= 0 or total <= 0:
+            if getattr(self, "_busy_shown", False):
+                row.hide_progress()
+                self._busy_shown = False
+            return
+        what = "Uncertainty" if runs_left and not bt_left else "Back-tests"
+        row.show_progress("", total - left, total, f"{what} %p%")
+        self._busy_shown = True
 
     def _awake_windows(self, fc, predictions, last: datetime, end: datetime) -> list:
         """The awake window days to tint (logged and, with a forecast,

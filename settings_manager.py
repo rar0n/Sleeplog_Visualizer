@@ -382,7 +382,12 @@ class AppSettings:
     prediction_style: str = "sharp"
     prediction_uncertainty: str = "montecarlo"
     uncertainty_samples: int = 300
-    uncertainty_origins: int = 30
+    uncertainty_origins: int = 60
+    uncertainty_span_days: int = 180   # back-test starts spread over these last days (0 = all)
+    # Fuzzy look: opacity = (P / highest P) ** prediction_contrast, slots
+    # under prediction_hide_pct % asleep not drawn.
+    prediction_contrast: float = 2.0
+    prediction_hide_pct: int = 5
     # Awake window (global): a time of day From..To (display time, may cross
     # midnight) on the chosen weekdays (Mon..Sun); a day counts as awake
     # when at least awake_window_share_pct of its window was awake. Shown
