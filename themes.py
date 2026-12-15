@@ -384,8 +384,8 @@ COLOR_TABLES: dict[str, list[ColorRow]] = {
         ColorRow("Asleep", None, "chart.asleep", "Blocks where you were asleep."),
         ColorRow("Awake", None, "chart.awake", "Blocks where you were awake."),
         ColorRow("Unlogged or unpredicted", None, "chart.unlogged",
-                 "Time before or between logged entries, and past the end of the log and of "
-                 "the prediction."),
+                 "Time before the log's first entry, and after its last entry (or, with the "
+                 "prediction on, after the prediction's end). Time between entries is awake."),
         ColorRow("Grid (major)", "chart.grid_major", None, "Day borders and the chart frame."),
         ColorRow("Grid (minor)", "chart.grid_minor", None, "The 6-hour lines."),
         ColorRow("DST change", "chart.dst_label", None,
