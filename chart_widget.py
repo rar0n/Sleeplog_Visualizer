@@ -906,7 +906,8 @@ class ActogramCanvas(FigureCanvasQTAgg):
         dur = seg_end - seg_start
         total_min = int(dur.total_seconds() // 60)
         h, m = divmod(total_min, 60)
-        label = {"asleep": "Asleep", "awake": "Awake", "unlogged": "Unlogged"}.get(state, state)
+        label = {"asleep": "Asleep", "awake": "Awake", "unlogged": "Unlogged",
+                 "unpredicted": "Unlogged and unpredicted"}.get(state, state)
         self._click_callback(
             f"{label}: {seg_start.strftime(DT())} \u2192 "
             f"{seg_end.strftime(DT())}  (duration {h}:{m:02d})"
@@ -1189,7 +1190,14 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._local_tz = local_tz
         self._ts = list(display_log.timestamps)
 
-        color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"]}
+        color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"],
+                     "unpredicted": c["unpredicted"]}
+        # Past the log's end, the rows run on to the prediction's end
+        # (config.extend_until); anything after that is "unlogged and
+        # unpredicted" (its own color, Ragnar's ask).
+        log_end = display_log.timestamps[-1] if display_log.timestamps else None
+        pred_end = config.extend_until if (log_end is not None and config.extend_until
+                                           and config.extend_until > log_end) else log_end
         self._last_rows = []
         # Rows thinner than the label font: label only every label_step-th
         # day (and always the 1st of the month), so the labels don't overlap.
@@ -1218,13 +1226,19 @@ class ActogramCanvas(FigureCanvasQTAgg):
             y = row_i
             y0, y1 = y - bar_half_height, y + bar_half_height
             segs_with_state = []
-            for seg_start, seg_end in segments:
-                hours_start = (seg_start - row_start).total_seconds() / 3600.0
-                hours_width = (seg_end - seg_start).total_seconds() / 3600.0
-                state = segment_state(display_log, seg_start)
-                bars_by_color.setdefault(color_map[state], []).append(
-                    _rect(hours_start, hours_width, y0, y1))
-                segs_with_state.append((seg_start, seg_end, state))
+            for seg_start0, seg_end0 in segments:
+                state0 = segment_state(display_log, seg_start0)
+                parts = [(seg_start0, seg_end0, state0)]
+                if state0 == "unlogged" and pred_end is not None and seg_end0 > pred_end \
+                        and seg_start0 >= log_end:
+                    parts = [(seg_start0, pred_end, "unlogged"), (pred_end, seg_end0, "unpredicted")] \
+                        if seg_start0 < pred_end else [(seg_start0, seg_end0, "unpredicted")]
+                for seg_start, seg_end, state in parts:
+                    hours_start = (seg_start - row_start).total_seconds() / 3600.0
+                    hours_width = (seg_end - seg_start).total_seconds() / 3600.0
+                    bars_by_color.setdefault(color_map[state], []).append(
+                        _rect(hours_start, hours_width, y0, y1))
+                    segs_with_state.append((seg_start, seg_end, state))
             self._last_rows.append((row_start, segs_with_state))
 
             # Today's row: the row (up to the next row's start) that holds today.

@@ -80,6 +80,26 @@ ROWS = [
 ]
 WINDOW_KEYS = ("win_awake", "win_part", "win_asleep", "win_mean")
 
+# Ragnar's order (2026-12-15): sleep, naps, wakes, short wakes; a divider,
+# the cycle rows; a divider and the awake window rows (while it is on); the
+# divider and the totals (TOTAL_ROWS).
+_ORDER = ("span", "sleep_n", "sleep_mean", "sleep_median", "asleep_mean", "per_day",
+          "naps_n", "naps_mean", "wake_mean", "wake_median", "brief_n", "brief_mean",
+          "cycle_mean", "per_cycle", "tau", "pg", "moon", *WINDOW_KEYS)
+ROWS = sorted(ROWS, key=lambda r: _ORDER.index(r[0]))
+CYCLE_KEYS = ("cycle_mean", "per_cycle", "tau", "pg", "moon")
+
+
+def row_group(key: str) -> str:
+    """"main", "cycle", "window" or "total": a divider goes between groups."""
+    if key in CYCLE_KEYS:
+        return "cycle"
+    if key in WINDOW_KEYS:
+        return "window"
+    if key in TOTAL_KEYS:
+        return "total"
+    return "main"
+
 # The totals, below a divider at the bottom of the panel (and last in the
 # PDF table), in the Statistics totals color.
 TOTAL_ROWS = [
@@ -230,9 +250,10 @@ def _window_values(sm) -> dict[str, tuple[str, str]]:
 
 def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
                merge_wakes: bool, windows: list | None = None
-               ) -> list[tuple[str, list[str], str, bool]]:
+               ) -> list[tuple[str, list[str], str, str]]:
     """(label, one text per summary, color key in the theme's "chart" group,
-    whether it is a totals row) for the rows that apply (PDF export).
+    its row_group: a divider goes where it changes) for the rows that apply
+    (PDF export).
     `windows`: the awake window's WindowSummary per column (as
     StatsPanel.window_summaries), or None to leave the Window: rows out."""
     cols = [_values(sm) for sm in summaries]
@@ -241,7 +262,7 @@ def table_rows(summaries: list[A.Summary | None], ignore_naps: bool,
             col.update(_window_values(sm))
     has_cycles = bool(summaries) and summaries[0] is not None and summaries[0].per_cycle is not None
     return [(text, [c.get(key, (DASH, ""))[0] for c in cols],
-             ROW_COLORS.get(key, "stats_text"), key in TOTAL_KEYS)
+             ROW_COLORS.get(key, "stats_text"), row_group(key))
             for key, text, _tip in ROWS + TOTAL_ROWS
             if (windows is not None if key in WINDOW_KEYS
                 else row_visible(key, ignore_naps, merge_wakes, has_cycles))]
@@ -260,13 +281,21 @@ class StatsPanel(QGroupBox):
             grid.addWidget(head, 0, col)
         self._labels: dict[str, tuple[QLabel, QLabel, QLabel]] = {}
         self._tips: dict[str, str] = {}
-        rows = [*ROWS, None, *TOTAL_ROWS]  # None: the divider above the totals
+        # A divider (None) between the groups (row_group).
+        rows, prev = [], None
+        for row in [*ROWS, *TOTAL_ROWS]:
+            group = row_group(row[0])
+            if prev is not None and group != prev:
+                rows.append(group)
+            rows.append(row)
+            prev = group
+        self.dividers: dict[str, QFrame] = {}  # group below it -> line
         for r, row in enumerate(rows, start=1):
-            if row is None:
+            if isinstance(row, str):
                 line = QFrame()
                 line.setFrameShape(QFrame.HLine)
                 line.setFrameShadow(QFrame.Plain)
-                self.divider = line
+                self.dividers[row] = line
                 grid.addWidget(line, r, 0, 1, 3)
                 continue
             key, text, tip = row
@@ -301,7 +330,8 @@ class StatsPanel(QGroupBox):
         tip = (f"QToolTip {{ color: {tooltip_text}; background-color: {tooltip_base}; "
                f"border: 1px solid {tooltip_text}; padding: 2px; }}")
         self.setStyleSheet(f"QLabel {{ color: {text}; }} {tip}")
-        self.divider.setStyleSheet(f"color: {text};")
+        for line in self.dividers.values():
+            line.setStyleSheet(f"color: {text};")
         for key, labels in self._labels.items():
             color = chart.get(ROW_COLORS.get(key, "stats_text"), text)
             for w in labels:
@@ -332,6 +362,8 @@ class StatsPanel(QGroupBox):
         # For the PDF statistics page (table_rows' windows), None when off.
         self.window_summaries = [all_days, selection] if show else None
         cols = [_window_values(sm) for sm in (all_days, selection)]
+        if "window" in self.dividers:
+            self.dividers["window"].setVisible(show)
         for key in WINDOW_KEYS:
             name, *cells = self._labels[key]
             for w in (name, *cells):

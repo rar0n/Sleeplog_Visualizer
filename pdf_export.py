@@ -309,15 +309,15 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
         fig.text(x / (w_in * PT), y[0] / (h_in * PT), head, fontsize=7.5, fontweight="bold",
                  color=c["text"], va="top", ha="left", linespacing=1.3)
     y[0] -= 30.0
-    divided = False
-    for label, values, color_key, total in rows:
-        if total and not divided:  # the divider above the totals
-            divided = True
+    prev_group = None
+    for label, values, color_key, group in rows:
+        if prev_group is not None and group != prev_group:  # a divider between groups
             y[0] -= 2.0
             fig.add_artist(Line2D([col_x[0] / (w_in * PT), (col_x[-1] + 90.0) / (w_in * PT)],
                                   [y[0] / (h_in * PT)] * 2, color=c.get("stats_text", c["text"]),
                                   linewidth=0.5, transform=fig.transFigure))
             y[0] -= 4.0
+        prev_group = group
         color = c.get(color_key, c["text"])
         fig.text(col_x[0] / (w_in * PT), y[0] / (h_in * PT), label, fontsize=8, color=color,
                  va="top")

@@ -368,6 +368,7 @@ class ChartTab(QWidget):
         self.proj_combo.currentIndexChanged.connect(
             lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
         box.addWidget(self.proj_combo)
+        box.addLayout(self._build_prediction_copies())
         self.trend_label = QLabel("")
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
@@ -380,6 +381,85 @@ class ChartTab(QWidget):
         self._trend_cache_key = None
         self._trend_cache = (None, "")
         return group
+
+    def _build_prediction_copies(self):
+        """Copies of Settings -> Chart -> Trend line and prediction -> Prediction
+        look, Uncertainty from, Hide below and Contrast (Ragnar's ask). They
+        drive the Settings tab's controls (whose handlers apply and save the
+        change); sync_prediction_copies() keeps them in step."""
+        from custom_widgets import SliderDoubleSpinBox, SliderSpinBox, SpinSlider
+        from PySide6.QtWidgets import QGridLayout
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 2, 0, 0)
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(3)
+        self.look_copy = QComboBox()
+        for value, label in W.PREDICTION_STYLES.items():
+            self.look_copy.addItem(label, value)
+        self.unc_copy = QComboBox()
+        for value, label in W.UNCERTAINTY_METHODS.items():
+            self.unc_copy.addItem(label, value)
+        for combo, name in ((self.look_copy, "Look"), (self.unc_copy, "Uncertainty")):
+            color_combo(combo, "chart_projection")  # GUI -> Drop-down list colors
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(10)
+        self.hide_copy = SliderSpinBox()
+        self.hide_copy.setRange(0, 50)
+        self.hide_copy.setSuffix("%")
+        self.contrast_copy = SliderDoubleSpinBox()
+        self.contrast_copy.setRange(0.5, 5.0)
+        self.contrast_copy.setSingleStep(0.1)
+        self.contrast_copy.setDecimals(1)
+        tips = ("Copy of Settings \u2192 Chart \u2192 Trend line and prediction \u2192 ")
+        rows = (("Look", self.look_copy, None, "Prediction look"),
+                ("Uncertainty", self.unc_copy, None, "Uncertainty from"),
+                ("Hide below", self.hide_copy, SpinSlider(self.hide_copy, width=90, min_width=40,
+                                                          live=False), "Hide below"),
+                ("Contrast", self.contrast_copy, SpinSlider(self.contrast_copy, width=90,
+                                                            min_width=40, live=False),
+                 "Contrast"))
+        for r, (title, widget, slider, name) in enumerate(rows):
+            label = QLabel(title)
+            widget.setToolTip(tips + name + " (the same setting).")
+            label.setToolTip(widget.toolTip())
+            grid.addWidget(label, r, 0)
+            if slider is None:
+                grid.addWidget(widget, r, 1, 1, 2)
+            else:
+                grid.addWidget(widget, r, 1)
+                grid.addWidget(slider, r, 2)
+        grid.setColumnStretch(2, 1)
+        self.sync_prediction_copies()
+        self.look_copy.currentIndexChanged.connect(self._on_prediction_copy)
+        self.unc_copy.currentIndexChanged.connect(self._on_prediction_copy)
+        self.hide_copy.valueChanged.connect(self._on_prediction_copy)
+        self.contrast_copy.valueChanged.connect(self._on_prediction_copy)
+        return grid
+
+    def sync_prediction_copies(self):
+        """Show the settings on the Overlays copies (no signals)."""
+        s = self.window.settings
+        for widget, setter, value in (
+                (self.look_copy, "setCurrentIndex", max(self.look_copy.findData(s.prediction_style), 0)),
+                (self.unc_copy, "setCurrentIndex", max(self.unc_copy.findData(s.prediction_uncertainty), 0)),
+                (self.hide_copy, "setValue", int(s.prediction_hide_pct)),
+                (self.contrast_copy, "setValue", float(s.prediction_contrast))):
+            widget.blockSignals(True)
+            getattr(widget, setter)(value)
+            widget.blockSignals(False)
+        fuzzy = s.prediction_style != "sharp"
+        self.hide_copy.setEnabled(fuzzy)  # the sliders follow
+        self.contrast_copy.setEnabled(fuzzy)
+
+    def _on_prediction_copy(self, *_):
+        st = getattr(self.window, "settings_tab", None)
+        if st is None:
+            return
+        st.pred_style_combo.setCurrentIndex(
+            max(st.pred_style_combo.findData(self.look_copy.currentData()), 0))
+        st.unc_combo.setCurrentIndex(max(st.unc_combo.findData(self.unc_copy.currentData()), 0))
+        st.trend_spins["prediction_hide_pct"].setValue(int(self.hide_copy.value()))
+        st.contrast_spin.setValue(float(self.contrast_copy.value()))
 
     def _on_trend_toggles(self, *_):
         s = self.window.settings

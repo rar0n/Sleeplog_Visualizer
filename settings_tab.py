@@ -1998,6 +1998,8 @@ class SettingsTab(QWidget):
         s.uncertainty_span_days = int(self.trend_spins["uncertainty_span_days"].value())
         s.prediction_hide_pct = int(self.trend_spins["prediction_hide_pct"].value())
         s.prediction_contrast = float(self.contrast_spin.value())
+        if hasattr(self.window.chart_tab, "sync_prediction_copies"):
+            self.window.chart_tab.sync_prediction_copies()
         self._sync_uncertainty_enabled()
         self.window.chart_tab.refresh()
         self._changed()
@@ -2375,6 +2377,7 @@ class SettingsTab(QWidget):
         self.contrast_spin.blockSignals(True)
         self.contrast_spin.setValue(float(s.prediction_contrast))
         self.contrast_spin.blockSignals(False)
+        self.window.chart_tab.sync_prediction_copies()
         for combo, value in ((self.pred_style_combo, s.prediction_style),
                              (self.unc_combo, s.prediction_uncertainty)):
             combo.blockSignals(True)
