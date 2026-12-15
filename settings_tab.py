@@ -34,6 +34,7 @@ themes.py (see the checklist there); the color tables pick it up.
 """
 from __future__ import annotations
 
+from analysis import FOURIER_MAX_TERMS
 from custom_widgets import busy_tick
 from dateformat import DATE_FORMATS, RECORD_FORMATS, LOCALE, LOCALE_LABEL, locale_example, qt_date
 
@@ -587,7 +588,7 @@ class SettingsTab(QWidget):
                 ("projection_half_life_days", "Half-life", 1, 90,
                  "Weighted trend: a sleep this many days before the last one counts half, "
                  "twice that a quarter, and so on."),
-                ("fourier_terms", "Epicycles", 1, 32,
+                ("fourier_terms", "Epicycles", 1, FOURIER_MAX_TERMS,
                  "Fourier epicycles: how many sine waves the sleep pattern is built from, "
                  "biggest first (each the strongest period left over: the day, its halves "
                  "and thirds, weekly rhythms...). Few = smooth and steady, many = closer to "
@@ -1909,6 +1910,7 @@ class SettingsTab(QWidget):
         s.backtest_onsets = int(self.trend_spins["backtest_onsets"].value())
         s.fourier_terms = int(self.trend_spins["fourier_terms"].value())
         s.fourier_keep_day = self.fourier_day_check.isChecked()
+        self._sync_epicycles_copy()
         s.projection_use_naps = self.proj_naps_check.isChecked()
         s.projection_use_brief = self.proj_brief_check.isChecked()
         self.window.chart_tab.refresh()
@@ -1982,6 +1984,12 @@ class SettingsTab(QWidget):
             self.trend_spins[key].spin_title_label.setEnabled(on)
         if hasattr(self, "fourier_day_check"):
             self.fourier_day_check.setEnabled(method == "fourier")
+        self._sync_epicycles_copy()
+
+    def _sync_epicycles_copy(self):
+        tab = getattr(self.window, "chart_tab", None)
+        if tab is not None and hasattr(tab, "epicycles_spin"):
+            tab.sync_epicycles_copy()
 
     def _on_phase_swap(self, on: bool):
         self.window.settings.phase_swap_wake = bool(on)
@@ -2232,6 +2240,7 @@ class SettingsTab(QWidget):
             spin.blockSignals(True)
             spin.setValue(int(getattr(s, key)))
             spin.blockSignals(False)
+        self._sync_epicycles_copy()
         self.n24_enable_check.blockSignals(True)
         self.n24_enable_check.setChecked(bool(s.n24_limits_enabled))
         self.n24_enable_check.blockSignals(False)

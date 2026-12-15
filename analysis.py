@@ -718,6 +718,8 @@ def onset_trend(main_sleeps: list[Period], min_points: int = 4,
 
 # ---------- projections ----------
 
+FOURIER_MAX_TERMS = 50  # Epicycles setting's maximum (Settings and Chart side panel)
+
 PROJECTION_METHODS = {
     "linear": "Linear trend",
     "weighted": "Weighted trend (recent days count more)",

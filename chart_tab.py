@@ -367,6 +367,26 @@ class ChartTab(QWidget):
         self.proj_combo.currentIndexChanged.connect(
             lambda *_: self.window.set_projection_method(self.proj_combo.currentData()))
         box.addWidget(self.proj_combo)
+        # Copy of Settings -> Chart -> Trend line and prediction -> Epicycles,
+        # enabled only with the Fourier epicycles method (sync_epicycles_copy).
+        from custom_widgets import SliderSpinBox, SpinSlider
+        self.epicycles_spin = SliderSpinBox()
+        self.epicycles_spin.setRange(1, A.FOURIER_MAX_TERMS)
+        self.epicycles_spin.setValue(int(s.fourier_terms))
+        self.epicycles_spin.setToolTip(
+            "Fourier epicycles: how many sine waves the sleep pattern is built from, biggest "
+            "first. Few = smooth and steady, many = closer to the fitted days but wilder "
+            "further out. The same setting as Settings \u2192 Chart \u2192 Trend line and "
+            "prediction \u2192 Epicycles; only used by the Fourier epicycles method.")
+        self.epicycles_label = QLabel("Epicycles")
+        self.epicycles_label.setToolTip(self.epicycles_spin.toolTip())
+        ep_row = QHBoxLayout()
+        ep_row.addWidget(self.epicycles_label)
+        ep_row.addWidget(self.epicycles_spin)
+        ep_row.addWidget(SpinSlider(self.epicycles_spin, live=False, min_width=40), 1)
+        box.addLayout(ep_row)
+        self.epicycles_spin.valueChanged.connect(self._on_epicycles_copy)
+        self.sync_epicycles_copy()
         self.trend_label = QLabel("")
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
@@ -379,6 +399,20 @@ class ChartTab(QWidget):
         self._trend_cache_key = None
         self._trend_cache = (None, "")
         return group
+
+    def _on_epicycles_copy(self, value: int):
+        st = getattr(self.window, "settings_tab", None)
+        if st is not None:  # its handler saves, refreshes and syncs back here
+            st.trend_spins["fourier_terms"].setValue(int(value))
+
+    def sync_epicycles_copy(self):
+        s = self.window.settings
+        self.epicycles_spin.blockSignals(True)
+        self.epicycles_spin.setValue(int(s.fourier_terms))
+        self.epicycles_spin.blockSignals(False)
+        on = s.projection_method == "fourier"
+        self.epicycles_spin.setEnabled(on)
+        self.epicycles_label.setEnabled(on)
 
     def _on_trend_toggles(self, *_):
         s = self.window.settings
