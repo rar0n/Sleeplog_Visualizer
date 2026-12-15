@@ -1006,9 +1006,10 @@ class ActogramCanvas(FigureCanvasQTAgg):
 
     def _draw_windows(self, rows, total_hours: float, bar_half_height: float,
                       row_height_px: int):
-        """The awake window tint (self.overlay.windows), over the bars; a
-        future day's tint is the awake color at its chance's strength, with
-        the chance written in it when the row is tall enough."""
+        """The awake window tint (self.overlay.windows), over the bars, by
+        kind (predicted days by the predicted sleeps); a predicted day's
+        chance of being fully awake is written in it when the row is tall
+        enough."""
         ov, c = self.overlay, self.colors
         if not rows:
             return
@@ -1019,10 +1020,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         for wd in ov.windows:
             if wd.end <= span_lo or wd.start >= span_hi:
                 continue
-            if wd.p_awake is None:
-                color = to_rgba(c[key.get(wd.kind, "window_part")], ov.window_opacity)
-            else:
-                color = to_rgba(c["window_awake"], ov.window_opacity * max(wd.p_awake, 0.08))
+            color = to_rgba(c[key.get(wd.kind, "window_part")], ov.window_opacity)
             for y, x0, x1 in self._row_spans(rows, total_hours, wd.start, wd.end):
                 rects.append(_rect(x0, x1 - x0, y - bar_half_height, y + bar_half_height))
                 colors.append(color)

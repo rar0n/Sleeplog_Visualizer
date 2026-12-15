@@ -6,8 +6,9 @@ Awake window (Settings -> Chart -> Awake window): a time of day From..To
 such day inside the log how much of the window was awake, from the main
 sleeps (so Ignore naps / Ignore short wakes decide what counts as asleep:
 an ignored nap is awake, a merged short wake is asleep). A day counts as
-awake when at least `share` of its window was awake, partly when some of
-it was, asleep when none. Times are display times, like the chart's
+fully awake when at least `share` of its window was awake, not awake when
+at least `share` of it was asleep, else partly (share 100% = all or
+nothing). Times are display times, like the chart's
 axis. A window that crosses midnight belongs to the weekday it starts on.
 
 Awake probability (the fuzzy prediction): forecast() runs `samples`
@@ -113,8 +114,9 @@ class WindowDay:
     start: datetime
     end: datetime
     awake_hours: float
-    kind: str                 # "awake", "part", "asleep" (or "future")
-    p_awake: float | None = None  # future days: chance it counts as awake
+    kind: str                 # "awake", "part", "asleep"
+    p_awake: float | None = None  # predicted days: chance of being fully awake
+    predicted: bool = False   # past the log's end (kind from the predicted sleeps)
 
     @property
     def hours(self) -> float:
@@ -122,11 +124,30 @@ class WindowDay:
 
 
 def classify(awake: float, total: float, share: float) -> str:
+    """Fully awake when at least `share` of the window was awake, not
+    awake when at least `share` of it was asleep, else partly (Count as
+    full from; share is 50% or more, so the two can't both hold)."""
     if total <= 0:
         return "asleep"
     if awake >= total * share - 1e-6:
         return "awake"
-    return "part" if awake > 1.0 / 60.0 else "asleep"
+    if total - awake >= total * share - 1e-6:
+        return "asleep"
+    return "part"
+
+
+def asleep_in(sleeps: list[tuple[datetime, datetime]], starts: list[datetime],
+              ws: datetime, we: datetime) -> float:
+    """Hours of ws..we inside `sleeps` (sorted spans; `starts` their starts)."""
+    asleep = 0.0
+    i = max(bisect.bisect_left(starts, ws) - 1, 0)
+    while i < len(sleeps) and sleeps[i][0] < we:
+        a, b = sleeps[i]
+        lo, hi = max(a, ws), min(b, we)
+        if hi > lo:
+            asleep += (hi - lo).total_seconds() / 3600.0
+        i += 1
+    return asleep
 
 
 def window_days(sleeps: list[tuple[datetime, datetime]], first: datetime, last: datetime,
@@ -136,16 +157,8 @@ def window_days(sleeps: list[tuple[datetime, datetime]], first: datetime, last: 
     starts = [a for a, _b in sleeps]
     out = []
     for d, ws, we in window_spans(first, last, from_h, to_h, weekdays):
-        asleep = 0.0
-        i = max(bisect.bisect_left(starts, ws) - 1, 0)
-        while i < len(sleeps) and sleeps[i][0] < we:
-            a, b = sleeps[i]
-            lo, hi = max(a, ws), min(b, we)
-            if hi > lo:
-                asleep += (hi - lo).total_seconds() / 3600.0
-            i += 1
         total = (we - ws).total_seconds() / 3600.0
-        awake = max(total - asleep, 0.0)
+        awake = max(total - asleep_in(sleeps, starts, ws, we), 0.0)
         out.append(WindowDay(d, ws, we, awake, classify(awake, total, share)))
     return out
 
@@ -163,13 +176,13 @@ class WindowSummary:
         if not self.days:
             return "no such days"
         pct = 100.0 * self.awake / self.days
-        return (f"awake on {self.awake} of {self.days} days ({pct:.0f}%), partly {self.part}, "
-                f"asleep {self.asleep}; mean awake {A.fmt_hm(self.mean_awake)} of "
-                f"{A.fmt_hm(self.window_hours)}")
+        return (f"fully awake on {self.awake} of {self.days} days ({pct:.0f}%), partly "
+                f"{self.part}, not awake {self.asleep}; mean awake {A.fmt_hm(self.mean_awake)} "
+                f"of {A.fmt_hm(self.window_hours)}")
 
 
 def summarize_window(days: list[WindowDay]) -> WindowSummary:
-    past = [d for d in days if d.p_awake is None]
+    past = [d for d in days if not d.predicted]
     if not past:
         return WindowSummary()
     return WindowSummary(len(past), sum(d.kind == "awake" for d in past),
@@ -385,17 +398,20 @@ def forecast(center: list[CenterBlock], start: datetime, end: datetime, pool, *,
                     "backtest" if use_bt else "montecarlo", note)
 
 
-def future_window_days(fc: Forecast, from_h: float, to_h: float, weekdays, share: float
-                       ) -> list[WindowDay]:
-    """Chosen days whose window lies inside the forecast, with the chance
-    of being awake for at least `share` of it."""
+def future_window_days(fc: Forecast | None, predicted: list[tuple[datetime, datetime]],
+                       start: datetime, end: datetime, from_h: float, to_h: float, weekdays,
+                       share: float) -> list[WindowDay]:
+    """Chosen days whose window lies past the log's end (start..end),
+    classified by the predicted sleeps (the prediction's blocks) like the
+    logged days, with the chance of being fully awake (the share of the
+    forecast's futures awake for at least `share` of it) when there is a
+    forecast."""
+    sleeps = sorted(predicted)
+    starts = [a for a, _b in sleeps]
     out = []
-    for d, ws, we in window_spans(fc.start, fc.end, from_h, to_h, weekdays):
-        p = fc.window_chance(ws, we, share)
-        if p is None:
-            continue
-        r = fc.slot_range(ws, we)
-        exp_awake = (1.0 - float(fc.p_asleep[r[0]:r[1]].mean())) * \
-            (we - ws).total_seconds() / 3600.0 if r else 0.0
-        out.append(WindowDay(d, ws, we, exp_awake, "future", p))
+    for d, ws, we in window_spans(start, end, from_h, to_h, weekdays):
+        total = (we - ws).total_seconds() / 3600.0
+        awake = max(total - asleep_in(sleeps, starts, ws, we), 0.0)
+        p = fc.window_chance(ws, we, share) if fc is not None else None
+        out.append(WindowDay(d, ws, we, awake, classify(awake, total, share), p, True))
     return out

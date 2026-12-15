@@ -657,3 +657,8 @@ Measured headless at Ragnar's settings (7-year log, 3 days/line, 8 moon phases, 
 - **Prediction look** (prediction_style): Sharp blocks (default, pixel-identical to before), Fuzzy (each slot's opacity = P(asleep) / the highest P(asleep) × Prediction opacity, Ragnar's rule: the likeliest part is fully visible before the opacity setting), Fuzzy + 50% outline. Steps of 1/32 so equal neighbours merge into one rectangle.
 - Crosshair label past the log's end: "awake 73%" (any look, needs the prediction on).
 - Measured headless (134-day log, 2 days/line, 10 predicted days, fuzzy + window): ~50-60 ms per scroll step (the forecast and window days are cached; only drawing per step).
+
+## v2026.12.15.8 - Awake window: predicted days, Statistics rows, Count as full (Ragnar's asks)
+- Predicted days are tinted like logged days, by the prediction's sleep blocks (the sharp ones, whatever the Prediction look); their chance of being fully awake is still written in the window (was: Awake color at the chance's strength). Needs the prediction on.
+- "Awake from" renamed **Count as full from** (50-100%): fully awake = at least that share awake, not awake = at least that share asleep, partly = in between (awake.classify; 100% = all or nothing, as before).
+- Statistics panel rows Window: fully awake / partly awake / not awake (count and %), Window: mean awake, for All and Selection, shown while the Awake window is on (StatsPanel.set_window_values; not in the PDF stats table). Own text color **Awake window** (chart.stats_window, Settings → Chart → Statistics panel). The side panel text now has only the window and the predicted chances.

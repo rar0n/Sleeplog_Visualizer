@@ -347,10 +347,10 @@ class ChartTab(QWidget):
         self.window_check = QCheckBox("Awake window")
         self.window_check.setToolTip(
             "Tints a time of day on the chosen weekdays (Settings \u2192 Chart \u2192 Awake "
-            "window, e.g. 09:00-17:00 Mon-Fri): green where you were awake for the whole "
-            "window (or the share set there), yellow partly, red asleep the whole time. Past "
-            "the log's end, with the prediction on, each day's chance of being awake is "
-            "written in its window. The counts are below.")
+            "window, e.g. 09:00-17:00 Mon-Fri): green where you were fully awake, yellow partly, "
+            "red not awake (by Count as full there). Past the log's end, with the prediction "
+            "on, by the predicted sleeps, and each day's chance of being fully awake is written "
+            "in its window. The counts are in the Statistics panel.")
         self.window_check.setChecked(bool(s.chart_awake_window))
         self.window_check.toggled.connect(self._on_trend_toggles)
         box.addWidget(self.window_check)
@@ -581,6 +581,7 @@ class ChartTab(QWidget):
         bt_trend = getattr(self, "_bt_trend", None) if s.chart_backtest_line else None
         if trend is None and bt_trend is None and not s.chart_moon and not s.chart_awake_window:
             self.window_label.hide()
+            self.stats_panel.set_window_values(None, None)
             return None, None
         last = self._cached_display_log().timestamps[-1]
         end = last
@@ -616,7 +617,9 @@ class ChartTab(QWidget):
         moons = self._moon_markers(end) if s.chart_moon else []
         if not s.chart_awake_window:
             self.window_label.hide()
-        windows = self._awake_windows(fc) if s.chart_awake_window else []
+        windows = self._awake_windows(fc, predictions, last, end) if s.chart_awake_window else []
+        if not s.chart_awake_window:
+            self.stats_panel.set_window_values(None, None)
         overlay = ChartOverlay(
             onsets, predictions, float(s.look_value("trend_line_width_px")),
             str(s.look_value("trend_line_style")),
@@ -703,7 +706,7 @@ class ChartTab(QWidget):
             self._runs = []  # tried: don't start again for the same inputs
         self.refresh()
 
-    def _awake_windows(self, fc) -> list:
+    def _awake_windows(self, fc, predictions, last: datetime, end: datetime) -> list:
         """The awake window days to tint (logged and, with a forecast,
         future ones), and the side panel's counts."""
         w, s = self.window, self.window.settings
@@ -715,7 +718,8 @@ class ChartTab(QWidget):
         sel = w.selection
         key = (w.log_revision, id(w.log), w.recording_tz, w.display_tz, id(a), from_h, to_h,
                tuple(weekdays), share, bool(s.awake_window_selection), sel,
-               getattr(self, "_fc_key", None) if fc is not None else None)
+               getattr(self, "_fc_key", None) if fc is not None else None,
+               tuple(predictions), end)
         if getattr(self, "_win_key", None) == key:
             return self._win_days
         sleeps = sorted((p.start, p.end) for p in a.main_sleeps)
@@ -727,25 +731,27 @@ class ChartTab(QWidget):
                                              for lo, hi in times.spans)
 
         sel_days = [d for d in days if inside(d)]
-        future = W.future_window_days(fc, from_h, to_h, weekdays, share) if fc is not None else []
+        future = (W.future_window_days(fc, predictions, last, end, from_h, to_h, weekdays, share)
+                  if predictions else [])
         shown = (sel_days if (s.awake_window_selection and times is not None) else days) + future
         to = f"{s.awake_window_to}" if to_h > from_h else f"{s.awake_window_to} (next day)"
         head = (f"Awake window {s.awake_window_from}\u2013{to}, {W.days_text(weekdays)}"
-                + (f", awake = {int(s.awake_window_share_pct)}%+" if share < 1.0 else "") + ":")
-        lines = [head, "All: " + W.summarize_window(days).text() + "."]
-        if times is not None:
-            lines.append("Selection: " + W.summarize_window(sel_days).text() + ".")
-        if future:
+                + (f", full = {int(s.awake_window_share_pct)}%+" if share < 1.0 else "") + ":")
+        lines = [head + " counts in Statistics."]
+        chances = [d for d in future if d.p_awake is not None]
+        if chances:
             lines.append("Predicted: " + ", ".join(
-                f"{d.day:%a} {d.day:%d}.: {d.p_awake:.0%}" for d in future[:7])
-                + (", ..." if len(future) > 7 else "") + " (chance of being awake).")
+                f"{d.day:%a} {d.day:%d}.: {d.p_awake:.0%}" for d in chances[:7])
+                + (", ..." if len(chances) > 7 else "") + " (chance of being fully awake).")
+        self.stats_panel.set_window_values(W.summarize_window(days),
+                                           W.summarize_window(sel_days) if times is not None
+                                           else None)
         self.window_label.setText("\n".join(lines))
         self.window_label.setToolTip(
-            "Days whose window lies inside the log. Asleep = in a main sleep, so ignored naps "
-            "count as awake and merged short wakes as asleep (Settings \u2192 Sleep / wake "
-            "handling). Partly = some of the window awake, but less than the share counted as "
-            "awake. Predicted: the share of the predicted futures (Settings \u2192 Chart "
-            "\u2192 Trend line and prediction \u2192 Uncertainty from) awake for that share "
+            "The window's counts (fully / partly / not awake) are in the Statistics panel. "
+            "Predicted days are tinted by the predicted sleeps; their chance of being fully "
+            "awake is the share of the predicted futures (Settings \u2192 Chart \u2192 Trend "
+            "line and prediction \u2192 Uncertainty from) awake for at least Count as full "
             "of the window.")
         self.window_label.show()
         self._fit_window_label()

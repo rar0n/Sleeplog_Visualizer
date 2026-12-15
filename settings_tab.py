@@ -771,14 +771,15 @@ class SettingsTab(QWidget):
             day_items.append(box)
         self._titled_line(window_layout, "Days", days_tip, *day_items)
         self.window_share_spin = SliderSpinBox()
-        self.window_share_spin.setRange(1, 100)
+        self.window_share_spin.setRange(50, 100)
         self.window_share_spin.setSuffix("%")
         self.window_share_spin.setValue(int(s.awake_window_share_pct))
         self.window_share_spin.setToolTip(
-            "A day counts as awake when at least this much of its window was awake (100% = "
-            "the whole window; 75% of 09-17 = at least 6 h). Less, but some: partly. "
-            "Shared by all themes.")
-        share_label = QLabel("Awake from")
+            "A day's window counts as fully awake when at least this much of it was awake, "
+            "and as not awake when at least this much of it was asleep; in between it is "
+            "partly awake. 100% = all or nothing; 75% of 09-17 = at least 6 h. Shared by all "
+            "themes.")
+        share_label = QLabel("Count as full from")
         share_label.setToolTip(self.window_share_spin.toolTip())
         line = QHBoxLayout()
         line.addWidget(spin_slider_inline(share_label, self.window_share_spin,
@@ -796,9 +797,9 @@ class SettingsTab(QWidget):
         self._color_row(window_layout, "Window colors",
                         [("Awake", "chart.window_awake"), ("Partly", "chart.window_part"),
                          ("Asleep", "chart.window_asleep")],
-                        "The awake window tint: days awake, partly awake and asleep the whole "
-                        "window (strength: Awake window opacity). Predicted days use the Awake "
-                        "color at their chance's strength.")
+                        "The awake window tint: days fully awake, partly awake and not awake "
+                        "(by Count as full; strength: Awake window opacity). Predicted days are "
+                        "tinted the same way by the predicted sleeps.")
         self._look_spin(
             window_layout, "awake_window_opacity_pct", "Awake window opacity", 0, 100, "%",
             "How strong the awake window tint is over the chart. Per theme.",
@@ -878,6 +879,9 @@ class SettingsTab(QWidget):
                  "Short wakes, Short wake: mean, Short wakes total time."),
                 ("Cycle color", "stats_cycle",
                  "Cycle: mean, Day length (\u03c4), Periodogram peak."),
+                ("Awake window", "stats_window",
+                 "Window: fully awake / partly awake / not awake / mean awake (with the "
+                 "chart's Awake window on)."),
                 ("Totals", "stats_total", "Total sleep + awake (the last row).")):
             self._color_row(stats_layout, title, [(None, f"chart.{key}")],
                             "Chart tab Statistics panel text: " + tip)

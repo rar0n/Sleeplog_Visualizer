@@ -64,7 +64,21 @@ ROWS = [
      "The strongest period of the main sleeps' asleep/awake rhythm, by the method and period "
      "range in Settings → Graphs → Periodogram (the Chart's Use periodogram peak, and a "
      "Periodogram plot of Sleep)."),
+    # The awake window's counts (shown while the chart's Awake window is on;
+    # set_window_values, not from the Summary).
+    ("win_awake", "Window: fully awake",
+     "Days whose awake window (Settings → Chart → Awake window) was awake for at least the "
+     "Count as full share."),
+    ("win_part", "Window: partly awake",
+     "Days whose awake window was partly awake: neither fully awake nor fully asleep by the "
+     "Count as full share."),
+    ("win_asleep", "Window: not awake",
+     "Days whose awake window was asleep for at least the Count as full share (100%: the "
+     "whole window)."),
+    ("win_mean", "Window: mean awake",
+     "Average time awake in the window, over the counted days."),
 ]
+WINDOW_KEYS = ("win_awake", "win_part", "win_asleep", "win_mean")
 
 # The totals, below a divider at the bottom of the panel (and last in the
 # PDF table), in the Statistics totals color.
@@ -92,6 +106,7 @@ ROW_COLORS = {
     **dict.fromkeys(("wake_mean", "wake_median"), "stats_wake"),
     **dict.fromkeys(("brief_n", "brief_mean"), "stats_brief"),
     **dict.fromkeys(("cycle_mean", "tau", "pg"), "stats_cycle"),
+    **dict.fromkeys(WINDOW_KEYS, "stats_window"),
     # Totals: each in its type's color, the last (Total sleep + awake) in
     # the Totals color (Ragnar's ask).
     "naps_total": "stats_nap", "brief_total": "stats_brief", "total_sleep": "stats_sleep",
@@ -191,6 +206,8 @@ def row_visible(key: str, ignore_naps: bool, merge_wakes: bool, has_cycles: bool
     """Whether a row applies: time asleep only with short wakes ignored (it
     is the sleep length less the merged ones), per cycle only with groups.
     The nap and short wake rows show whatever the ignore settings."""
+    if key in WINDOW_KEYS:
+        return False  # StatsPanel.set_window_values shows them; not in the PDF table
     if key == "asleep_mean":
         return merge_wakes
     if key == "per_cycle":
@@ -249,6 +266,7 @@ class StatsPanel(QGroupBox):
         outer.addLayout(grid)
         self.note = italic_note("Times are h:mm. Hover a value for its median, spread and count.")
         outer.addWidget(self.note)
+        self.set_window_values(None, None)
 
     def set_colors(self, chart: dict[str, str], tooltip_text: str = "#000000",
                    tooltip_base: str = "#ffffdc"):
@@ -275,11 +293,36 @@ class StatsPanel(QGroupBox):
         cols = (_values(all_data), _values(selection))
         has_cycles = all_data is not None and all_data.per_cycle is not None
         for key, (name, *cells) in self._labels.items():
+            if key in WINDOW_KEYS:
+                continue  # set_window_values
             visible = row_visible(key, ignore_naps, merge_wakes, has_cycles)
             for w in (name, *cells):
                 w.setVisible(visible)
             name.setToolTip(row_tip(key, self._tips[key], ignore_naps, merge_wakes,
                                     naps_to_sleep, brief_to_wake))
+            for cell, values in zip(cells, cols):
+                text, tip = values.get(key, (DASH, ""))
+                cell.setText(text)
+                cell.setToolTip(tip)
+
+    def set_window_values(self, all_days, selection):
+        """The awake window rows (awake.WindowSummary for all data and the
+        selection, or None); both None hides them (Awake window off)."""
+        show = all_days is not None
+        cols = []
+        for sm in (all_days, selection):
+            v = {}
+            if sm is not None and sm.days:
+                for key, n in (("win_awake", sm.awake), ("win_part", sm.part),
+                               ("win_asleep", sm.asleep)):
+                    v[key] = (f"{n} ({100.0 * n / sm.days:.0f}%)", f"{n} of {sm.days} days.")
+                v["win_mean"] = (A.fmt_hm(sm.mean_awake),
+                                 f"Of {A.fmt_hm(sm.window_hours)}, over {sm.days} days.")
+            cols.append(v)
+        for key in WINDOW_KEYS:
+            name, *cells = self._labels[key]
+            for w in (name, *cells):
+                w.setVisible(show)
             for cell, values in zip(cells, cols):
                 text, tip = values.get(key, (DASH, ""))
                 cell.setText(text)
