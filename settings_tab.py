@@ -671,9 +671,13 @@ class SettingsTab(QWidget):
                         "The back-test line (Chart tab side panel): the projection as it "
                         "stood before the back-tested onsets; same style and thickness as "
                         "the trend line.")
-        self._color_row(trend_layout, "Prediction color", [(None, "chart.prediction")],
+        self._color_row(trend_layout, "Prediction sleep color", [(None, "chart.prediction")],
                         "Predicted sleep blocks past the log's end (translucency: Prediction "
                         "opacity).")
+        self._color_row(trend_layout, "Prediction awake color",
+                        [(None, "chart.prediction_awake")],
+                        "The predicted days' background, from the log's end to the prediction's "
+                        "end (predicted awake time). Past that: Unlogged or unpredicted.")
         self._look_spin(
             trend_layout, "prediction_opacity_pct", "Prediction opacity", 0, 100, "%",
             "How opaque the predicted sleep blocks are over the chart (0% = hidden). Per "

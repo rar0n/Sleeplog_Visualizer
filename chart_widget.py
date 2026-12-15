@@ -896,7 +896,7 @@ class ActogramCanvas(FigureCanvasQTAgg):
         total_min = int(dur.total_seconds() // 60)
         h, m = divmod(total_min, 60)
         label = {"asleep": "Asleep", "awake": "Awake", "unlogged": "Unlogged",
-                 "unpredicted": "Unlogged and unpredicted"}.get(state, state)
+                 "predicted": "Predicted (awake unless a predicted sleep)"}.get(state, state)
         self._click_callback(
             f"{label}: {seg_start.strftime(DT())} \u2192 "
             f"{seg_end.strftime(DT())}  (duration {h}:{m:02d})"
@@ -1104,10 +1104,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
         self._ts = list(display_log.timestamps)
 
         color_map = {"asleep": c["asleep"], "awake": c["awake"], "unlogged": c["unlogged"],
-                     "unpredicted": c["unpredicted"]}
+                     "predicted": c["prediction_awake"]}
         # Past the log's end, the rows run on to the prediction's end
-        # (config.extend_until); anything after that is "unlogged and
-        # unpredicted" (its own color, Ragnar's ask).
+        # (config.extend_until): that part is "predicted" (Prediction awake
+        # color, the predicted sleeps drawn over it); after it, unlogged
+        # (Unlogged or unpredicted; Ragnar's colors).
         log_end = display_log.timestamps[-1] if display_log.timestamps else None
         pred_end = config.extend_until if (log_end is not None and config.extend_until
                                            and config.extend_until > log_end) else log_end
@@ -1142,10 +1143,11 @@ class ActogramCanvas(FigureCanvasQTAgg):
             for seg_start0, seg_end0 in segments:
                 state0 = segment_state(display_log, seg_start0)
                 parts = [(seg_start0, seg_end0, state0)]
-                if state0 == "unlogged" and pred_end is not None and seg_end0 > pred_end \
+                if state0 == "unlogged" and pred_end is not None and pred_end > log_end \
                         and seg_start0 >= log_end:
-                    parts = [(seg_start0, pred_end, "unlogged"), (pred_end, seg_end0, "unpredicted")] \
-                        if seg_start0 < pred_end else [(seg_start0, seg_end0, "unpredicted")]
+                    cut = min(max(pred_end, seg_start0), seg_end0)
+                    parts = [p for p in ((seg_start0, cut, "predicted"), (cut, seg_end0, "unlogged"))
+                             if p[1] > p[0]]
                 for seg_start, seg_end, state in parts:
                     hours_start = (seg_start - row_start).total_seconds() / 3600.0
                     hours_width = (seg_end - seg_start).total_seconds() / 3600.0
