@@ -425,15 +425,38 @@ class ChartTab(QWidget):
         grid.setColumnStretch(2, 1)
         box.addLayout(grid)
         self.sync_trend_copies()
+        # The info texts sit in a fixed-height box that scrolls (Ragnar's
+        # idea), so the group's size doesn't jump when the back-test text
+        # arrives or the texts grow.
+        info = QWidget()
+        info.setAttribute(Qt.WA_TranslucentBackground)
+        info_box = QVBoxLayout(info)
+        info_box.setContentsMargins(4, 2, 4, 2)
         self.trend_label = _WrapLabel(self._fit_label)
         self.trend_label.setWordWrap(True)
         self.trend_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
-        box.addWidget(self.trend_label)
+        info_box.addWidget(self.trend_label)
         self.window_label = _WrapLabel(self._fit_label)
         self.window_label.setWordWrap(True)
         self.window_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.MinimumExpanding)
         self.window_label.hide()
-        box.addWidget(self.window_label)
+        info_box.addWidget(self.window_label)
+        info_box.addStretch(1)
+        self.info_scroll = QScrollArea()
+        self.info_scroll.setWidget(info)
+        self.info_scroll.setWidgetResizable(True)
+        self.info_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.info_scroll.setFrameShape(QFrame.StyledPanel)
+        self.info_scroll.viewport().setAutoFillBackground(False)
+        info.setAutoFillBackground(False)
+        info.setObjectName("overlay_info")
+        self.info_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: 1px solid palette(mid); border-radius: 3px; } "
+            "QWidget#overlay_info { background: transparent; }")
+        lines = 6
+        self.info_scroll.setFixedHeight(
+            lines * self.trend_label.fontMetrics().lineSpacing() + 4 + 2 * self.info_scroll.frameWidth())
+        box.addWidget(self.info_scroll)
         self._trend_cache_key = None
         self._trend_cache = (None, "")
         return group
