@@ -593,8 +593,11 @@ class ChartTab(QWidget):
             end = last + timedelta(days=int(s.predict_days))
             dur = timedelta(hours=trend.sleep_hours)
             k = 0
-            if trend.blocks is not None:  # Fourier: the curve's own sleep blocks
-                predictions = [(max(a, last), b) for a, b in trend.blocks if b > last and a <= end]
+            if trend.blocks is not None:  # Fourier / two-process: the curve's own sleep blocks
+                # Only blocks that start after the log's end: the curve's copy
+                # of the last logged sleep often runs past its wake-up, and its
+                # clipped tail showed as a sleep right after it (Ragnar).
+                predictions = [(a, b) for a, b in trend.blocks if a > last and a <= end]
             while trend.blocks is None:
                 t = trend.onset(k)
                 if t > end:
