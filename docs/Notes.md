@@ -641,3 +641,7 @@ Measured headless at Ragnar's settings (7-year log, 3 days/line, 8 moon phases, 
 
 ## v2026.12.15.5 - Rose / circle zoom centered on the circle (Ragnar's ask: no distortion)
 - The wheel now scales the circle around its center: the inner radius stays 0 and only the outer edge moves (zoom in = the outer edge comes in, values beyond it are clipped at the rim). This replaces v.4's zoom around the pointer and the raised inner radius (which drew the center as a value above 0, distorting shapes), and the center label that went with it. 1-2-5 rings and the outline fix stay.
+
+## v2026.12.15.6 - Rose / circle zoom: inside vs outside the circle (Ragnar's idea, replaces Ctrl)
+- Wheel inside the circle: scales it around its center (only the outer edge moves; at inner radius 0 the shapes keep their true proportions).
+- Wheel outside the circle's rim (PlotCell._inside_circle, axes units): raises / lowers the inner radius, the outer edge staying, which amplifies the differences between bins; the center then shows that inner radius (3 digits, in the rings' format). Reset view puts back 0 .. the largest value.
