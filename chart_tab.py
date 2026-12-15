@@ -652,6 +652,10 @@ class ChartTab(QWidget):
                tuple(weekdays), share, bool(s.awake_window_selection), sel,
                tuple(predictions), end)
         if getattr(self, "_win_key", None) == key:
+            # Cached days, but the rows / text may have been hidden while the
+            # window was off (turning it back on gives the same key).
+            self.stats_panel.set_window_values(*self._win_stats)
+            self.window_label.show()
             return self._win_days
         sleeps = sorted((p.start, p.end) for p in a.main_sleeps)
         days = W.window_days(sleeps, disp[0], disp[-1], from_h, to_h, weekdays, share)
@@ -669,9 +673,9 @@ class ChartTab(QWidget):
         head = (f"Awake window {s.awake_window_from}\u2013{to}, {W.days_text(weekdays)}"
                 + (f", full = {int(s.awake_window_share_pct)}%+" if share < 1.0 else "") + ":")
         lines = [head + " counts in Statistics."]
-        self.stats_panel.set_window_values(W.summarize_window(days),
-                                           W.summarize_window(sel_days) if times is not None
-                                           else None)
+        self._win_stats = (W.summarize_window(days),
+                           W.summarize_window(sel_days) if times is not None else None)
+        self.stats_panel.set_window_values(*self._win_stats)
         self.window_label.setText("\n".join(lines))
         self.window_label.setToolTip(
             "The window's counts (fully / partly / not awake) are in the Statistics panel. "
