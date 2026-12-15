@@ -605,6 +605,10 @@ class ChartTab(QWidget):
                 if nap is not None and nap[0] > last and nap[0] <= end:
                     predictions.append(nap)
                 k += 1
+            if predictions:
+                # The predicted days end with the last predicted sleep's wake-up
+                # (no predicted awake after it, no cut into it; Ragnar).
+                end = max(b for _a, b in predictions)
         if trend is not None and s.chart_trend_line:
             onsets = self._onsets(trend, end)
         bt_onsets = self._onsets(bt_trend, end) if bt_trend is not None else []
