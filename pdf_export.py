@@ -285,7 +285,9 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
         times = A.selection_times(result, window.selection)
         heads.append("Selection" + (f"\n{times.first:{D()}} \u2013 {times.last:{D()}}"
                                     if times else ""))
-    rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes))
+    # The awake window's rows, as the Statistics panel has them (Awake window on).
+    rows = table_rows(summaries, bool(s.ignore_naps), bool(s.merge_wakes),
+                      getattr(tab.stats_panel, "window_summaries", None))
 
     fig = Figure(figsize=(w_in, h_in), dpi=PT, facecolor=c["background"])
     y = [h_in * PT - 40.0]  # the next line's top, points from the bottom
@@ -380,6 +382,11 @@ def stats_page(window: "MainWindow", theme: dict, w_in: float, h_in: float, span
         notes.append(f"Chart normalized to a {A.fmt_hms(tab.day_length(), 3)} day")
     elif tab.planet() != "Earth":
         notes.append(f"Chart in {tab.planet()} days ({A.fmt_hms(tab.day_length(), 3)})")
+    if getattr(tab.stats_panel, "window_summaries", None) is not None:
+        import awake as W
+        notes.append(f"Awake window: {s.awake_window_from}-{s.awake_window_to}, "
+                     f"{W.days_text((list(s.awake_window_days) + [False] * 7)[:7])}, "
+                     f"count as full from {int(s.awake_window_share_pct)}%")
     notes.append("Periodogram: " + A.PERIODOGRAM_METHODS.get(s.periodogram_method,
                                                              s.periodogram_method)
                  + f", {int(s.periodogram_min_hours)}-{int(s.periodogram_max_hours)} h")
