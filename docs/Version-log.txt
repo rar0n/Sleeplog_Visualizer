@@ -1,8 +1,8 @@
 Sleeplog Visualizer - version log
 ==================================
 
-2026-07     (no number)     started the Python port of the old Processing Java Sleeplog, then paused
-2026-12-04  (no number)     picked up again: chart, table, Sleepmeter FE import, .json
+2026-07     (no number)    started the Python port of the old Processing Java Sleeplog, then paused
+2026-12-04  (no number)    picked up again: chart, table, Sleepmeter FE import, .json
 2026-12-05  v2026.12.05.x  Settings grid page, live settings
 2026-12-07  v2026.12.07.x  per-theme colors, statistics, plots, Non-24 chart, trend + prediction
 2026-12-08  v2026.12.08.x  moon phases, periodogram, projections, SleepChart ideas, PDF export
