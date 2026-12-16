@@ -1,5 +1,47 @@
-Sleeplog Visualizer - version log
-==================================
+Old Processing (Java) Sleeplog - history
+=========================================
+Oldest first. The Python version below was converted from this program.
+
+-----------------------------------------------------------------------------
+History:      Milestones (Major updates)
+  Date            Tweaks, procrastinations (Minor updates)
+                      Details / info
+-----------------------------------------------------------------------------
+
+  2018.09.13  Started tinkering
+  2018.09.20      Date format hell + scrollbar procrastination
+  2018.09.21  Finally works!
+                  Chart dates now independent of log entries
+                  Mouse hightlight and info
+                  (Still some minor bugs with last entries shown to do)
+  2018.09.22      Minor debug
+  2018.09.26      Minor debug. More scrollbar procrastination
+  2018.10.02      Minor tweaks
+  2018.10.08      Ascending log entries check added
+  2018.11.27      Line height dependent on chart days pr line
+  2019.01.02      Padded "duration" minutes to 2 digits
+  2019.02.19      Placeholder export-to-CSV button added
+  2019.04.04  Export-to-CSV (Supermemo Sleepchart format) added
+  2019.04.05      Swapped Date class for Calendar class
+  2019.04.07      Super minor tweak: line height again
+  2019.04.18      Restructuring (to make tab'ed interface later)
+  2019.04.19      Scrollwheel scrolling added
+  2019.04.24      Ctrl+scrollwheel "zoom" function added
+  2019.04.27  GUI Tabs added
+  2019.05.10      Minor tweaks. Some text alignment
+  2019.06.13      Added DST transition markings
+  2019.06.16  Rudimentary PDF export. Page up/down buttons
+  2019.06.17      Improved PDF export
+  2019.06.18      Added unlogged beginning / end of chart color marking
+  2019.06.19      Fixed DST in-chart. Other DST stuff again
+  2020.08.17      File save dialogs fixed
+  2021.08.10      Fixed Supermemo export, adding DST to time logs
+  2021.10.02      PDF export filename fix (reflects nr. of days in chart)
+-----------------------------------------------------------------------------
+
+
+Sleeplog Visualizer (Python) - version log
+==========================================
 
 2026-07     (no number)    started the Python port of the old Processing Java Sleeplog, then paused
 2026-12-04  (no number)    picked up again: chart, table, Sleepmeter FE import, .json
@@ -13,44 +55,3 @@ Sleeplog Visualizer - version log
 2026-12-14  v2026.12.14.x  GUI streamlining, Graphs tab, date formats
 2026-12-15  v2026.12.15.x  startup + scroll speed, awake window, robust fit, exit fix
 
-
-Old Processing (Java) Sleeplog - history
-=========================================
-The Python version was converted from this program.
-
------------------------------------------------------------------------------
-History:      Milestones (Major updates)
-  Date            Tweaks, procrastinations (Minor updates)
-                      Details / info
------------------------------------------------------------------------------
-
-  2021.10.02      PDF export filename fix (reflects nr. of days in chart)
-  2021.08.10      Fixed Supermemo export, adding DST to time logs
-  2020.08.17      File save dialogs fixed
-  2019.06.19      Fixed DST in-chart. Other DST stuff again
-  2019.06.18      Added unlogged beginning / end of chart color marking
-  2019.06.17      Improved PDF export
-  2019.06.16  Rudimentary PDF export. Page up/down buttons
-  2019.06.13      Added DST transition markings
-  2019.05.10      Minor tweaks. Some text alignment
-  2019.04.27  GUI Tabs added
-  2019.04.24      Ctrl+scrollwheel "zoom" function added
-  2019.04.19      Scrollwheel scrolling added
-  2019.04.18      Restructuring (to make tab'ed interface later)
-  2019.04.07      Super minor tweak: line height again
-  2019.04.05      Swapped Date class for Calendar class
-  2019.04.04  Export-to-CSV (Supermemo Sleepchart format) added
-  2019.02.19      Placeholder export-to-CSV button added
-  2019.01.02      Padded "duration" minutes to 2 digits
-  2018.11.27      Line height dependent on chart days pr line
-  2018.10.08      Ascending log entries check added
-  2018.10.02      Minor tweaks
-  2018.09.26      Minor debug. More scrollbar procrastination
-  2018.09.22      Minor debug
-  2018.09.21  Finally works!
-                  Chart dates now independent of log entries
-                  Mouse hightlight and info
-                  (Still some minor bugs with last entries shown to do)
-  2018.09.20      Date format hell + scrollbar procrastination
-  2018.09.13  Started tinkering
------------------------------------------------------------------------------
