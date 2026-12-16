@@ -43,15 +43,15 @@ History:      Milestones (Major updates)
 Sleeplog Visualizer (Python) - version log
 ==========================================
 
-2026-07     (no number)    started the Python port of the old Processing Java Sleeplog, then paused
-2026-12-04  (no number)    picked up again: chart, table, Sleepmeter FE import, .json
-2026-12-05  v2026.12.05.x  Settings grid page, live settings
-2026-12-07  v2026.12.07.x  per-theme colors, statistics, plots, Non-24 chart, trend + prediction
-2026-12-08  v2026.12.08.x  moon phases, periodogram, projections, SleepChart ideas, PDF export
-2026-12-09  v2026.12.09.x  periodogram peak, planet day lengths
-2026-12-10  v2026.12.10.x  sleep/dream quality, PDF look like old Sleeplog, progress bars
-2026-12-11  v2026.12.11.x  plot crosshair, sleep/wake handling, Non-24 day fix
-2026-12-13  v2026.12.13.x  rose/circle plots, date-crossing chart, moon rose, new tabs
-2026-12-14  v2026.12.14.x  GUI streamlining, Graphs tab, date formats
-2026-12-15  v2026.12.15.x  startup + scroll speed, awake window, robust fit, exit fix
+2026.07        started the Python port of the old Processing Java Sleeplog, then paused
+2026.12.04     picked up again: chart, table, Sleepmeter FE import, .json
+v2026.12.05.x  Settings grid page, live settings
+v2026.12.07.x  per-theme colors, statistics, plots, Non-24 chart, trend + prediction
+v2026.12.08.x  moon phases, periodogram, projections, SleepChart ideas, PDF export
+v2026.12.09.x  periodogram peak, planet day lengths
+v2026.12.10.x  sleep/dream quality, PDF look like old Sleeplog, progress bars
+v2026.12.11.x  plot crosshair, sleep/wake handling, Non-24 day fix
+v2026.12.13.x  rose/circle plots, date-crossing chart, moon rose, new tabs
+v2026.12.14.x  GUI streamlining, Graphs tab, date formats
+v2026.12.15.x  startup + scroll speed, awake window, robust fit, exit fix
 
